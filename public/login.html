@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090e14">
+  <meta name="referrer" content="no-referrer">
   <meta name="description" content="Your AI Sales Academy account. Practice live sales conversations and keep your progress in one place.">
   <title>AI Sales Academy · Your account</title>
   <link rel="stylesheet" href="/auth.css">
@@ -27,13 +28,18 @@
             <div class="auth-field"><label for="auth-password">Password</label><div class="auth-password-row"><input id="auth-password" name="password" type="password" autocomplete="current-password" maxlength="128" required><button type="button" id="auth-show-password" aria-label="Show password" aria-pressed="false" aria-controls="auth-password auth-confirm-password">Show</button></div><p class="auth-field-help" id="auth-password-help" hidden>Use 10–128 characters.</p></div>
             <div class="auth-field" id="auth-confirm-field" hidden><label for="auth-confirm-password">Confirm password</label><input id="auth-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" maxlength="128" disabled></div>
             <p class="auth-error" id="auth-error" role="alert" hidden></p><p class="auth-status" id="auth-status" role="status" aria-live="polite" hidden></p>
+            <button type="button" class="auth-text-button" id="auth-resend" hidden>Resend verification email</button>
             <button type="submit" class="auth-submit" id="auth-submit"><span id="auth-submit-label">Log in</span><span aria-hidden="true">↗</span></button>
           </form>
+          <div class="auth-support-links"><a href="/forgot-password">Forgot your password?</a><a href="/verify-email">Verify email</a></div>
+          <div class="auth-divider"><span>or</span></div>
+          <button type="button" class="auth-google" id="auth-google" disabled><span aria-hidden="true">G</span><span id="auth-google-label">Checking Google sign-in…</span></button>
+          <p class="auth-field-help" id="auth-google-note">Google sign-in is available only when the connection is configured.</p>
           <p class="auth-account-note">Your conversations, saved drafts, and learning progress belong to your account.</p>
-          <p class="auth-recovery-note" id="auth-recovery-note" hidden>Email verification and password recovery are not available in this prototype. Keep your password somewhere safe.</p>
+          <p class="auth-recovery-note" id="auth-recovery-note" role="status">Checking email setup…</p>
         </div>
       </div>
-      <p class="auth-footer">Learning prototype · Use fictional companies and buyer details.</p>
+      <p class="auth-footer">Learning prototype · Use fictional companies and buyer details. <a href="/privacy">Data &amp; privacy</a></p>
     </section>
   </main>
 </body>

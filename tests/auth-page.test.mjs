@@ -18,7 +18,7 @@ function element(overrides = {}) {
     ...overrides,
   };
 }
-function pageHarness({ search = '', session = null, post } = {}) {
+function pageHarness({ search = '', session = null, post, config = { email: { enabled: false, verificationRequired: false }, socialProviders: { google: false } } } = {}) {
   const ids = new Map();
   const get = id => { if (!ids.has(id)) ids.set(id, element()); return ids.get(id); };
   const inputIds = ['auth-name', 'auth-email', 'auth-password', 'auth-confirm-password'];
@@ -26,13 +26,15 @@ function pageHarness({ search = '', session = null, post } = {}) {
   const form = element({ querySelectorAll: () => inputIds.map(get) });
   const requests = [], routes = [], channels = [];
   class Channel { constructor(name) { this.name = name; this.sent = []; channels.push(this); } postMessage(value) { this.sent.push(value); } }
-  const window = { BroadcastChannel: Channel, location: { search, pathname: '/login', replace: route => routes.push(route) }, addEventListener() {} };
+  const window = { BroadcastChannel: Channel, location: { search, pathname: '/login', origin: 'https://academy.example.test', replace: route => routes.push(route) }, addEventListener() {} };
   const document = { querySelector: selector => selector === '#auth-form' ? form : null, getElementById: get, querySelectorAll: () => tabs };
   const fetch = async (path, options) => {
     requests.push({ path, options });
-    return path === '/api/auth/get-session' ? { ok: true, json: async () => session } : post ? post(path, options) : { ok: true, json: async () => ({ user: { id: 'fictional-user' } }) };
+    if (path === '/api/auth/get-session') return { ok: true, json: async () => session };
+    if (path === '/api/auth-config') return { ok: true, json: async () => config };
+    return post ? post(path, options) : { ok: true, json: async () => ({ user: { id: 'fictional-user' } }) };
   };
-  vm.runInNewContext(authSource, { window, document, fetch, URLSearchParams });
+  vm.runInNewContext(authSource, { window, document, fetch, URLSearchParams, URL });
   return { get, tabs, form, requests, routes, channels, setSession: value => { session = value; }, helpers: window.AcademyAuthPage };
 }
 
@@ -72,8 +74,8 @@ test('signup posts only account fields with same-origin credentials and always r
   await app.form.dispatch('submit');
   const request = app.requests.find(item => item.options?.method === 'POST');
   assert.equal(request.path, '/api/auth/sign-up/email'); assert.equal(request.options.credentials, 'same-origin');
-  assert.deepEqual(JSON.parse(request.options.body), { name: 'Fictional Learner', email: 'demo@example.test', password: 'fictional-password' });
-  assert.deepEqual(app.routes, ['/']);
+  assert.deepEqual(JSON.parse(request.options.body), { name: 'Fictional Learner', email: 'demo@example.test', password: 'fictional-password', callbackURL: 'https://academy.example.test/login?verified=1' });
+  assert.deepEqual(app.routes, ['/academy']);
   assert.equal(app.get('auth-password').value, ''); assert.equal(app.get('auth-confirm-password').value, '');
   assert.equal(app.get('auth-submit').disabled, true, 'A successful request stays disabled while navigating.');
   assert.equal(app.channels[0].name, 'academy-auth');
@@ -84,7 +86,7 @@ test('pending login cannot double-submit and server errors show useful safe mess
   let finish;
   const app = pageHarness({ post: () => new Promise(resolve => { finish = resolve; }) });
   app.get('auth-email').value = 'demo@example.test'; app.get('auth-password').value = 'fictional-password';
-  const first = app.form.dispatch('submit'); await app.form.dispatch('submit');
+  const first = app.form.dispatch('submit'); await app.form.dispatch('submit'); await flush();
   assert.equal(app.requests.filter(item => item.options?.method === 'POST').length, 1);
   assert.ok(app.tabs.every(tab => tab.disabled));
   finish({ ok: false, status: 401, json: async () => ({ code: 'INVALID_EMAIL_OR_PASSWORD', message: '<private internal error>' }) });
@@ -97,8 +99,54 @@ test('pending login cannot double-submit and server errors show useful safe mess
 
 test('an existing authenticated session opens the studio without asking for a password', async () => {
   const app = pageHarness({ session: { user: { id: 'fictional-existing-user' }, session: {} } });
-  await flush(); assert.deepEqual(app.routes, ['/']);
+  await flush(); assert.deepEqual(app.routes, ['/academy']);
   assert.equal(app.requests[0].options.credentials, 'same-origin'); assert.equal(app.requests[0].options.cache, 'no-store');
+});
+
+test('signup requiring email verification stays on the check-email step without claiming an active session', async () => {
+  const app = pageHarness({ search: '?mode=signup', config: { email: { enabled: true, verificationRequired: true }, socialProviders: { google: false } }, post: async () => ({ ok: true, json: async () => ({ token: null, user: { id: 'pending-user', emailVerified: false } }) }) });
+  app.get('auth-name').value = 'Fictional Learner'; app.get('auth-email').value = 'demo@example.test';
+  app.get('auth-password').value = 'fictional-password'; app.get('auth-confirm-password').value = 'fictional-password';
+  await app.form.dispatch('submit');
+  assert.deepEqual(app.routes, []); assert.deepEqual(app.channels[0].sent, []);
+  assert.match(app.get('auth-status').textContent, /Account created\. Check your email/);
+  assert.equal(app.get('auth-resend').hidden, false); assert.equal(app.get('auth-submit').disabled, false);
+  assert.equal(app.get('auth-password').value, ''); assert.equal(app.get('auth-confirm-password').value, '');
+});
+
+test('unverified login exposes a real resend action only with an email sender and uses the fixed callback', async () => {
+  const app = pageHarness({ config: { email: { enabled: true, verificationRequired: true }, socialProviders: { google: false } }, post: async path => path.endsWith('sign-in/email') ? ({ ok: false, status: 403, json: async () => ({ code: 'EMAIL_NOT_VERIFIED' }) }) : ({ ok: true, json: async () => ({ success: true }) }) });
+  app.get('auth-email').value = 'demo@example.test'; app.get('auth-password').value = 'fictional-password';
+  await app.form.dispatch('submit'); assert.equal(app.get('auth-resend').hidden, false); assert.match(app.get('auth-error').textContent, /Verify your email/);
+  await app.get('auth-resend').dispatch('click');
+  const resend = app.requests.find(item => item.path === '/api/auth/send-verification-email');
+  assert.deepEqual(JSON.parse(resend.options.body), { email: 'demo@example.test', callbackURL: 'https://academy.example.test/login?verified=1' });
+  assert.match(app.get('auth-status').textContent, /^Request received\. If this account needs verification/);
+  assert.doesNotMatch(app.get('auth-status').textContent, /will arrive|email (?:was )?sent/i); assert.deepEqual(app.routes, []);
+  const unavailable = pageHarness(); await flush(); await unavailable.get('auth-resend').dispatch('click');
+  assert.equal(unavailable.requests.some(item => item.path === '/api/auth/send-verification-email'), false);
+});
+
+test('Google sign-in stays unavailable until configured and rejects an untrusted redirect', async () => {
+  const disabled = pageHarness(); await flush(); await disabled.get('auth-google').dispatch('click');
+  assert.equal(disabled.get('auth-google').disabled, true); assert.match(disabled.get('auth-google-label').textContent, /setup pending/);
+  assert.equal(disabled.requests.some(item => item.path === '/api/auth/sign-in/social'), false);
+  const enabled = pageHarness({ config: { email: { enabled: false }, socialProviders: { google: true } }, post: async () => ({ ok: true, json: async () => ({ url: 'https://accounts.google.com/o/oauth2/v2/auth?state=fictional' }) }) });
+  await flush(); await enabled.get('auth-google').dispatch('click');
+  const social = enabled.requests.find(item => item.path === '/api/auth/sign-in/social');
+  assert.deepEqual(JSON.parse(social.options.body), { provider: 'google', callbackURL: 'https://academy.example.test/academy' });
+  assert.deepEqual(enabled.routes, ['https://accounts.google.com/o/oauth2/v2/auth?state=fictional']);
+  assert.equal(enabled.helpers.safeGoogleRedirect('https://accounts.google.com.evil.test/path', 'https://academy.example.test'), null);
+  assert.equal(enabled.helpers.safeGoogleRedirect('javascript:alert(1)', 'https://academy.example.test'), null);
+  assert.equal(enabled.helpers.safeGoogleRedirect('https://private-password@accounts.google.com/path', 'https://academy.example.test'), null);
+});
+
+test('the verification callback explains the next step without creating a session', async () => {
+  const page = pageHarness({ search: '?verified=1' }); await flush();
+  assert.equal(page.get('auth-status').textContent, 'Email verified. Log in to continue.'); assert.deepEqual(page.routes, []);
+  assert.equal(page.requests.some(item => item.options?.method === 'POST'), false);
+  const failed = pageHarness({ search: '?verified=1&error=INVALID_TOKEN' }); await flush();
+  assert.equal(failed.get('auth-status').hidden, true); assert.match(failed.get('auth-error').textContent, /may have expired/);
 });
 
 function logoutHarness({ active = false, confirmed = true, success = true } = {}) {
@@ -144,7 +192,7 @@ test('login reacts to another tab’s account change by checking the session and
   app.channels[0].onmessage({ data: { type: 'auth-changed' } });
   await flush();
   assert.equal(app.get('auth-password').value, '');
-  assert.deepEqual(app.routes, ['/']);
+  assert.deepEqual(app.routes, ['/academy']);
   assert.equal(app.requests.filter(item => item.path === '/api/auth/get-session').length, 2, 'Concurrent cross-tab checks share one request.');
 });
 

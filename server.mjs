@@ -188,6 +188,7 @@ export async function createAppServer({
   csrfToken: injectedCsrfToken,
   hosted = false,
   account,
+  accountAccess,
   reserveExternalRequest,
   liveTicketStore,
   onLiveEnded,
@@ -399,7 +400,7 @@ export async function createAppServer({
         }
         if (pathname === '/api/health' && req.method === 'GET') return json(200, { ok: true, localOnly: !hosted, hosted });
         if (pathname === '/api/bootstrap' && req.method === 'GET') return json(200, {
-          csrfToken, hosted, ...(hosted && account ? { account: { id: account.id, name: account.name, email: account.email } } : {}), settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: learning.LESSONS,
+          csrfToken, hosted, ...(hosted && account ? { account: { id: account.id, name: account.name, email: account.email, emailVerified: account.emailVerified === true }, accountAccess } : {}), settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: learning.LESSONS,
           profile: state.profile, sessions: state.sessions.map(sessionSummary).reverse(), nextExercise: nextExercise(),
           workspace: state.workspace, voice: VOICE_CONFIG, live: { ...LIVE_CONFIG, maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds) },
           usage: { requestsToday: state.usage?.date === day() ? state.usage.requests : 0, dailyLimit: dailyRequestLimit },
@@ -662,7 +663,8 @@ export async function createAppServer({
       }
       if (!['GET', 'HEAD'].includes(req.method)) throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'This request method is not supported.');
       if (pathname.includes('\\') || pathname.includes('\0') || pathname.split('/').some((part) => part === '..' || part.startsWith('.'))) throw new HttpError(404, 'NOT_FOUND', 'This page could not be found.');
-      const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+      const pageRoutes = { '/privacy': 'privacy.html', '/academy': 'index.html', '/login': 'login.html', '/admin': 'admin.html', '/forgot-password': 'forgot-password.html', '/reset-password': 'reset-password.html', '/verify-email': 'verify-email.html', '/access-restricted': 'access-restricted.html' };
+      const relative = pathname === '/' ? 'index.html' : pageRoutes[pathname] || pathname.replace(/^\/+/, '');
       const extension = path.extname(relative).toLowerCase();
       if (!MIME[extension]) throw new HttpError(404, 'NOT_FOUND', 'This file could not be found.');
       resolvedPublic ??= await fs.realpath(publicDir);

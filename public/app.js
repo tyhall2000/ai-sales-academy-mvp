@@ -3,7 +3,7 @@
 const $ = (selector, parent = document) => parent.querySelector(selector);
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const state = { csrfToken: '', settings: {}, skills: [], lessons: [], scenarios: [], profile: null, sessions: [], nextExercise: null, studioNextExercise: null, session: null, activeSession: null, drafts: new Map(), view: 'setup', sending: false, booted: false, hosted: false, account: null, connectionChecked: false, pendingStart: null, pendingMessage: null, pendingAssessment: null, pendingRetry: null };
+const state = { csrfToken: '', settings: {}, skills: [], lessons: [], scenarios: [], profile: null, sessions: [], nextExercise: null, studioNextExercise: null, session: null, activeSession: null, drafts: new Map(), view: 'setup', sending: false, booted: false, hosted: false, account: null, accountAccess: null, connectionChecked: false, pendingStart: null, pendingMessage: null, pendingAssessment: null, pendingRetry: null };
 const statusLabels = { not_observed: 'Not observed', needs_practice: 'Needs practice', developing: 'Developing', demonstrated: 'Demonstrated' };
 const viewNames = { setup: 'Your next conversation', session: 'Practice conversation', feedback: 'Your call feedback', plan: 'Your learning plan', history: 'Your practice history' };
 const requestId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -26,6 +26,7 @@ async function api(path, options = {}) {
     const error = new Error(result.error?.message || result.message || 'That request could not be completed. Please try again.');
     error.code = result.error?.code || result.code;
     if (response.status === 401 && error.code === 'AUTH_REQUIRED') { redirectToLogin(); }
+    if (response.status === 403 && ['EMAIL_NOT_VERIFIED','ACCOUNT_SUSPENDED','ACCOUNT_ACCESS_CANCELED'].includes(error.code)) { redirectToAccountPage(error.code === 'EMAIL_NOT_VERIFIED' ? '/verify-email' : '/access-restricted'); }
     throw error;
   }
   return result;
@@ -188,6 +189,15 @@ function setAppVisibility(visible, message = 'Opening your practice studio…') 
   $('#app-startup-retry').hidden = true;
 }
 
+function redirectToAccountPage(path) {
+  authReloading = true;
+  state.booted = false;
+  window.AcademyFeatures?.stopVoice?.();
+  window.AcademyCallStudio?.leave?.();
+  setAppVisibility(false, 'Opening your account…');
+  window.location.replace(path);
+}
+
 function redirectToLogin() {
   authReloading = true;
   state.hosted = true;
@@ -201,6 +211,7 @@ function redirectToLogin() {
 function renderAccount() {
   const account = state.account;
   $('#account-control').hidden = !state.hosted || !account;
+  const ownerLink = $('#owner-dashboard-link'); if (ownerLink) ownerLink.hidden = !state.accountAccess?.isOwner;
   $('#online-profile').hidden = state.hosted;
   $('#account-menu').hidden = true;
   $('#account-toggle').setAttribute('aria-expanded', 'false');
@@ -289,6 +300,7 @@ async function bootstrap() {
     state.booted = true;
     state.hosted = result.hosted === true || result.settings?.adminManaged === true;
     state.account = result.account || null;
+    state.accountAccess = result.accountAccess || null;
     settingsChanged(result.settings);
     renderAccount();
     configureHostedCopy();
@@ -298,7 +310,7 @@ async function bootstrap() {
     setAppVisibility(true);
     if (!state.settings.keyConfigured) notice(state.hosted ? 'Your studio is ready. The demo owner needs to connect AI for live practice; you can explore the clearly labeled sample below.' : 'Your studio is ready. Connect a free AI key for live practice, or explore the clearly labeled sample below.');
   } catch (error) {
-    if (error.code === 'AUTH_REQUIRED') return;
+    if (['AUTH_REQUIRED','EMAIL_NOT_VERIFIED','ACCOUNT_SUSPENDED','ACCOUNT_ACCESS_CANCELED'].includes(error.code)) return;
     const local = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
     if (local && !state.hosted) { setAppVisibility(true); renderAccount(); }
     else { setAppVisibility(false, 'We couldn’t open your practice workspace. Please try again.'); $('#app-startup-retry').hidden = false; }

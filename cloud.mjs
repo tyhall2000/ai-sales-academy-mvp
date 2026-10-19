@@ -3,6 +3,8 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { createAppServer } from './server.mjs';
 import { createCloudDatabase } from './cloud-db.mjs';
 import { createAcademyAuth } from './cloud-auth.mjs';
+import { createAcademyAdmin } from './cloud-admin.mjs';
+import { authConfiguration } from './auth-configuration.mjs';
 import { allowedHostedOrigins, authorizeOrigin, readWorkspaceCookie, csrfForWorkspace } from './cloud-security.mjs';
 
 const equal = (a, b) => {
@@ -12,12 +14,15 @@ const equal = (a, b) => {
 };
 
 /** Each verified account owns one durable workspace. A database lease serializes writers. */
-export function createHostedServer({ database, authentication, env = process.env, appFactory = createAppServer, liveConnector, disconnectGraceMs = 15000, sessionCheckMs = 5000 } = {}) {
+export function createHostedServer({ database, authentication, administration, env = process.env, appFactory = createAppServer, liveConnector, disconnectGraceMs = 15000, sessionCheckMs = 5000 } = {}) {
   const origins = allowedHostedOrigins(env);
   const secret = env.ACADEMY_SESSION_SECRET;
   let db = database;
   let auth = authentication;
+  let admin = administration;
   const authenticationForRequest = () => auth ??= createAcademyAuth({ env, origins });
+  const administrationForRequest = () => admin ??= createAcademyAdmin({ env, sendPasswordReset: body => authenticationForRequest().requestPasswordResetForUser(body) });
+  const requiresVerification = authConfiguration(env).email.verificationRequired;
   const databaseForRequest = async () => {
     db ??= createCloudDatabase();
     await db.initialize();
@@ -33,13 +38,24 @@ export function createHostedServer({ database, authentication, env = process.env
     if (error?.status === 409 || error?.status === 429) return fail(res, error.status, error.code || 'WORKSPACE_BUSY', error.status === 409 ? 'This workspace is busy. Finish the current call or response, then try again.' : 'This demo has reached a usage limit. Wait a little or use the labeled sample walkthrough.');
     fail(res, 503, 'HOSTED_UNAVAILABLE', 'The hosted demo could not finish this request. Your saved work is preserved. Try again later.');
   }
-  async function appFor(workspaceId, holder, database, identity, onLiveEnded) {
+  function denyAccess(res, access, identity) {
+    if (!access.allowed) { fail(res, 403, access.status === 'suspended' ? 'ACCOUNT_SUSPENDED' : 'ACCOUNT_ACCESS_CANCELED', 'Your Academy access is currently unavailable. Contact the owner for help.'); return true; }
+    if (requiresVerification && identity.user.emailVerified !== true) { fail(res, 403, 'EMAIL_NOT_VERIFIED', 'Verify your email address to open the Academy.'); return true; }
+    return false;
+  }
+  async function currentIdentity(req, original) {
+    const current = await authenticationForRequest().getSession(req);
+    if (!current || current.user.id !== original.user.id || current.session.id !== original.session.id) return null;
+    return current;
+  }
+  async function appFor(workspaceId, holder, database, identity, access, onLiveEnded) {
     return appFactory({
       hosted: true,
       persistence: database.persistence(workspaceId, holder),
       allowedOrigins: [...origins],
       csrfToken: csrfForWorkspace(workspaceId, secret, identity.session.id),
       account: identity.user,
+      accountAccess: { isOwner: access.isOwner, status: access.status, ownerSetupAvailable: access.ownerSetupAvailable },
       envKey: env.GEMINI_API_KEY || '',
       envModel: env.GEMINI_MODEL || '',
       liveMaxCallSeconds: 240,
@@ -58,10 +74,18 @@ export function createHostedServer({ database, authentication, env = process.env
     let release = async () => {};
     try {
       if (!configured()) return fail(res, 503, 'HOSTED_SETUP_REQUIRED', 'The demo owner is finishing the hosting setup. Please return shortly.');
-      if (!authorizeOrigin(req, origins)) return fail(res, 403, 'ORIGIN_REJECTED', 'Open the demo using its own secure address.');
       const pathname = new URL(req.url, `https://${req.headers.host}`).pathname;
+      // OAuth and email links arrive as cross-site GET navigations. Their
+      // state/PKCE or single-use token is validated by Better Auth itself.
+      const accountCallback = req.method === 'GET' && origins.has(`https://${req.headers.host}`) && req.headers.origin === undefined &&
+        (pathname === '/api/auth/error' || pathname === '/api/auth/callback/google' || pathname === '/api/auth/verify-email' || /^\/api\/auth\/reset-password\/[a-zA-Z0-9_-]+$/.test(pathname));
+      if (!authorizeOrigin(req, origins) && !accountCallback) return fail(res, 403, 'ORIGIN_REJECTED', 'Open the demo using its own secure address.');
       if (!pathname.startsWith('/api/')) return fail(res, 404, 'NOT_FOUND', 'This endpoint could not be found.');
       const method = req.method || 'GET';
+      if (pathname === '/api/auth-config' && method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify(authConfiguration(env)));
+      }
       if (pathname.startsWith('/api/auth/')) return await authenticationForRequest().handle(req, res);
       if (pathname === '/api/health' && method !== 'GET') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Use GET for the health check.');
       const database = await databaseForRequest();
@@ -72,7 +96,17 @@ export function createHostedServer({ database, authentication, env = process.env
       const identity = await authenticationForRequest().getSession(req);
       if (!identity) return fail(res, 401, 'AUTH_REQUIRED', 'Sign in to access your Sales Academy profile.');
       const workspaceId = await database.accountWorkspace(identity.user.id, readWorkspaceCookie(req.headers.cookie, secret));
+      const administration = administrationForRequest();
+      const access = await administration.getAccess(identity);
       const writing = !['GET', 'HEAD'].includes(method);
+      if (pathname.startsWith('/api/admin/')) {
+        if (writing) await database.rateRequest(workspaceId, 20);
+        return await administration.handle(req, res, identity, {
+          csrfValid: equal(req.headers['x-csrf-token'], csrfForWorkspace(workspaceId, secret, identity.session.id)),
+          reauthenticate: password => authenticationForRequest().verifyCurrentPassword(req, password),
+        });
+      }
+      if (denyAccess(res, access, identity)) return;
       if (writing && !equal(req.headers['x-csrf-token'], csrfForWorkspace(workspaceId, secret, identity.session.id))) return fail(res, 403, 'CSRF_REJECTED', 'Refresh this demo before making changes.');
       const holder = writing ? randomUUID() : undefined;
       if (writing) {
@@ -92,8 +126,11 @@ export function createHostedServer({ database, authentication, env = process.env
         };
         res.once('close', () => { release().catch(() => {}); });
       }
-      const app = await appFor(workspaceId, holder, database, identity);
+      const app = await appFor(workspaceId, holder, database, identity, access);
       if (res.destroyed || req.aborted) { await release(); return; }
+      const refreshed = await currentIdentity(req, identity);
+      if (!refreshed) { await release(); return fail(res, 401, 'AUTH_REQUIRED', 'Sign in again to continue.'); }
+      if (denyAccess(res, await administration.getAccess(refreshed), refreshed)) { await release(); return; }
       app.emit('request', req, res);
     } catch (error) {
       await release().catch(() => {});
@@ -131,6 +168,9 @@ export function createHostedServer({ database, authentication, env = process.env
       const authentication = authenticationForRequest();
       const identity = await authentication.getSession(req);
       if (!identity) return deny(401);
+      const administration = administrationForRequest();
+      const access = await administration.getAccess(identity);
+      if (!access.allowed || (requiresVerification && identity.user.emailVerified !== true)) return deny(403);
       const database = await databaseForRequest();
       const workspaceId = await database.accountWorkspace(identity.user.id, readWorkspaceCookie(req.headers.cookie, secret));
       const holder = randomUUID();
@@ -139,15 +179,19 @@ export function createHostedServer({ database, authentication, env = process.env
       let released = false;
       release = async () => { if (released) return; released = true; clearTimeout(grace); await database.releaseLease(workspaceId, holder); };
       if (socket.destroyed) { await release(); return; }
-      const app = await appFor(workspaceId, holder, database, identity, () => { stopSessionCheck(); return release(); });
+      const app = await appFor(workspaceId, holder, database, identity, access, () => { stopSessionCheck(); return release(); });
       if (socket.destroyed) { await release(); return; }
+      const refreshed = await currentIdentity(req, identity);
+      const refreshedAccess = refreshed && await administration.getAccess(refreshed);
+      if (!refreshed || !refreshedAccess?.allowed || (requiresVerification && refreshed.user.emailVerified !== true)) { await release(); return deny(refreshed ? 403 : 401); }
       let checking = false;
       sessionCheck = setInterval(async () => {
         if (checking || socket.destroyed) return;
         checking = true;
         try {
           const current = await authentication.getSession(req);
-          if (!current || current.session.id !== identity.session.id || current.user.id !== identity.user.id) {
+          const access = current && await administration.getAccess(current);
+          if (!current || current.session.id !== identity.session.id || current.user.id !== identity.user.id || !access?.allowed || (requiresVerification && current.user.emailVerified !== true)) {
             stopSessionCheck();
             await app.closeLiveCalls();
           }

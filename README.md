@@ -4,11 +4,15 @@ A coded practice studio for sales conversations, available as a hosted demo and 
 
 ## Open the app
 
-**Hosted demo:** [ai-sales-academy-mvp.vercel.app](https://ai-sales-academy-mvp.vercel.app). Open it in a browser; visitors do not install anything or supply an API key. The [source repository](https://github.com/tyhall2000/ai-sales-academy-mvp) is private and requires repository access.
+**Hosted demo:** [ai-sales-academy-mvp.vercel.app](https://ai-sales-academy-mvp.vercel.app). The public landing page is `/`, the practice app is `/academy`, account access is `/login`, and the owner console is `/admin`. Open it in a browser; visitors do not install anything or supply an API key. The [source repository](https://github.com/tyhall2000/ai-sales-academy-mvp) is private and requires repository access.
 
-Choose **Create account** on the hosted login page, enter your name, email, and a password of 10–128 characters, then enter the Academy. Returning learners choose **Sign in**. The account menu shows your name and email and includes **Sign out**. Better Auth verifies email/password credentials against Neon and uses a signed, Secure, HttpOnly session cookie. Passwords are hashed by Better Auth; the app never saves plaintext passwords. Each verified account owns a separate saved profile, practice history, tools, and playbook. Signing in to the same account on another device returns to that profile.
+Choose **Create account** on the hosted login page and enter your name, email, and a password of 10–128 characters. Returning learners choose **Sign in**. The account menu shows your name and email and includes **Sign out**. Better Auth verifies email/password credentials against Neon and uses a signed, Secure, HttpOnly session cookie. Passwords are hashed by Better Auth; the app never saves plaintext passwords. Each authenticated account owns a separate saved profile, practice history, tools, and playbook. Signing in to the same account on another device returns to that profile.
 
-Email verification and email-based password recovery are **not configured** in this prototype; choose a password you can keep safely. There is no social sign-in or separate manager role. An earlier anonymous hosted workspace can be claimed once by the first verified account using its valid old cookie; an existing account never replaces its profile with another browser’s anonymous history. Local Mac history is not uploaded. Signing out ends the current browser’s session; other devices have their own sessions. Open calls in a revoked session are stopped by server checks within about five seconds.
+Email verification and password recovery are implemented and tested, but **production email delivery is pending a verified owned sender domain**. Resend terms have been accepted and the free setup approved; `ACADEMY_EMAIL_READY` remains off, so existing email/password accounts can still sign in. Recovery and verification email requests explicitly report that setup is required instead of pretending a message was sent. Once delivery is enabled, new or unverified email/password accounts must verify their address, then sign in explicitly. Verification links expire after one hour. Reset links expire after 30 minutes, work once, and revoke all account sessions after a successful reset.
+
+Google sign-in is implemented behind configuration flags. The Google registration and policy step is complete; the Web OAuth client ID and secret still need to be connected to the Vercel environment. The button becomes available only when configured. It requests basic identity scopes, and automatic account linking is disabled. Owner access is separate from the manager-style practice sandbox and is currently unassigned; the first signup never becomes an administrator automatically.
+
+An earlier anonymous hosted workspace can be claimed once by an authenticated account using its valid old cookie; an existing account never replaces its profile with another browser’s anonymous history. Local Mac history is not uploaded. Signing out ends the current browser’s session; other devices have their own sessions. Open calls in a revoked session are stopped by server checks within about five seconds.
 
 **Local option:**
 
@@ -110,7 +114,7 @@ An isolated end-to-end Google Live test passed with a native-audio greeting, two
 
 This establishes a working provider-to-assessment prototype path. The user's actual microphone, speakers, browser permissions, and conversational timing on the presentation device **still need a human device check**; that check was deferred by the user. Do not describe microphone hardware or real-user interruption quality as already verified.
 
-The actual Vercel deployment passed the complete synthetic voice check: Google WebSocket ready, native buyer audio, two streamed fictional learner replies, saved turns from both sides, hangup, real coaching, and a targeted next practice. A following workspace write succeeded. The final regression suite passed 95 tests; its opt-in real Neon test passed separately. These checks do not replace a human microphone and speaker check. See `VERIFICATION.md` for details.
+The actual Vercel deployment passed the complete synthetic voice check: Google WebSocket ready, native buyer audio, two streamed fictional learner replies, saved turns from both sides, hangup, real coaching, and a targeted next practice. A following workspace write succeeded. Subsequent hosted account checks covered isolated profiles and logout revocation during a real Google connection. Isolated Neon tests also exercised owner administration and captured verification/reset messages without sending email. These checks do not replace a human microphone and speaker check. See `VERIFICATION.md` for the evidence and remaining setup.
 
 Real API checks also returned working SOP, script-improvement, and call-preparation documents. SOP editing, saving, copying, and downloading were checked. Model quotas and account availability still apply; the app does not start a paid fallback automatically.
 
@@ -138,7 +142,7 @@ Lessons and rubrics are original draft prototype content. A qualified sales prac
 
 ## Development checks
 
-After dependencies are installed, run `npm test` (or `node --test tests/*.test.mjs`) from this folder. Normal automated runs use fixtures and simulated providers rather than spending API credits. The optional isolated Neon smoke test is gated behind `RUN_CLOUD_DB_SMOKE=1` and requires an ignored server environment file. The separate live Google checks described above exercised the actual provider. Consult `VERIFICATION.md` for current hosted and full-suite evidence. A human check of the presentation device's microphone and speakers is still pending.
+After dependencies are installed, run `npm test` (or `node --test tests/*.test.mjs`) from this folder. Normal automated runs use fixtures and simulated providers rather than spending API credits. Optional isolated Neon checks use `RUN_CLOUD_DB_SMOKE=1`, `RUN_CLOUD_AUTH_SMOKE=1`, or `RUN_CLOUD_ADMIN_SMOKE=1` with an ignored server environment file; authentication email tests capture messages in memory and do not send them. The separate live Google checks described above exercised the actual voice provider. Consult `VERIFICATION.md` for current hosted and regression evidence. A human check of the presentation device's microphone and speakers is still pending.
 
 Official references:
 
@@ -149,6 +153,22 @@ Official references:
 
 ## Hosted account setup
 
-The existing Neon database and server-only signing secret are reused; no paid authentication service is required. Better Auth uses namespaced `academy_auth_*` tables, and `academy_account_workspaces` maps a verified user to a stable workspace. The first deployment applies the installed library’s generated migration before public traffic; initialization checks for any missing schema. Auth routes are under `/api/auth/*`, and `/login` serves the account page. Exact configured HTTPS origins are allowed, and account mutations have a database-backed rate limit. Cookies stay host-scoped; preview and production sessions are separate.
+The existing Neon database and server-only signing secret are reused; no paid authentication service is required. Better Auth uses namespaced `academy_auth_*` tables, and `academy_account_workspaces` maps an authenticated user to a stable workspace. The initial deployment applied the installed library’s generated migration before public traffic; initialization checks for missing schema. Auth routes are under `/api/auth/*`; `/login` serves account access and `/reset-password` handles a valid reset link. `/api/auth-config` exposes capability flags only. Exact configured HTTPS origins are allowed, and account mutations have a database-backed rate limit. Cookies stay host-scoped; preview and production sessions are separate.
+
+For real email delivery, privately configure `RESEND_API_KEY` and `EMAIL_FROM` after verifying an owned sender domain, then set `ACADEMY_EMAIL_READY=true`. Until all three are ready, email requirements and delivery stay off. For Google, create a Web OAuth client with the app's exact origin and `/api/auth/callback/google` redirect, then privately configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Keep all credentials in Vercel server environment secrets or ignored local files. The example environment file contains variable names only.
+
+## Owner administration
+
+The `/admin` console supports paginated account search, suspension and reinstatement, Academy access cancellation, session revocation, password-reset requests, prototype plan labels, permanent account/workspace deletion, and an audit trail. Suspension and cancellation revoke account sessions; open calls recheck access. Permanent deletion requires current-password reauthentication and the exact typed account confirmation, and is refused while the target workspace has an active editing/call lease. The owner cannot suspend or delete their own account through these actions.
+
+There are **no paid subscriptions or billing integration**. Canceling access affects Academy access only; a plan label is descriptive prototype metadata, not proof of payment or a billing change. Owners cannot read plaintext passwords or use a master password. Password assistance sends the real reset flow only after email delivery is enabled.
+
+Owner activation is intentionally pending until the user chooses an account:
+
+1. Create the intended account. To bind by email, the address must be verified; an unverified matching email never grants ownership.
+2. Configure a trusted `ACADEMY_OWNER_USER_ID`, or configure `ACADEMY_OWNER_EMAIL` for a verified matching account. These are server environment bindings, never browser role fields.
+3. Alternatively, configure a private random `ACADEMY_OWNER_SETUP_SECRET` of at least 32 characters. The verified intended account can claim the unassigned owner slot once using that code and its current password. The setup form appears only when this capability is enabled. A claimed owner cannot be replaced through the claim endpoint.
+
+Choose one activation method; never put a setup secret in a public page or repository. A Google-only owner needs a credential password for sensitive reauthentication; once email delivery is ready, the password-reset flow can establish that password. No owner has been assigned automatically.
 
 The local server remains a separate offline-capable workspace. Its **Online profile** link opens the hosted login page. Do not expose the local server as the hosted account application.

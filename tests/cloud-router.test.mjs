@@ -94,8 +94,11 @@ async function fixture(t, options = {}) {
       res.writeHead(404); res.end();
     },
   };
+  const statuses = new Map();
+  const accessFor = identity => ({ allowed: !statuses.has(identity.user.id), status: statuses.get(identity.user.id) || 'active', isOwner: false, ownerAssigned: false, ownerSetupAvailable: false });
+  const administration = { getAccess: async identity => accessFor(identity), async handle(req,res,identity) { res.writeHead(req.url === '/api/admin/access' ? 200 : 403, { 'content-type': 'application/json' }); res.end(JSON.stringify(req.url === '/api/admin/access' ? { access: accessFor(identity) } : { error: { code: 'OWNER_REQUIRED' } })); } };
   const server = createHostedServer({
-    database, authentication, env: ENV, disconnectGraceMs: 5, sessionCheckMs: 10,
+    database, authentication, administration, env: { ...ENV, ...options.env }, disconnectGraceMs: 5, sessionCheckMs: 10,
     liveConnector: options.liveConnector || (() => { const upstream = new FakeGoogle(); upstreams.push(upstream); return upstream; }),
     appFactory: async config => {
       factoryCalls++;
@@ -132,7 +135,7 @@ async function fixture(t, options = {}) {
   }
   const request = (route, options) => rawRequest(route, options).response;
   async function browser(userId = randomUUID()) {
-    const user = users.get(userId) || { id: userId, name: 'Fictional Learner', email: `demo-${users.size}@example.test` };
+    const user = users.get(userId) || { id: userId, name: 'Fictional Learner', email: `demo-${users.size}@example.test`, emailVerified: options.verified === true };
     users.set(userId, user);
     const token = randomBytes(32).toString('base64url');
     const identity = { user, session: { id: randomUUID(), userId } };
@@ -160,7 +163,7 @@ async function fixture(t, options = {}) {
     const response = await api(visitor, `/api/sessions/${call.id}/live`, {});
     assert.equal(response.status, 201); return response.data;
   };
-  return { database, server, request, rawRequest, browser, api, session, ticket, connect, expire, upstreams, get factoryCalls() { return factoryCalls; }, get providerCalls() { return providerCalls; } };
+  return { database, server, request, rawRequest, browser, api, session, ticket, connect, expire, upstreams, statuses, get factoryCalls() { return factoryCalls; }, get providerCalls() { return providerCalls; } };
 }
 
 test('hosted requests reload durable private workspaces and cannot read another browser’s call', async t => {
@@ -341,4 +344,58 @@ test('session expiry rejects new private requests and ends a live call’s provi
   await live.wait('ended'); await until(() => app.database.leases.size === 0);
   assert.equal(app.upstreams[0].readyState, 3);
   assert.equal(app.database.requests, 1);
+});
+
+
+test('public auth capabilities expose flags without credentials and account callbacks can arrive from email or Google', async t => {
+  const app = await fixture(t);
+  const config = await app.request('/api/auth-config');
+  assert.equal(config.status, 200);
+  assert.deepEqual(config.data, { email: { enabled: false, verificationRequired: false }, socialProviders: { google: false } });
+  assert.equal(JSON.stringify(config.data).includes(ENV.GEMINI_API_KEY), false);
+  for (const route of ['/api/auth/callback/google?code=fictional&state=fictional', '/api/auth/verify-email?token=fictional', '/api/auth/reset-password/fictional-token']) {
+    const callback = await app.request(route, { headers: { origin: undefined, 'sec-fetch-site': 'cross-site' } });
+    assert.equal(callback.status, 404, 'The trusted-host callback reaches the auth adapter, which rejects the fictional token.');
+  }
+  assert.equal((await app.request('/api/bootstrap', { headers: { origin: undefined, 'sec-fetch-site': 'cross-site' } })).status, 403);
+  assert.equal((await app.request('/api/auth/callback/google', { headers: { host: 'foreign.example', origin: undefined, 'sec-fetch-site': 'cross-site' } })).status, 403);
+});
+
+test('suspended and canceled accounts cannot use private APIs or open voice, and suspension stops an existing call', async t => {
+  const app = await fixture(t), visitor = await app.browser(), call = await app.session(visitor);
+  const ticket = await app.ticket(visitor, call), live = app.connect(visitor, ticket);
+  await live.wait('ready');
+  app.statuses.set(visitor.account.id, 'suspended');
+  const denied = await app.api(visitor, '/api/bootstrap', undefined, 'GET');
+  assert.equal(denied.status, 403); assert.equal(denied.data.error.code, 'ACCOUNT_SUSPENDED');
+  await live.wait('ended'); await until(() => app.database.leases.size === 0);
+  assert.equal(await app.connect(visitor, ticket).rejected(), 403);
+  assert.equal((await app.api(visitor, '/api/admin/access', undefined, 'GET')).data.access.allowed, false);
+  app.statuses.set(visitor.account.id, 'access_canceled');
+  assert.equal((await app.api(visitor, '/api/bootstrap', undefined, 'GET')).data.error.code, 'ACCOUNT_ACCESS_CANCELED');
+  app.statuses.delete(visitor.account.id);
+  assert.equal((await app.api(visitor, `/api/sessions/${call.id}`, undefined, 'GET')).status, 200);
+});
+
+test('access is checked again after initialization so suspension cannot race a waiting workspace write', async t => {
+  let gate, resume;
+  const app = await fixture(t, { beforeFactory: async () => { if (gate) await gate; } });
+  const visitor = await app.browser();
+  gate = new Promise(resolve => { resume = resolve; });
+  const pending = app.api(visitor, '/api/workspace', { name: 'Must never persist' }, 'PUT');
+  await until(() => app.database.leases.has(visitor.id));
+  app.statuses.set(visitor.account.id, 'suspended'); gate = null; resume();
+  assert.equal((await pending).status, 403);
+  assert.equal(app.database.leases.size, 0);
+  assert.notEqual(app.database.states.get(visitor.id)?.workspace?.name, 'Must never persist');
+});
+
+test('email verification gates private practice only after delivery is configured', async t => {
+  const app = await fixture(t, { verified: true, env: { RESEND_API_KEY: 'fictional-email-service-key', EMAIL_FROM: 'demo@example.invalid', ACADEMY_EMAIL_READY: 'true' } });
+  const visitor = await app.browser();
+  visitor.account.emailVerified = false;
+  const denied = await app.api(visitor, '/api/bootstrap', undefined, 'GET');
+  assert.equal(denied.status, 403); assert.equal(denied.data.error.code, 'EMAIL_NOT_VERIFIED');
+  visitor.account.emailVerified = true;
+  assert.equal((await app.api(visitor, '/api/bootstrap', undefined, 'GET')).status, 200);
 });
