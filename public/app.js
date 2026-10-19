@@ -3,7 +3,7 @@
 const $ = (selector, parent = document) => parent.querySelector(selector);
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const state = { csrfToken: '', settings: {}, skills: [], lessons: [], scenarios: [], profile: null, sessions: [], nextExercise: null, studioNextExercise: null, session: null, activeSession: null, drafts: new Map(), view: 'setup', sending: false, booted: false, connectionChecked: false, pendingStart: null, pendingMessage: null, pendingAssessment: null, pendingRetry: null };
+const state = { csrfToken: '', settings: {}, skills: [], lessons: [], scenarios: [], profile: null, sessions: [], nextExercise: null, studioNextExercise: null, session: null, activeSession: null, drafts: new Map(), view: 'setup', sending: false, booted: false, hosted: false, connectionChecked: false, pendingStart: null, pendingMessage: null, pendingAssessment: null, pendingRetry: null };
 const statusLabels = { not_observed: 'Not observed', needs_practice: 'Needs practice', developing: 'Developing', demonstrated: 'Demonstrated' };
 const viewNames = { setup: 'Your next conversation', session: 'Practice conversation', feedback: 'Your call feedback', plan: 'Your learning plan', history: 'Your practice history' };
 const requestId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -129,11 +129,12 @@ function skillName(id) {
 function settingsChanged(settings) {
   state.settings = settings || {};
   const configured = Boolean(state.settings.keyConfigured);
+  const managed = state.hosted || state.settings.adminManaged === true;
   $('#status-dot').className = `status-dot${configured ? ' connected' : ''}`;
-  $('#connection-label').textContent = configured ? (state.connectionChecked ? 'AI connected' : 'AI configured') : 'Connect your AI';
-  $('#start-button').innerHTML = `${configured ? 'Text practice' : 'Connect & start practice'} <span aria-hidden="true">↗</span>`;
-  $('#saved-connection-actions').hidden = !configured;
-  $('#connection-summary').textContent = configured ? `A key is saved${state.settings.environmentKey ? ' in the local environment' : ' on this Mac'}. ${state.connectionChecked ? 'Your connection check passed.' : 'Check the connection before your first live practice.'}` : 'No AI key is connected yet. The labeled sample walkthrough is available without one.';
+  $('#connection-label').textContent = configured ? (state.connectionChecked ? 'AI connected' : 'AI configured') : managed ? 'AI unavailable' : 'Connect your AI';
+  $('#start-button').innerHTML = `${configured ? 'Text practice' : managed ? 'AI connection needed' : 'Connect & start practice'} <span aria-hidden="true">↗</span>`;
+  $('#saved-connection-actions').hidden = !configured || managed;
+  $('#connection-summary').textContent = managed ? (configured ? 'AI is provided by the demo owner. No personal API key is needed. The connection and models are managed for this hosted demo.' : 'The demo owner has not connected AI yet. You can still explore the labeled sample walkthrough.') : configured ? `A key is saved${state.settings.environmentKey ? ' in the local environment' : ' on this Mac'}. ${state.connectionChecked ? 'Your connection check passed.' : 'Check the connection before your first live practice.'}` : 'No AI key is connected yet. The labeled sample walkthrough is available without one.';
   const models = state.settings.models || [];
   let field = $('#model-field');
   if (!field && models.length) {
@@ -145,7 +146,33 @@ function settingsChanged(settings) {
   if (field) {
     $('#model-select').innerHTML = models.map(model => `<option value="${escapeHTML(model.id)}">${escapeHTML(model.name || model.id)}</option>`).join('');
     $('#model-select').value = state.settings.model || models[0]?.id;
+    $('#model-select').disabled = managed;
+    field.hidden = managed;
   }
+  $('#api-key').disabled = managed;
+  $('#api-key').closest('.field').hidden = managed;
+  for (const id of ['save-connection', 'test-connection', 'remove-connection']) {
+    $(`#${id}`).hidden = managed; $(`#${id}`).disabled = managed;
+  }
+  $('#settings-dialog .dialog-actions').hidden = managed;
+}
+
+function configureHostedCopy() {
+  if (!state.hosted) return;
+  document.body.dataset.hostedDemo = 'true';
+  const text = (selector, value) => { const element = $(selector); if (element) element.textContent = value; };
+  text('.local-label', 'HOSTED DEMO');
+  text('.footer-local', 'PRIVATE DEMO WORKSPACE');
+  text('.call-privacy', 'Microphone audio streams to Google during the call. Transcripts are stored by the hosted app in this browser’s private demo workspace; audio is not stored by this app. Use fictional details. Headphones help prevent echo.');
+  text('#manager-view .page-heading .lead', 'Set a working playbook and create focused assignments in this browser’s private demo workspace.');
+  text('.manager-scope > span', '[ PRIVATE DEMO ]');
+  text('.manager-scope > p', 'This browser has its own private demo workspace. The hosted app stores your playbook, assignments, and practice history separately from other demo visitors. Separate team accounts are not included yet.');
+  text('#manager-form .panel-heading .eyebrow', '01 / YOUR PRACTICE CONTEXT');
+  text('#settings-title', 'Your demo AI connection.');
+  text('#settings-dialog .dialog-description', 'The demo owner manages the AI connection on the server. The API key is never sent to this browser or included in your call history.');
+  text('#reset-title', 'Clear this demo’s practice history?');
+  text('#reset-dialog .dialog-description', 'This removes the saved conversations, assessments, and provisional learner profile for this browser’s private demo workspace. Other visitors’ workspaces and the demo AI connection are unchanged.');
+  text('#reset-dialog [data-action=confirm-reset]', 'Clear my practice history');
 }
 
 async function bootstrap() {
@@ -161,15 +188,17 @@ async function bootstrap() {
     state.studioNextExercise = result.nextExercise;
     state.activeSession = state.sessions.find(session => session.mode === 'live' && !session.assessment) || null;
     state.booted = true;
+    state.hosted = result.hosted === true || result.settings?.adminManaged === true;
     settingsChanged(result.settings);
+    configureHostedCopy();
     renderHistory();
     renderStudio();
     window.AcademyFeatures?.onBootstrap?.();
-    if (!state.settings.keyConfigured) notice('Your studio is ready. Connect a free AI key for live practice, or explore the clearly labeled sample below.');
+    if (!state.settings.keyConfigured) notice(state.hosted ? 'Your studio is ready. The demo owner needs to connect AI for live practice; you can explore the clearly labeled sample below.' : 'Your studio is ready. Connect a free AI key for live practice, or explore the clearly labeled sample below.');
   } catch (error) {
     $('#connection-label').textContent = 'App unavailable';
     $('#status-dot').className = 'status-dot error';
-    notice(`We couldn’t reach the local app. ${error.message} Refresh this page to retry.`, true);
+    notice(`We couldn’t reach ${state.hosted ? 'the hosted demo' : 'the local app'}. ${error.message} Refresh this page to retry.`, true);
   }
 }
 
@@ -217,7 +246,7 @@ function updateEnvelope(result) {
 
 async function startSession(event, walkthrough = false) {
   event?.preventDefault();
-  if (!state.booted) { notice('The local app is not connected yet. Refresh the page to retry.', true); return; }
+  if (!state.booted) { notice(state.hosted ? 'The hosted demo is not connected yet. Refresh the page to retry.' : 'The local app is not connected yet. Refresh the page to retry.', true); return; }
   if (!walkthrough && !state.settings.keyConfigured) { openSettings(); return; }
   stopListening();
   rememberDraft();
@@ -470,7 +499,7 @@ function renderHistory() {
   const profileSkills = state.profile?.skills || [];
   const profile = completeLive.length ? `<div class="panel learner-profile"><div><h2>Your provisional skill profile</h2><p>${escapeHTML(state.profile?.sessionCount ?? completeLive.length)} completed live practice call${(state.profile?.sessionCount ?? completeLive.length) === 1 ? '' : 's'} · based on observed evidence, not a sales outcome score</p></div><div class="profile-chips">${profileSkills.map(skill => `<span class="profile-chip" data-status="${escapeHTML(skill.status)}">${escapeHTML(skillName(skill.skillId))}: ${escapeHTML(statusLabels[skill.status] || 'Not observed')}${skill.needsReview ? ' · revisit' : ''}</span>`).join('')}</div></div>` : '';
   if (!state.sessions.length) {
-    $('#history-content').innerHTML = '<div class="panel empty-state"><div class="empty-illustration" aria-hidden="true">↗</div><h2>A first attempt is a useful first step.</h2><p>Your completed conversations and feedback will appear here. They stay on this Mac’s local app.</p><button class="button button-primary" data-action="new-practice">Start my first practice <span aria-hidden="true">↗</span></button></div>';
+    $('#history-content').innerHTML = `<div class="panel empty-state"><div class="empty-illustration" aria-hidden="true">↗</div><h2>A first attempt is a useful first step.</h2><p>${state.hosted ? 'Your completed conversations and feedback will appear here. The hosted app saves them in this browser’s private demo workspace.' : 'Your completed conversations and feedback will appear here. They stay on this Mac’s local app.'}</p><button class="button button-primary" data-action="new-practice">Start my first practice <span aria-hidden="true">↗</span></button></div>`;
     return;
   }
   const stageNames = { baseline: 'Baseline', practice: 'Targeted practice', reassessment: 'Reassessment', review: 'Mixed review' };
@@ -482,7 +511,7 @@ function renderHistory() {
     const date = new Date(session.createdAt || session.updatedAt);
     const dateLabel = Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     return `<article class="panel history-row"><span class="history-index" aria-hidden="true">${String(state.sessions.length - index).padStart(2, '0')}</span><div class="history-text"><h3>${sample ? 'Sample walkthrough' : escapeHTML(title)}</h3><div class="history-meta"><span>${escapeHTML(stageNames[session.stage] || 'Practice')}</span><span>${sample ? 'Fixed illustration · excluded from your profile' : session.assessment ? 'Feedback saved' : 'Call in progress'}</span><span>${escapeHTML(dateLabel)}</span></div></div><button class="button button-secondary" data-session="${escapeHTML(session.id)}">${session.assessment ? 'Review call' : 'Resume call'} <span aria-hidden="true">↗</span></button></article>`;
-  }).join('')}</div><div class="history-footer"><button class="text-button danger" data-action="reset-history">Clear local practice history</button></div>`;
+  }).join('')}</div><div class="history-footer"><button class="text-button danger" data-action="reset-history">${state.hosted ? 'Clear my practice history' : 'Clear local practice history'}</button></div>`;
 }
 
 async function openSession(id) {
@@ -501,12 +530,13 @@ function openSettings() {
   $('#api-key').value = '';
   settingsChanged(state.settings);
   $('#settings-dialog').showModal();
-  setTimeout(() => $('#api-key').focus(), 0);
+  setTimeout(() => (state.hosted || state.settings.adminManaged ? $('#settings-dialog [data-action=close-settings]') : $('#api-key')).focus(), 0);
 }
 
 function closeSettings() { $('#api-key').value = ''; $('#settings-dialog').close(); }
 
 async function testConnection() {
+  if (state.hosted || state.settings.adminManaged) { fieldError('#connection-error', 'The demo owner manages the AI connection.'); return; }
   $('#test-connection').disabled = true;
   $('#save-connection').disabled = true;
   fieldError('#connection-error', '');
@@ -527,6 +557,7 @@ async function testConnection() {
 
 async function saveConnection(event) {
   event.preventDefault();
+  if (state.hosted || state.settings.adminManaged) { fieldError('#connection-error', 'The demo owner manages the AI connection.'); return; }
   const apiKey = $('#api-key').value.trim();
   const model = $('#model-select')?.value;
   if (!apiKey && !state.settings.keyConfigured) { fieldError('#connection-error', 'Paste your Google AI Studio key here to connect live practice.'); return; }
@@ -544,6 +575,7 @@ async function saveConnection(event) {
 }
 
 async function removeConnection() {
+  if (state.hosted || state.settings.adminManaged) { fieldError('#connection-error', 'The demo owner manages the AI connection.'); return; }
   $('#remove-connection').disabled = true;
   try {
     const result = await api('/api/settings', { method: 'DELETE' });
@@ -644,7 +676,7 @@ async function resetHistory() {
     await bootstrap();
     $('#reset-dialog').close();
     renderHistory(); showView('history');
-    notice('Your local practice history and learner profile have been cleared.');
+    notice(state.hosted ? 'Practice history and the learner profile for this browser’s demo workspace have been cleared.' : 'Your local practice history and learner profile have been cleared.');
   } catch (error) { fieldError('#reset-error', error.message); }
   finally { button.disabled = false; }
 }

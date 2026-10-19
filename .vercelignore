@@ -1,0 +1,16 @@
+.git
+.local-data
+.env*
+work
+outputs
+tests
+node_modules
+.agents
+.agent
+skills-lock.json
+*.zip
+*.wav
+*.mp3
+*.pcm
+*.log
+*.command

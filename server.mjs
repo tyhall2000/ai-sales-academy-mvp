@@ -7,7 +7,7 @@ import * as learning from './learning.mjs';
 import { callGemini, DEFAULT_MODEL, SUPPORTED_MODELS, ProviderError, validateModel } from './provider.mjs';
 import { buildToolRequest, validateDocument, createWorkspace, workspaceGuidance, ToolValidationError } from './tools.mjs';
 import { VOICE_CONFIG, transcribeAudio, synthesizeSpeech, VoiceError } from './voice.mjs';
-import { LIVE_CONFIG, createLiveManager, LiveError } from './live.mjs';
+import { LIVE_CONFIG, createLiveManager, LiveError, serverOrigins } from './live.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BODY = 32000;
@@ -183,28 +183,47 @@ export async function createAppServer({
   dailyRequestLimit = DAILY_REQUEST_LIMIT,
   liveConnector,
   liveMaxCallSeconds,
+  persistence,
+  allowedOrigins,
+  csrfToken: injectedCsrfToken,
+  hosted = false,
+  reserveExternalRequest,
+  liveTicketStore,
+  onLiveEnded,
 } = {}) {
-  await fs.mkdir(dataDir, { recursive: true, mode: 0o700 });
-  await fs.chmod(dataDir, 0o700);
+  if (hosted && !persistence) throw new Error('Hosted mode requires durable learner persistence.');
+  if (persistence && (typeof persistence.readState !== 'function' || typeof persistence.writeState !== 'function')) throw new Error('The persistence adapter must provide readState and writeState.');
+  if (allowedOrigins !== undefined && (!Array.isArray(allowedOrigins) || !allowedOrigins.length || allowedOrigins.some((origin) => {
+    try { const parsed = new URL(origin); return typeof origin !== 'string' || !['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== origin || parsed.hostname.includes('*'); }
+    catch { return true; }
+  }))) throw new Error('Allowed origins must be exact HTTP or HTTPS origins.');
+  if (hosted && !allowedOrigins?.length) throw new Error('Hosted mode requires explicit allowed origins.');
+  if (injectedCsrfToken !== undefined && (typeof injectedCsrfToken !== 'string' || injectedCsrfToken.length < 32 || injectedCsrfToken.length > 256)) throw new Error('The injected CSRF token is invalid.');
+  if (liveTicketStore && (typeof liveTicketStore.issue !== 'function' || typeof liveTicketStore.consume !== 'function')) throw new Error('The ticket store must provide issue and consume.');
+  if (!persistence) {
+    await fs.mkdir(dataDir, { recursive: true, mode: 0o700 });
+    await fs.chmod(dataDir, 0o700);
+  }
   const settingsPath = path.join(dataDir, 'settings.json');
   const statePath = path.join(dataDir, 'learning.json');
-  let config = await readJsonFile(settingsPath, { model: validateModel(envModel) ? envModel : DEFAULT_MODEL });
+  let config = persistence ? { model: validateModel(envModel) ? envModel : DEFAULT_MODEL } : await readJsonFile(settingsPath, { model: validateModel(envModel) ? envModel : DEFAULT_MODEL });
   if (!validateModel(config.model)) config.model = DEFAULT_MODEL;
-  let state = await readJsonFile(statePath, {
+  const fallbackState = {
     version: 1, profile: learning.createProfile(), sessions: [], usage: { date: day(), requests: 0 },
-  });
+  };
+  let state = persistence ? await persistence.readState(clone(fallbackState)) : await readJsonFile(statePath, fallbackState);
   if (state.version !== 1 || !Array.isArray(state.sessions) || !state.profile) {
     throw new Error('Local learning data has an unsupported format. Preserve the file before resetting.');
   }
   for (const session of state.sessions) {
-    if (session.status === 'assessing') session.status = 'active';
-    if (session.liveCall?.active) session.liveCall = { ...session.liveCall, active: false, reason: 'server_restarted' };
+    if (!hosted && session.status === 'assessing') session.status = 'active';
+    if (!hosted && session.liveCall?.active) session.liveCall = { ...session.liveCall, active: false, reason: 'server_restarted' };
     session.buyerSettings = learning.normalizeBuyerSettings(session.buyerSettings);
   }
   if (!state.workspace || !Array.isArray(state.workspace.assignments)) state.workspace = createWorkspace();
   for (const assignment of state.workspace.assignments) assignment.buyerSettings = learning.normalizeBuyerSettings(assignment.buyerSettings);
   if (!Array.isArray(state.tools)) state.tools = [];
-  const csrfToken = randomBytes(32).toString('hex');
+  const csrfToken = injectedCsrfToken ?? randomBytes(32).toString('hex');
   const inFlight = new Map();
   const rateTimes = [];
   let persistQueue = Promise.resolve();
@@ -216,10 +235,11 @@ export async function createAppServer({
   const settings = () => ({ keyConfigured: Boolean(key()), model: config.model, models: SUPPORTED_MODELS, environmentKey: Boolean(envKey) });
   const persist = () => {
     const snapshot = clone(state);
-    persistQueue = persistQueue.then(() => atomicJson(statePath, snapshot));
+    persistQueue = persistQueue.then(() => persistence ? persistence.writeState(snapshot) : atomicJson(statePath, snapshot));
     return persistQueue;
   };
   const persistConfig = () => {
+    if (persistence) return Promise.resolve();
     const snapshot = clone(config);
     configQueue = configQueue.then(() => atomicJson(settingsPath, snapshot));
     return configQueue;
@@ -232,6 +252,13 @@ export async function createAppServer({
     if (state.usage?.date !== day()) state.usage = { date: day(), requests: 0 };
     if (state.usage.requests >= dailyRequestLimit) {
       throw new HttpError(429, 'LOCAL_DAILY_LIMIT', `This prototype has a ${dailyRequestLimit}-request daily safety limit. Use the walkthrough or return tomorrow.`);
+    }
+    if (reserveExternalRequest) {
+      try { await reserveExternalRequest(); }
+      catch (error) {
+        if (error?.status === 429) throw new HttpError(429, 'HOSTED_USAGE_LIMIT', 'This demo has reached its shared usage limit. Return later or use the clearly labeled walkthrough.');
+        throw error;
+      }
     }
     state.usage.requests += 1;
     await persist();
@@ -342,7 +369,7 @@ export async function createAppServer({
     const securityHeaders = {
       'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; media-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      'Content-Security-Policy': `default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${allowedOrigins ? allowedOrigins.map((origin) => origin.replace(/^http/, 'ws')).join(' ') : 'ws://127.0.0.1:* ws://localhost:*'}; media-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
       'Permissions-Policy': 'microphone=(self), camera=(), geolocation=()',
     };
     for (const [name, value] of Object.entries(securityHeaders)) res.setHeader(name, value);
@@ -352,13 +379,12 @@ export async function createAppServer({
       res.end(JSON.stringify(data));
     };
     try {
-      const address = server.address();
-      const port = typeof address === 'object' ? address.port : 4317;
-      const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+      const origins = serverOrigins(server, allowedOrigins);
+      const hosts = origins.map((origin) => new URL(origin).host);
       const host = String(req.headers.host ?? '').toLowerCase();
       if (!hosts.includes(host)) throw new HttpError(403, 'HOST_REJECTED', 'Open the app using its local address.');
       const origin = req.headers.origin;
-      if (origin && !hosts.some((item) => origin === `http://${item}`)) throw new HttpError(403, 'ORIGIN_REJECTED', 'This request did not come from the local app.');
+      if (origin && !origins.includes(origin)) throw new HttpError(403, 'ORIGIN_REJECTED', 'This request did not come from this app.');
       if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'ORIGIN_REJECTED', 'This request did not come from the local app.');
       const parsed = new URL(req.url, `http://${host}`);
       const pathname = decodeURIComponent(parsed.pathname);
@@ -370,17 +396,17 @@ export async function createAppServer({
           if (rateTimes.length >= 45) throw new HttpError(429, 'LOCAL_RATE_LIMIT', 'Too many requests. Wait a minute and try again.');
           rateTimes.push(clock);
         }
-        if (pathname === '/api/health' && req.method === 'GET') return json(200, { ok: true, localOnly: true });
+        if (pathname === '/api/health' && req.method === 'GET') return json(200, { ok: true, localOnly: !hosted, hosted });
         if (pathname === '/api/bootstrap' && req.method === 'GET') return json(200, {
-          csrfToken, settings: settings(), skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: learning.LESSONS,
+          csrfToken, hosted, settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: learning.LESSONS,
           profile: state.profile, sessions: state.sessions.map(sessionSummary).reverse(), nextExercise: nextExercise(),
-          workspace: state.workspace, voice: VOICE_CONFIG, live: LIVE_CONFIG,
+          workspace: state.workspace, voice: VOICE_CONFIG, live: { ...LIVE_CONFIG, maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds) },
           usage: { requestsToday: state.usage?.date === day() ? state.usage.requests : 0, dailyLimit: dailyRequestLimit },
         });
-        if (pathname === '/api/live/config' && req.method === 'GET') return json(200, LIVE_CONFIG);
+        if (pathname === '/api/live/config' && req.method === 'GET') return json(200, { ...LIVE_CONFIG, maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds) });
         if (pathname === '/api/voice/config' && req.method === 'GET') return json(200, VOICE_CONFIG);
         if (pathname === '/api/voice/transcribe' && req.method === 'POST') {
-          const body = await bodyJson(req, 7 * 1024 * 1024);
+          const body = await bodyJson(req, hosted ? 4 * 1024 * 1024 : 7 * 1024 * 1024);
           if (typeof body.audioBase64 !== 'string' || !body.audioBase64 || body.audioBase64.length > Math.ceil(VOICE_CONFIG.maxAudioBytes / 3) * 4 + 4 || typeof body.mimeType !== 'string') throw new HttpError(400, 'INVALID_AUDIO', 'Record a short audio response first.');
           await reserveProviderRequest();
           const result = await transcribeAudio({ apiKey: key(), model: config.model, audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs: body.durationMs, fetchImpl });
@@ -388,11 +414,12 @@ export async function createAppServer({
         }
         if (pathname === '/api/voice/speak' && req.method === 'POST') {
           const body = await bodyJson(req);
-          const text = cleanText(body.text, 'Spoken response', VOICE_CONFIG.maxSpeechCharacters);
+          const text = cleanText(body.text, 'Spoken response', hosted ? 500 : VOICE_CONFIG.maxSpeechCharacters);
           if (!text) throw new HttpError(400, 'EMPTY_SPEECH', 'Choose some text to read aloud.');
           await reserveProviderRequest();
           const configuredTtsModel = VOICE_CONFIG.ttsModels.some((entry) => entry.id === process.env.GEMINI_TTS_MODEL) ? process.env.GEMINI_TTS_MODEL : undefined;
           const result = await synthesizeSpeech({ apiKey: key(), text, voice: body.voice, model: body.model ?? configuredTtsModel, fetchImpl });
+          if (hosted && result.audioBase64.length > 4 * 1024 * 1024) throw new VoiceError('VOICE_RESPONSE_TOO_LARGE', 'The spoken response was too long to deliver. The complete coaching is available in the written review.', 502);
           return json(200, result);
         }
         if (pathname === '/api/tools/history' && req.method === 'GET') return json(200, { tools: [...state.tools].reverse().map(publicTool) });
@@ -437,7 +464,7 @@ export async function createAppServer({
           await persist();
           return json(200, { tool: publicTool(tool) });
         }
-        if (pathname === '/api/workspace' && req.method === 'GET') return json(200, { workspace: state.workspace, localOnly: true });
+        if (pathname === '/api/workspace' && req.method === 'GET') return json(200, { workspace: state.workspace, localOnly: !hosted });
         if (pathname === '/api/workspace' && req.method === 'PUT') {
           const body = await bodyJson(req);
           const name = cleanText(body.name ?? state.workspace.name, 'Workspace name', 100, 'My local sales workspace');
@@ -445,7 +472,7 @@ export async function createAppServer({
           const rubricGuidance = cleanText(body.rubricGuidance ?? state.workspace.rubricGuidance, 'Rubric guidance', 3000);
           state.workspace = { ...state.workspace, name, playbook, rubricGuidance, updatedAt: now() };
           await persist();
-          return json(200, { workspace: state.workspace, localOnly: true, message: 'Workspace guidance saved. New practices use these rules; existing calls keep their original guidance.' });
+          return json(200, { workspace: state.workspace, localOnly: !hosted, message: 'Workspace guidance saved. New practices use these rules; existing calls keep their original guidance.' });
         }
         if (pathname === '/api/workspace/assignments' && req.method === 'POST') {
           const body = await bodyJson(req);
@@ -456,7 +483,7 @@ export async function createAppServer({
           state.workspace.assignments.push(assignment);
           state.workspace.updatedAt = timestamp;
           await persist();
-          return json(201, { assignment, workspace: state.workspace, localOnly: true });
+          return json(201, { assignment, workspace: state.workspace, localOnly: !hosted });
         }
         const assignmentRoute = /^\/api\/workspace\/assignments\/([a-zA-Z0-9_-]+)(?:\/(complete))?$/.exec(pathname);
         if (assignmentRoute) {
@@ -467,12 +494,12 @@ export async function createAppServer({
             if (assignment.status === 'complete') throw new HttpError(409, 'ASSIGNMENT_COMPLETE', 'Completed assignments keep their original instructions. Create another assignment to change the goal.');
             Object.assign(assignment, assignmentInputs(body, assignment), { updatedAt: now() });
             await persist();
-            return json(200, { assignment, workspace: state.workspace, localOnly: true });
+            return json(200, { assignment, workspace: state.workspace, localOnly: !hosted });
           }
           if (!assignmentRoute[2] && req.method === 'DELETE') {
             state.workspace.assignments = state.workspace.assignments.filter((item) => item.id !== assignment.id);
             await persist();
-            return json(200, { workspace: state.workspace, localOnly: true });
+            return json(200, { workspace: state.workspace, localOnly: !hosted });
           }
           if (assignmentRoute[2] === 'complete' && req.method === 'POST') {
             const body = await bodyJson(req);
@@ -489,10 +516,11 @@ export async function createAppServer({
             }
             assignment.status = 'complete'; assignment.completedSessionId = session.id; assignment.updatedAt = now();
             await persist();
-            return json(200, { assignment, workspace: state.workspace, localOnly: true });
+            return json(200, { assignment, workspace: state.workspace, localOnly: !hosted });
           }
         }
         if (pathname === '/api/settings' && req.method === 'POST') {
+          if (hosted) throw new HttpError(403, 'HOSTED_SETTINGS_READ_ONLY', 'This demo uses server-managed connection settings.');
           const body = await bodyJson(req);
           if (body.model !== undefined && !validateModel(body.model)) throw new HttpError(400, 'INVALID_MODEL', 'Choose a supported free-tier model.');
           if (body.apiKey !== undefined) {
@@ -505,12 +533,14 @@ export async function createAppServer({
           return json(200, { settings: settings(), message: 'Settings saved privately on this Mac. The next live request will check the connection.' });
         }
         if (pathname === '/api/settings' && req.method === 'DELETE') {
+          if (hosted) throw new HttpError(403, 'HOSTED_SETTINGS_READ_ONLY', 'This demo uses server-managed connection settings.');
           if (envKey) throw new HttpError(409, 'ENVIRONMENT_KEY_ACTIVE', 'This app is using a key configured on the server.');
           delete config.apiKey;
           await persistConfig();
           return json(200, { settings: settings() });
         }
         if (pathname === '/api/settings/test' && req.method === 'POST') {
+          if (hosted) throw new HttpError(403, 'HOSTED_SETTINGS_READ_ONLY', 'This demo uses server-managed connection settings. Start a practice to use the connection.');
           await bodyJson(req);
           await providerCall({ text: 'Reply with the single word READY.', system: 'This is a brief connection check. Reply READY only.', maxOutputTokens: 128, temperature: 0 });
           return json(200, { ok: true, message: 'Google responded. Live practice is ready.' });
@@ -545,7 +575,7 @@ export async function createAppServer({
           if (action === 'live' && req.method === 'POST') {
             if (inFlight.has(session.id)) throw new HttpError(409, 'SESSION_BUSY', 'Wait for the current response before connecting the live call.');
             const body = await bodyJson(req);
-            return json(201, liveManager.issueTicket(session, body));
+            return json(201, await liveManager.issueTicket(session, body));
           }
           if (req.method === 'POST' && ['message', 'assess', 'retry'].includes(action)) {
             if (liveManager.isActive(session.id)) throw new HttpError(409, 'LIVE_CALL_ACTIVE', 'Hang up the live phone call before sending text, starting another exercise, or requesting feedback.');
@@ -681,10 +711,13 @@ export async function createAppServer({
       session.liveCall = { ...session.liveCall, ...metadata, active: false };
       session.updatedAt = now();
       await persist();
+      if (onLiveEnded) await onLiveEnded(sessionId, metadata);
     },
     publicSession,
+    allowedOrigins,
+    liveTicketStore,
     ...(liveConnector ? { connectUpstream: liveConnector } : {}),
-    ...(liveMaxCallSeconds ? { maxCallSeconds: liveMaxCallSeconds } : {}),
+    maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds),
   });
   liveManager.attach(server);
   server.closeLiveCalls = () => liveManager.close();

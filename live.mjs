@@ -17,6 +17,13 @@ export class LiveError extends Error {
   constructor(code, message, status = 409) { super(message); this.code = code; this.status = status; }
 }
 
+export function serverOrigins(server, allowedOrigins) {
+  if (allowedOrigins) return allowedOrigins;
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 4317;
+  return [`http://127.0.0.1:${port}`, `http://localhost:${port}`];
+}
+
 export function buildLiveSetup({ model, voice = 'Kore', systemInstruction }) {
   return { setup: {
     model: `models/${model}`,
@@ -46,13 +53,15 @@ export function createLiveManager({
   getApiKey, reserveRequest, getSession, getSystemInstruction, saveTurn, onStart, onEnd, publicSession,
   connectUpstream = (url) => new WebSocket(url, { maxPayload: 2 * 1024 * 1024, handshakeTimeout: 15000 }),
   maxCallSeconds = LIVE_CONFIG.maxCallSeconds,
+  allowedOrigins,
+  liveTicketStore,
 } = {}) {
   const tickets = new Map();
   const localServer = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   let active = null;
   let attachedServer;
 
-  function issueTicket(session, options = {}) {
+  async function issueTicket(session, options = {}) {
     if (active) throw new LiveError('LIVE_CALL_ACTIVE', 'Finish the current live call before starting another.');
     if (!getApiKey()) throw new LiveError('KEY_REQUIRED', 'Connect your AI key to start a live phone practice.');
     if (!session || session.mode !== 'live' || session.assessment || session.status !== 'active') throw new LiveError('LIVE_SESSION_UNAVAILABLE', 'Start or resume an unfinished live practice before connecting the phone call.');
@@ -61,10 +70,16 @@ export function createLiveManager({
     if (!LIVE_CONFIG.models.some((entry) => entry.id === model)) throw new LiveError('INVALID_LIVE_MODEL', 'Choose one of the listed live audio models.', 400);
     if (!LIVE_CONFIG.voices.includes(voice)) throw new LiveError('INVALID_LIVE_VOICE', 'Choose one of the listed buyer voices.', 400);
     const clock = Date.now();
-    for (const [token, ticket] of tickets) if (ticket.expiresAt <= clock) tickets.delete(token);
-    if (tickets.size >= 20) throw new LiveError('LIVE_TICKET_LIMIT', 'Wait a minute before trying another live connection.', 429);
-    const token = randomBytes(32).toString('hex');
-    tickets.set(token, { sessionId: session.id, model, voice, expiresAt: clock + LIVE_CONFIG.ticketLifetimeSeconds * 1000 });
+    const ticket = { sessionId: session.id, model, voice, expiresAt: clock + LIVE_CONFIG.ticketLifetimeSeconds * 1000 };
+    let token;
+    if (liveTicketStore) token = await liveTicketStore.issue(ticket);
+    else {
+      for (const [existingToken, existingTicket] of tickets) if (existingTicket.expiresAt <= clock) tickets.delete(existingToken);
+      if (tickets.size >= 20) throw new LiveError('LIVE_TICKET_LIMIT', 'Wait a minute before trying another live connection.', 429);
+      token = randomBytes(32).toString('hex');
+      tickets.set(token, ticket);
+    }
+    if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(token)) throw new LiveError('LIVE_TICKET_UNAVAILABLE', 'The private call connection could not be prepared. Try again later.', 503);
     return { ticket: token, websocketPath: `/api/live?ticket=${token}`, config: { ...LIVE_CONFIG, maxCallSeconds } };
   }
 
@@ -77,18 +92,18 @@ export function createLiveManager({
     attachedServer = server;
     server.on('upgrade', async (request, socket, head) => {
       try {
-        const address = server.address();
-        const port = typeof address === 'object' && address ? address.port : 4317;
-        const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+        const origins = serverOrigins(server, allowedOrigins);
+        const hosts = origins.map((origin) => new URL(origin).host);
         const host = String(request.headers.host ?? '').toLowerCase();
-        if (!hosts.includes(host) || !hosts.some((entry) => request.headers.origin === `http://${entry}`)) return deny(socket, 403);
+        if (!hosts.includes(host) || !origins.includes(request.headers.origin)) return deny(socket, 403);
         const url = new URL(request.url, `http://${host}`);
         if (url.pathname !== '/api/live') return deny(socket, 404);
         const token = url.searchParams.get('ticket');
-        const ticket = token && tickets.get(token);
+        if (!token || !/^[a-zA-Z0-9_-]{1,256}$/.test(token)) return deny(socket, 401);
+        const ticket = token && (liveTicketStore ? await liveTicketStore.consume(token) : tickets.get(token));
         // Single-use credentials are consumed before any provider request.
         if (token) tickets.delete(token);
-        if (!ticket || ticket.expiresAt <= Date.now()) return deny(socket, 401);
+        if (!ticket || !Number.isFinite(ticket.expiresAt) || ticket.expiresAt <= Date.now() || !LIVE_CONFIG.models.some((entry) => entry.id === ticket.model) || !LIVE_CONFIG.voices.includes(ticket.voice)) return deny(socket, 401);
         if (active) return deny(socket, 409);
         const session = getSession(ticket.sessionId);
         if (!session || session.mode !== 'live' || session.assessment || session.status !== 'active') return deny(socket, 409);

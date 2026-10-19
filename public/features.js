@@ -44,7 +44,7 @@
   }
   async function say(text) {
     if (!text || feature.muted) return;
-    await voice.speak(String(text).slice(0, 1600), voiceOptions());
+    await voice.speak(String(text).slice(0, state().hosted ? 500 : 1600), voiceOptions());
   }
   function documentText(tool) {
     if (typeof tool.editedText === 'string') return tool.editedText;
@@ -60,7 +60,7 @@
     el('tool-output').innerHTML = `<article class="panel tool-result"><p class="eyebrow">${safe(kinds[tool.kind])} · WORKING DRAFT</p><h2>${safe(doc.title)}</h2>${typeof tool.editedText === 'string' ? '' : `<p>${safe(doc.summary)}</p>`}${body}<details class="tool-section"><summary>Edit before using or exporting</summary><label for="tool-editor" class="sr-only">Edit generated document</label><textarea id="tool-editor" rows="15" maxlength="20000">${safe(documentText(tool))}</textarea><button type="button" class="button button-secondary" data-feature="save-tool">Save edits</button></details><div class="feature-actions"><button type="button" class="button button-primary" data-feature="download-tool">Download document</button><button type="button" class="button button-secondary" data-feature="copy-tool">Copy document</button></div><p class="fine-print">AI-generated draft based on the details you supplied. Review accuracy, company policy, and suitability before using it with customers.</p></article>`;
   }
   function renderToolHistory() {
-    el('tool-history').innerHTML = feature.tools.length ? `<h2>Saved drafts</h2>${feature.tools.map(tool => `<article class="panel tool-history-card"><div><p class="eyebrow">${safe(kinds[tool.kind])}</p><h3>${safe(tool.document.title)}</h3><p>${safe(new Date(tool.createdAt).toLocaleString())}${tool.userEditedAt ? ' · Edited draft saved' : ''}</p></div><button type="button" class="button button-secondary" data-tool-id="${safe(tool.id)}">Open draft</button></article>`).join('')}` : '<p class="section-description">Generated drafts will be saved here on this Mac.</p>';
+    el('tool-history').innerHTML = feature.tools.length ? `<h2>Saved drafts</h2>${feature.tools.map(tool => `<article class="panel tool-history-card"><div><p class="eyebrow">${safe(kinds[tool.kind])}</p><h3>${safe(tool.document.title)}</h3><p>${safe(new Date(tool.createdAt).toLocaleString())}${tool.userEditedAt ? ' · Edited draft saved' : ''}</p></div><button type="button" class="button button-secondary" data-tool-id="${safe(tool.id)}">Open draft</button></article>`).join('')}` : `<p class="section-description">${state().hosted ? 'Generated drafts will be saved here in this browser’s private demo workspace.' : 'Generated drafts will be saved here on this Mac.'}</p>`;
   }
   async function loadTools() {
     const result = await core.api('/api/tools/history'); feature.tools = result.tools || []; renderToolHistory();
@@ -192,7 +192,7 @@
       const action = event.target.closest('[data-feature]')?.dataset.feature;
       if (action === 'download-tool') { const blob = new Blob([exportText()], { type: 'text/plain;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `AI-Sales-Academy-${feature.selectedTool.kind}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
       if (action === 'copy-tool') { await navigator.clipboard.writeText(exportText()); status('Document copied.'); }
-      if (action === 'save-tool') { const result = await request(`/api/tools/${encodeURIComponent(feature.selectedTool.id)}`, { editedText: exportText() }, 'PUT'); renderTool(result.tool); await loadTools(); status('Your edited draft is saved on this Mac.'); }
+      if (action === 'save-tool') { const result = await request(`/api/tools/${encodeURIComponent(feature.selectedTool.id)}`, { editedText: exportText() }, 'PUT'); renderTool(result.tool); await loadTools(); status(state().hosted ? 'Your edited draft is saved in this browser’s private demo workspace.' : 'Your edited draft is saved on this Mac.'); }
       if (event.target.closest('#read-coach')) {
         const a = state().session?.assessment;
         if (!a || state().session?.mode === 'walkthrough' || !state().settings.keyConfigured) return;
