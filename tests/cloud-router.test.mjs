@@ -1,0 +1,266 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { EventEmitter } from 'node:events';
+import { randomBytes } from 'node:crypto';
+import WebSocket from 'ws';
+import { createHostedServer } from '../cloud.mjs';
+import { createAppServer } from '../server.mjs';
+import { readWorkspaceCookie } from '../cloud-security.mjs';
+
+const SECRET = 'fictional-hosted-test-secret-with-at-least-32-characters';
+const ENV = { APP_ORIGIN: 'https://demo.example', VERCEL_URL: 'preview.example', ACADEMY_SESSION_SECRET: SECRET, GEMINI_API_KEY: 'AQ.fake_router_test_key_not_real_123456789' };
+const candidate = text => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(predicate) {
+  const deadline = Date.now() + 4000;
+  while (Date.now() < deadline) { const result = predicate(); if (result) return result; await delay(5); }
+  throw new Error('Timed out waiting for hosted router test event.');
+}
+
+function memoryDatabase({ quota = Infinity } = {}) {
+  const states = new Map(), leases = new Map(), tickets = new Map();
+  const acquired = [], released = [], reservations = [], rates = [];
+  let requests = 0;
+  return {
+    states, leases, tickets, acquired, released, reservations, rates,
+    get requests() { return requests; },
+    async initialize() {},
+    async acquireLease(id, holder, seconds) {
+      if (leases.has(id)) return false;
+      leases.set(id, holder); acquired.push({ id, holder, seconds }); return true;
+    },
+    async releaseLease(id, holder) {
+      released.push({ id, holder });
+      if (leases.get(id) !== holder) return false;
+      leases.delete(id); return true;
+    },
+    persistence(id, holder) {
+      return {
+        async readState(fallback) { return structuredClone(states.get(id) ?? fallback); },
+        async writeState(snapshot) {
+          assert.ok(holder && leases.get(id) === holder, 'Every hosted state write must hold this workspace’s lease.');
+          states.set(id, structuredClone(snapshot));
+        },
+      };
+    },
+    async reserveRequest(options) {
+      reservations.push(options);
+      if (requests >= quota) throw Object.assign(new Error('Fake shared quota reached.'), { status: 429, code: 'CLOUD_DAILY_LIMIT' });
+      requests++; return { requests, limit: options.dailyLimit };
+    },
+    async rateRequest(id, limit) { rates.push({ id, limit }); },
+    async issueTicket(id, ticket) {
+      const token = randomBytes(32).toString('base64url'); tickets.set(token, { id, ticket: structuredClone(ticket) }); return token;
+    },
+    async consumeTicket(id, token) {
+      const found = tickets.get(token);
+      if (!found || found.id !== id || found.ticket.expiresAt <= Date.now()) return null;
+      tickets.delete(token); return structuredClone(found.ticket);
+    },
+  };
+}
+
+class FakeGoogle extends EventEmitter {
+  constructor({ open = true } = {}) {
+    super(); this.readyState = 0; this.bufferedAmount = 0; this.sent = [];
+    if (open) queueMicrotask(() => { this.readyState = 1; this.emit('open'); });
+  }
+  send(raw) { const message = JSON.parse(raw); this.sent.push(message); if (message.setup) queueMicrotask(() => this.emit('message', Buffer.from('{"setupComplete":{}}'))); }
+  close() { if (this.readyState === 3) return; this.readyState = 3; queueMicrotask(() => this.emit('close', 1000)); }
+}
+
+async function fixture(t, options = {}) {
+  const database = options.database || memoryDatabase();
+  const innerApps = [], clients = [], upstreams = [], sockets = new Set();
+  let factoryCalls = 0, providerCalls = 0;
+  const server = createHostedServer({
+    database, env: ENV, disconnectGraceMs: 5,
+    liveConnector: options.liveConnector || (() => { const upstream = new FakeGoogle(); upstreams.push(upstream); return upstream; }),
+    appFactory: async config => {
+      factoryCalls++;
+      await options.beforeFactory?.(config);
+      const app = await createAppServer({ ...config, fetchImpl: async (...args) => { providerCalls++; return options.fetchImpl ? options.fetchImpl(...args) : candidate('What would change about our current process?'); } });
+      innerApps.push(app); return app;
+    },
+  });
+  server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const port = server.address().port;
+  t.after(async () => {
+    for (const client of clients) if (client.readyState !== WebSocket.CLOSED) client.terminate();
+    for (const app of innerApps) await app.closeLiveCalls();
+    for (const socket of sockets) socket.destroy();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await until(() => database.leases.size === 0);
+  });
+  function rawRequest(route, { method = 'GET', headers = {}, body } = {}) {
+    let request;
+    const response = new Promise((resolve, reject) => {
+      const encoded = body === undefined ? undefined : JSON.stringify(body);
+      const requestHeaders = Object.fromEntries(Object.entries({ host: 'demo.example', origin: 'https://demo.example', 'sec-fetch-site': 'same-origin', ...(encoded ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(encoded) } : {}), ...headers }).filter(([, value]) => value !== undefined));
+      request = http.request({ hostname: '127.0.0.1', port, path: route, method, headers: requestHeaders, agent: false }, res => {
+        const chunks = [];
+        res.on('data', chunk => chunks.push(chunk));
+        res.on('end', () => { const text = Buffer.concat(chunks).toString('utf8'); let data; try { data = JSON.parse(text); } catch { data = text; } resolve({ status: res.statusCode, headers: res.headers, data }); });
+      });
+      request.on('error', reject);
+      request.end(encoded);
+    });
+    return { request, response };
+  }
+  const request = (route, options) => rawRequest(route, options).response;
+  async function browser() {
+    const response = await request('/api/bootstrap'); assert.equal(response.status, 200);
+    const cookie = response.headers['set-cookie'][0].split(';')[0];
+    return { cookie, csrf: response.data.csrfToken, id: readWorkspaceCookie(cookie, SECRET), boot: response.data };
+  }
+  const api = (visitor, route, body, method = 'POST', headers = {}) => request(route, { method, body, headers: { cookie: visitor.cookie, 'x-csrf-token': visitor.csrf, ...headers } });
+  function connect(visitor, ticket, headers = {}) {
+    const client = new WebSocket(`ws://127.0.0.1:${port}${ticket.websocketPath}`, { origin: 'https://demo.example', headers: { host: 'demo.example', cookie: visitor.cookie, ...headers } });
+    clients.push(client);
+    const events = []; let rejection;
+    client.on('message', raw => events.push(JSON.parse(String(raw))));
+    client.on('unexpected-response', (_request, res) => { rejection = res.statusCode; res.resume(); client.terminate(); });
+    client.on('error', () => {});
+    return { client, events, rejected: () => until(() => rejection), wait: type => until(() => events.find(event => event.type === type)) };
+  }
+  const session = async visitor => {
+    const response = await api(visitor, '/api/sessions', { mode: 'live', requestId: `create-${randomBytes(8).toString('hex')}` });
+    assert.equal(response.status, 201); return response.data.session;
+  };
+  const ticket = async (visitor, call) => {
+    const response = await api(visitor, `/api/sessions/${call.id}/live`, {});
+    assert.equal(response.status, 201); return response.data;
+  };
+  return { database, server, request, rawRequest, browser, api, session, ticket, connect, upstreams, get factoryCalls() { return factoryCalls; }, get providerCalls() { return providerCalls; } };
+}
+
+test('hosted requests reload durable private workspaces and cannot read another browser’s call', async t => {
+  const app = await fixture(t), first = await app.browser(), second = await app.browser();
+  assert.equal(first.boot.hosted, true); assert.notEqual(first.id, second.id); assert.notEqual(first.csrf, second.csrf);
+  const saved = await app.api(first, '/api/workspace', { name: 'Fictional first-browser playbook', playbook: 'Ask about the current process.', rubricGuidance: '' }, 'PUT');
+  assert.equal(saved.status, 200);
+  const own = await app.api(first, '/api/workspace', undefined, 'GET');
+  const other = await app.api(second, '/api/workspace', undefined, 'GET');
+  assert.equal(own.data.workspace.name, 'Fictional first-browser playbook');
+  assert.notEqual(other.data.workspace.name, own.data.workspace.name);
+  const call = await app.session(first);
+  assert.equal((await app.api(second, `/api/sessions/${call.id}`, undefined, 'GET')).status, 404);
+  assert.equal((await app.api(first, `/api/sessions/${call.id}`, undefined, 'GET')).status, 200);
+  assert.ok(app.factoryCalls >= 7, 'Fresh HTTP requests instantiate from persisted workspace state.');
+  assert.equal(app.providerCalls, 0); assert.equal(app.database.leases.size, 0);
+});
+
+test('hosted mutations require the matching workspace CSRF token and exact same deployment origin', async t => {
+  const app = await fixture(t), first = await app.browser(), second = await app.browser();
+  const body = { name: 'Should not save', playbook: '', rubricGuidance: '' };
+  for (const headers of [{ 'x-csrf-token': undefined }, { 'x-csrf-token': second.csrf }, { 'x-csrf-token': 'é'.repeat(64) }, { origin: 'https://preview.example' }, { 'sec-fetch-site': 'cross-site' }]) {
+    assert.equal((await app.api(first, '/api/workspace', body, 'PUT', headers)).status, 403);
+  }
+  assert.equal((await app.request('/api/workspace', { method: 'PUT', body, headers: { 'x-csrf-token': first.csrf } })).status, 401);
+  assert.equal(app.database.acquired.length, 0, 'Rejected mutations never acquire editing leases.');
+  assert.equal((await app.api(first, '/api/settings', { model: 'gemini-3.8-flash' })).status, 403);
+  assert.equal((await app.api(first, '/api/workspace', body, 'PUT')).status, 200);
+  assert.equal(app.database.leases.size, 0);
+  assert.equal(app.database.released.length, app.database.acquired.length);
+});
+
+test('all browsers share the provider quota, and resetting one workspace cannot bypass it', async t => {
+  const database = memoryDatabase({ quota: 1 });
+  const app = await fixture(t, { database }), first = await app.browser(), second = await app.browser();
+  const callA = await app.session(first), callB = await app.session(second);
+  assert.equal((await app.api(first, `/api/sessions/${callA.id}/message`, { text: 'How do you manage new inquiries?', requestId: 'quota-a' })).status, 200);
+  const refused = await app.api(second, `/api/sessions/${callB.id}/message`, { text: 'What happens when you miss a call?', requestId: 'quota-b' });
+  assert.equal(refused.status, 429); assert.equal(refused.data.error.code, 'HOSTED_USAGE_LIMIT');
+  assert.equal(app.providerCalls, 1); assert.equal(database.requests, 1);
+  assert.ok(database.reservations.every(options => options.dailyLimit === 60));
+  assert.equal((await app.api(first, '/api/data', undefined, 'DELETE')).status, 200);
+  const fresh = await app.session(first);
+  assert.equal((await app.api(first, `/api/sessions/${fresh.id}/message`, { text: 'How do you track missed inquiries?', requestId: 'quota-after-reset' })).status, 429);
+  assert.equal(app.providerCalls, 1); assert.equal(database.requests, 1);
+  const unchanged = (await app.api(second, `/api/sessions/${callB.id}`, undefined, 'GET')).data.session;
+  assert.equal(unchanged.transcript.filter(turn => turn.role === 'learner').length, 0);
+});
+
+test('an HTTP write holds only its workspace lease and releases it before delivering the response', async t => {
+  let completeProvider;
+  const provider = new Promise(resolve => { completeProvider = resolve; });
+  const app = await fixture(t, { fetchImpl: () => provider }), first = await app.browser(), second = await app.browser();
+  const call = await app.session(first);
+  const pending = app.api(first, `/api/sessions/${call.id}/message`, { text: 'What is your current process?', requestId: 'held-write' });
+  await until(() => app.providerCalls === 1);
+  assert.equal((await app.api(first, '/api/workspace', { name: 'Busy writer' }, 'PUT')).status, 409);
+  assert.equal((await app.api(second, '/api/workspace', { name: 'Independent writer' }, 'PUT')).status, 200);
+  completeProvider(candidate('We use a spreadsheet.'));
+  assert.equal((await pending).status, 200);
+  assert.equal(app.database.leases.has(first.id), false, 'The next action can acquire its lease as soon as the response arrives.');
+  assert.equal((await app.api(first, '/api/workspace', { name: 'Next action' }, 'PUT')).status, 200);
+  for (const acquired of app.database.acquired) assert.equal(app.database.released.filter(item => item.holder === acquired.holder).length, 1);
+});
+
+test('app initialization failure and a browser abort during initialization release their HTTP leases', async t => {
+  let failure = false, gate = null;
+  const app = await fixture(t, { beforeFactory: async () => { if (failure) throw new Error(`Sensitive internals ${ENV.GEMINI_API_KEY}`); if (gate) await gate; } });
+  const visitor = await app.browser();
+  failure = true;
+  const failed = await app.api(visitor, '/api/workspace', { name: 'Unavailable' }, 'PUT');
+  assert.equal(failed.status, 503); assert.doesNotMatch(JSON.stringify(failed.data), /Sensitive internals|fake_router_test/);
+  assert.equal(app.database.leases.size, 0);
+  failure = false; let resume; gate = new Promise(resolve => { resume = resolve; });
+  const pending = app.rawRequest('/api/workspace', { method: 'PUT', headers: { cookie: visitor.cookie, 'x-csrf-token': visitor.csrf }, body: { name: 'Aborted initialization' } });
+  const rejected = pending.response.catch(() => null);
+  await until(() => app.database.leases.has(visitor.id));
+  pending.request.destroy();
+  await rejected; await until(() => app.database.leases.size === 0);
+  gate = null; resume();
+  await delay(15);
+  for (const acquired of app.database.acquired) assert.equal(app.database.released.filter(item => item.holder === acquired.holder).length, 1);
+});
+
+test('private single-use live tickets survive an attempted cross-workspace use and release closed call leases', async t => {
+  const app = await fixture(t), first = await app.browser(), second = await app.browser();
+  const call = await app.session(first), ticket = await app.ticket(first, call);
+  assert.equal(await app.connect(second, ticket).rejected(), 401);
+  await until(() => app.database.leases.size === 0);
+  assert.equal(app.database.requests, 0);
+  const live = app.connect(first, ticket); await live.wait('ready');
+  assert.equal(app.database.leases.has(first.id), true); assert.equal(app.database.requests, 1);
+  live.client.send('{"type":"hangup"}');
+  await live.wait('ended'); await until(() => app.database.leases.size === 0);
+  assert.equal((await app.api(first, '/api/workspace', { name: 'After hangup' }, 'PUT')).status, 200);
+  assert.equal(await app.connect(first, ticket).rejected(), 401);
+  await until(() => app.database.leases.size === 0);
+  for (const acquired of app.database.acquired) assert.equal(app.database.released.filter(item => item.holder === acquired.holder).length, 1);
+});
+
+test('failed upstream setup releases the live lease and preserves a usable saved call', async t => {
+  const app = await fixture(t, { liveConnector: () => { throw new Error('Fictional upstream setup failure.'); } });
+  const visitor = await app.browser(), call = await app.session(visitor);
+  const live = app.connect(visitor, await app.ticket(visitor, call));
+  await live.wait('ended'); await until(() => app.database.leases.size === 0);
+  const saved = await app.api(visitor, `/api/sessions/${call.id}`, undefined, 'GET');
+  assert.equal(saved.status, 200); assert.equal(saved.data.session.liveCall.active, false);
+  assert.equal(app.database.requests, 1);
+  for (const acquired of app.database.acquired) assert.equal(app.database.released.filter(item => item.holder === acquired.holder).length, 1);
+});
+
+test('disconnecting before live dispatch or during unfinished provider setup does not strand editing leases', async t => {
+  let gate = null, resume;
+  const app = await fixture(t, { beforeFactory: async () => { if (gate) await gate; }, liveConnector: () => new FakeGoogle({ open: false }) });
+  const visitor = await app.browser(), call = await app.session(visitor), ticket = await app.ticket(visitor, call);
+  gate = new Promise(resolve => { resume = resolve; });
+  const before = app.connect(visitor, ticket);
+  await until(() => app.database.leases.has(visitor.id));
+  before.client.terminate();
+  try { await until(() => app.database.leases.size === 0); }
+  finally { gate = null; resume(); }
+  await delay(15);
+  assert.equal(app.database.requests, 0, 'A call canceled before dispatch never reserves a provider request.');
+  const during = app.connect(visitor, ticket);
+  await until(() => during.client.readyState === WebSocket.OPEN);
+  during.client.terminate(); await until(() => app.database.leases.size === 0);
+  assert.equal(app.database.requests, 1);
+  for (const acquired of app.database.acquired) assert.equal(app.database.released.filter(item => item.holder === acquired.holder).length, 1);
+});

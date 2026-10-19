@@ -1,14 +1,30 @@
 AI SALES ACADEMY — START HERE
 
 OPEN YOUR STUDIO
+Hosted demo: https://ai-sales-academy-mvp.vercel.app
+Open this link to demo or share the app. Visitors need no installation or
+personal API key. The owner manages the AI connection; settings are read-only.
+Private source repo: https://github.com/tyhall2000/ai-sales-academy-mvp
+Repository access is required to view the source.
+
+The hosted demo saves a separate workspace for each browser profile in Neon.
+A signed, HttpOnly cookie identifies that workspace for 30 days. Clearing
+cookies, private browsing, or another browser creates a different workspace.
+There are no accounts, recovery flow, or cross-device sync yet. People using
+the same browser profile share its saved work.
+
+Local option:
 Double-click Start AI Sales Academy.command in this folder.
 The app opens at http://127.0.0.1:4317. Keep its launcher window running.
 This local copy already has the required dependencies installed.
+The localhost address works only on this Mac. Hosted and local histories
+are separate; the deployment does not upload this Mac's saved learner data.
 
 Use fictional business and buyer information. Stay on Google's free tier;
-do not enable billing or buy hosting for this local demonstration.
-If a connection is needed, put the Google key in Connection settings,
-never in a message or a shared document.
+do not enable Google billing for this demonstration. The hosted deployment
+uses the selected Vercel Hobby and Neon Free plans; no paid upgrade was enabled.
+Only the local app accepts a personal Google key in Connection settings.
+Never put keys in a message, a shared document, or browser source code.
 
 MAKE A SIMULATED LIVE CALL
 1. Open Practice and choose Agency, SaaS, or Consumer.
@@ -35,13 +51,15 @@ Buyer settings guide the conversation; they do not change the four skills
 used for feedback. These settings also work in Objections and assignments.
 
 There is no Record / Finish / Send step for every spoken reply.
-Mute microphone temporarily stops your input. Each call is capped at
-five minutes. This is a fictional buyer in the app, not a call to a real
+Mute microphone temporarily stops your input. Each hosted call is capped at
+four minutes; local calls are capped at five minutes. This is a fictional
+buyer in the app, not a call to a real
 prospect or telephone number.
 
 “Not observed” means there was not enough evidence. It is not a failing
-score. History saves calls and feedback on this Mac. Unfinished practice
-can be resumed. Test conversations used while building the app do not
+score. History saves calls and feedback in the current workspace: Neon for
+the hosted demo, or this Mac for the local app. Unfinished practice can be
+resumed in that workspace. Test conversations used while building the app do not
 measure your own sales ability.
 
 WHAT HAS BEEN CHECKED
@@ -50,6 +68,12 @@ spoken replies, both sides' transcripts, hangup, saved turns, real coaching
 assessment, and the next practice stage. That isolated test did not change
 the main learner profile. That is the earlier provider-check baseline;
 use the latest test run for the current automated-suite result.
+
+The hosted deployment passed a real Google live call using two fictional
+synthetic spoken replies: native buyer audio, saved transcripts, hangup,
+coaching, next practice, and a subsequent workspace write. The final suite
+passed 95 automated tests; its opt-in real Neon test passed separately.
+See VERIFICATION.md for the checks and remaining limits.
 
 Your actual microphone, speakers, browser permission, and conversation
 timing still need a human check on the presentation device. The new sound
@@ -91,9 +115,10 @@ guidance. New practices use the saved guidance. Create an assignment with
 a focus skill and fictional call context, then start it from its card.
 Completion is linked to a saved call that receives valid feedback.
 
-This is one shared local workspace. There are no separate user accounts,
-team permissions, or public sharing links yet. Anyone using this app on
-this Mac can see its saved work.
+This is a manager-style sandbox, not a multi-user team product. Each hosted
+browser profile has an isolated workspace. Anyone sharing that browser
+profile can see its work. The local app has one shared workspace on this Mac.
+There are no separate manager/learner accounts or team permissions yet.
 
 PRIVACY AND VOICE
 Check audio runs locally. Its meter and tone do not send audio to Google,
@@ -103,13 +128,35 @@ a call stops the check. Device choices and confirmations are kept until
 you change devices. Some browsers require system settings to change the
 speaker output.
 
-Live-call audio goes to Google. Raw call audio is not stored by this app.
-Completed conversation text is saved for feedback and learning history.
+Live-call audio goes through the app's server to Google. Raw call audio is
+not stored by this app. Completed text, feedback, profile, playbook, tools,
+and assignments are saved in the hosted browser workspace in Neon, or in
+the local app's private .local-data folder. Clearing hosted cookies changes
+access to a workspace; it does not delete its old database records.
 Google's free-tier inputs and outputs may be used to improve its products.
 Use fictional practice content only.
 
 Hear coaching feedback provides optional spoken coaching after a call.
+Hosted playback reads a short summary to keep the audio response small;
+the full written feedback remains available.
 The older per-reply recording controls are hidden from the main experience.
+
+LIMITS AND CONNECTION SETTINGS
+The hosted demo allows 60 AI/provider requests per UTC day across ALL
+visitors, not 60 per person. Calls, coaching assessments, generated documents,
+and spoken feedback use that shared allowance. Each browser workspace also
+has a 45-mutations-per-minute limit. Cookie changes do not reset the global
+AI allowance. Microphone/speaker checks use no Google requests.
+
+Hosted keys, database credentials, and the session-signing secret stay in
+server environment secrets. Never put .env files, keys, or private local
+data in Git or browser code. Hosted visitors cannot replace the owner's key.
+The local app keeps its own daily request cap and local connection settings.
+
+Clear my practice history removes the hosted workspace's calls/profile and
+resets assignment completion links. It keeps the playbook, assignments,
+documents, and usage counts. The local equivalent is Clear local practice
+history. This is different from clearing browser cookies.
 
 IF GOOGLE OR THE DEVICE IS UNAVAILABLE
 Use Text practice, or open the clearly labeled sample walkthrough.
@@ -126,9 +173,10 @@ AI-generated documents need your review. Lessons and coaching rules are
 original prototype drafts and have not been validated by a sales trainer.
 
 MOVING THE SOURCE TO ANOTHER COMPUTER
-This Mac's copy is ready. A fresh source copy requires Node.js 22 or later
-and installed node_modules; the server uses the ws package for live calls.
-A developer runs npm install in this folder before starting a fresh copy.
-Return to this chat for help rather than buying hosting.
+This Mac's copy is ready. A fresh source copy requires Node.js 24.
+A developer runs npm ci in this folder, then npm start. npm install is an
+alternative for dependency updates. Dependencies include ws for live calls
+and @neondatabase/serverless for hosted persistence. Opening the hosted
+demo does not require these developer steps.
 
 For more detail, open README.md in this folder.

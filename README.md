@@ -1,16 +1,22 @@
 # AI Sales Academy prototype
 
-A local, coded practice studio for sales conversations. It brings together a learning cycle, focused objection practice, working sales documents, continuous simulated voice calls, and a shared manager playbook. The turquoise/aqua palette and existing phone layout are preserved. Use fictional business and prospect information for demonstrations.
+A coded practice studio for sales conversations, available as a hosted demo and a local app. It brings together a learning cycle, focused objection practice, working sales documents, continuous simulated voice calls, and a manager-style playbook. The turquoise/aqua palette and existing phone layout are preserved. Use fictional business and prospect information for demonstrations.
 
 ## Open the app
+
+**Hosted demo:** [ai-sales-academy-mvp.vercel.app](https://ai-sales-academy-mvp.vercel.app). Open it in a browser; visitors do not install anything or supply an API key. The [source repository](https://github.com/tyhall2000/ai-sales-academy-mvp) is private and requires repository access.
+
+The hosted app gives each browser profile its own isolated demo workspace using a signed, Secure, HttpOnly cookie that expires after 30 days. Neon stores that workspace's learner profile, transcripts, feedback, tools, playbook, and assignments durably. Clearing cookies, using private browsing, or switching browsers creates a different workspace. There are no accounts, recovery flow, or cross-device sync yet; a new cookie does not recover an earlier workspace. Anyone sharing the same browser profile can access its demo workspace.
+
+**Local option:**
 
 Double-click **Start AI Sales Academy.command** in this folder. The app opens at **http://127.0.0.1:4317**. Keep the window opened by the launcher running while you use the app. If the app is already running, the launcher opens the existing studio.
 
 The local copy already has its required dependencies installed. The launcher uses the Node.js runtime available in this Codex workspace, or a normal Node.js installation when available. No paid hosting or public deployment is required.
 
-A fresh source copy requires **Node.js 22 or later** and the project's installed `node_modules`. The server uses the `ws` WebSocket package for live calls. For a developer setting up another copy, run `npm install` in this folder before `npm start` or the launcher; `package.json` and the lockfile describe the dependency. The existing local copy does not need that setup repeated.
+A fresh source copy requires **Node.js 24**. Run `npm ci` in this folder to install the locked dependencies, then `npm start` or use the launcher. `npm install` is an alternative when intentionally updating dependencies. The app uses `ws` for live calls and `@neondatabase/serverless` for hosted persistence; the local option continues to save data on the Mac. The existing local copy does not need setup repeated.
 
-The address works on the Mac running the app. There are no online accounts or public sharing links yet.
+The localhost address works only on the Mac running the app. Share the hosted HTTPS link for browser demos. Local and hosted histories are separate; this deployment does not upload the Mac's existing learner data.
 
 ## A straightforward demonstration for tonight
 
@@ -22,7 +28,7 @@ The address works on the Mac running the app. There are no online accounts or pu
 6. In the review screen, select a **Coaching** excerpt to highlight its exact transcript turn. Open **Objections** to connect a buyer concern, your response, and coaching. Open the focused lesson or next challenge when time allows.
 7. Show one focused exercise in **Objections**, one generated working document in **Toolkit**, and one playbook-guided assignment in **Manager** if those are useful to the audience.
 
-Each live call is capped at **five minutes**. Text practice remains available if the device, connection, model, or free quota is unavailable. Test the actual microphone and speakers before demonstrating live voice.
+Each live call is capped at **four minutes hosted** or **five minutes locally**. Text practice remains available if the device cannot support voice; AI text still depends on the connection and available quota. The labeled sample walkthrough works without a live AI request. Test the actual microphone and speakers before demonstrating live voice.
 
 ## Buyer brief and practice settings
 
@@ -52,7 +58,7 @@ This is transcript review, not audio replay: raw call recordings are not stored.
 
 The baseline gathers evidence across opening, discovery, objection handling, and a clear next step. It leads to a provisional skill profile, a targeted original draft lesson, a different practice situation, an unfamiliar-buyer reassessment, and mixed review. Later stages can show a challenge brief instead of repeating the same lesson.
 
-History saves completed feedback and unfinished conversations on this Mac. Practice counts and skill signals come from saved live sessions. The app does not invent revenue results or numeric competence grades. Unsent text replies can survive movement between views within the current browser session; they are not promised to survive a reload.
+History saves completed feedback and unfinished conversations in the current workspace: Neon for the hosted demo, or this Mac for the local app. Practice counts and skill signals come from saved live sessions. The app does not invent revenue results or numeric competence grades. Unsent text replies can survive movement between views within the current browser session; they are not promised to survive a reload.
 
 The **sample walkthrough** is a fixed, clearly labeled illustration. It needs no API key, is not live AI, and never counts as the learner's personal progress.
 
@@ -76,7 +82,7 @@ Review facts, claims, company policy, and suitability before using a generated d
 
 ## Manager workspace
 
-This is **one shared local workspace**, not separate manager and learner accounts. Anyone using this Mac's app can see its playbook, assignments, and practice history.
+This is a **manager-style sandbox within the current workspace**, not separate manager and learner accounts. Hosted visitors have separate browser workspaces; people sharing a browser profile share its playbook, assignments, and history. The local app has one shared workspace for everyone using that Mac's server.
 
 Save a workspace name, an original or permissioned draft playbook, and observable coaching guidance. New practice sessions use the saved guidance; existing sessions keep the context they started with.
 
@@ -90,11 +96,11 @@ The primary voice experience is a continuous browser call. Set the call type, ch
 
 Speak normally and pause for the buyer. Google handles turn detection; speaking while the buyer is talking interrupts its response. **Mute microphone** temporarily stops your input. **Hang up & review** ends the call and requests assessment when there are at least two usable learner replies. There are no per-turn recording or Send controls in this mode.
 
-Calls stop after **five minutes**. Completed transcript turns remain saved if the call ends or disconnects; review the saved conversation before reconnecting or assessing it. The call studio supports cold-call and scheduled discovery-call contexts. It simulates a buyer inside the app and does not dial real prospects.
+Calls stop after **240 seconds hosted** or **300 seconds locally**. Completed transcript turns remain saved if the call ends or disconnects; review the saved conversation before reconnecting or assessing it. The call studio supports cold-call and scheduled discovery-call contexts. It simulates a buyer inside the app and does not dial real prospects.
 
-Native audio and both sides' transcriptions pass through a local server connection to Google. The permanent API key stays on the local server. **Raw call audio is not persisted by this app**; completed text turns are saved for feedback and progress. Google's free-tier inputs and outputs may be used to improve its products. Use fictional practice content, not confidential customer information.
+Native audio and both sides' transcriptions pass through the app's server connection to Google: Vercel for the hosted demo or the local server on the Mac. The permanent API key stays server-side. **Raw call audio is not persisted by this app**; completed text turns are saved for feedback and progress. Google's free-tier inputs and outputs may be used to improve its products. Use fictional practice content, not confidential customer information.
 
-Written coaching remains available after a call, and **Hear coaching feedback** offers separate spoken playback. Text practice is also available. The older record/transcribe/review/send controls are hidden from the primary call experience.
+Written coaching remains available after a call, and **Hear coaching feedback** offers separate spoken playback. Hosted playback is limited to a short coaching summary to keep the audio response small; the full written feedback is unaffected. Text practice is also available. The older record/transcribe/review/send controls are hidden from the primary call experience.
 
 ### What has been checked
 
@@ -102,27 +108,35 @@ An isolated end-to-end Google Live test passed with a native-audio greeting, two
 
 This establishes a working provider-to-assessment prototype path. The user's actual microphone, speakers, browser permissions, and conversational timing on the presentation device **still need a human device check**; that check was deferred by the user. Do not describe microphone hardware or real-user interruption quality as already verified.
 
+The actual Vercel deployment passed the complete synthetic voice check: Google WebSocket ready, native buyer audio, two streamed fictional learner replies, saved turns from both sides, hangup, real coaching, and a targeted next practice. A following workspace write succeeded. The final regression suite passed 95 tests; its opt-in real Neon test passed separately. These checks do not replace a human microphone and speaker check. See `VERIFICATION.md` for details.
+
 Real API checks also returned working SOP, script-improvement, and call-preparation documents. SOP editing, saving, copying, and downloading were checked. Model quotas and account availability still apply; the app does not start a paid fallback automatically.
 
 ## AI connection and cost
 
-Open **Connection settings** and paste your own Google AI Studio key into the password field if a key is not already configured. The key is sent to the local server and stored privately on this computer. It is not put in browser storage, page source, call history, or the distributable source files. The connection settings can test or remove the saved key.
+**Hosted:** Google connection settings and models are managed by the demo owner. Visitors cannot replace, test, or delete the server key and do not need a personal key. Connection settings are read-only.
 
-Use Google's free tier and do not enable paid billing for this demonstration. Account and model quotas determine availability. An error stops the request and explains what happened; it must not create a pretend AI answer or silently switch to a paid provider. There is no paid hosting or new purchase required to open this local app.
+**Local:** open **Connection settings** and paste your own Google AI Studio key into the password field if a key is not already configured. The key is sent to the local server and stored privately on this computer. It is not put in browser storage, page source, call history, or the distributable source files. Local connection settings can test or remove the saved key.
 
-For development, `GEMINI_API_KEY` can supply a server-side key and `GEMINI_MODEL` can select an allowed model. The default recommendation is `gemini-flash-lite-latest`; there is no automatic model fallback. An alias may change its underlying model over time. The continuous call uses a separately available Google Live model; coaching playback uses a TTS model. Their free quotas and availability can differ from text generation. Live calls have a five-minute cap and the app also enforces local usage limits.
+The deployment uses the selected **Vercel Hobby and Neon Free** plans; no paid hosting upgrade was enabled. Use Google's free tier and do not enable paid billing for this demonstration. Account and model quotas determine availability. An error stops the request and explains what happened; it must not create a pretend AI answer or silently switch to a paid provider.
 
-## What stays on this Mac
+The hosted demo enforces **60 AI/provider requests per UTC day across all visitors**, not 60 per visitor, plus **45 mutations per minute per browser workspace**. A call connection, feedback assessment, and tool generation are separate requests; a call is not the only operation that consumes the allowance. Browser-only sound checks consume none. Clearing cookies does not reset the global AI allowance. The local app keeps its own 60-request daily cap and request limiter.
 
-The private `.local-data` directory stores sessions, assessments, progression, working drafts, workspace guidance, assignments, and the locally saved key. Raw microphone and buyer audio are not saved there. The server only listens on the local loopback address and is not intended for public internet exposure.
+For development, `GEMINI_API_KEY` supplies a server-side key and `GEMINI_MODEL` can select an allowed model. Hosted storage uses `DATABASE_URL`; workspace signing uses `ACADEMY_SESSION_SECRET`. Keep these in server environment secrets or ignored `.env` files, never Git, browser code, logs, or shared documents. The default text model is `gemini-flash-lite-latest`; there is no automatic model fallback. An alias may change its underlying model over time. The continuous call uses a separately available Google Live model; coaching playback uses a TTS model. Their free quotas and availability can differ from text generation.
 
-**Clear local practice history** removes calls and the learner profile, and resets assignment completion links. It preserves the saved playbook, assignments, working documents, API key, and usage count. Remove the saved key separately through connection settings.
+## Where practice data is stored
+
+**Hosted:** Neon holds each cookie-scoped browser workspace's sessions, assessments, profile, working drafts, workspace guidance, and assignments. The cookie identifies the workspace; it does not contain its transcripts or the Google/database keys. This anonymous demo has no account-based recovery or cross-device history. Clearing cookies changes which workspace you can access; it does not itself delete the earlier database records.
+
+**Local:** the private `.local-data` directory stores sessions, assessments, progression, working drafts, workspace guidance, assignments, and the locally saved key. Raw microphone and buyer audio are not saved there. The local server only listens on the loopback address and should not be exposed directly to the public internet; the hosted router adds browser workspace isolation and durable persistence.
+
+**Clear my practice history** in the hosted demo, or **Clear local practice history** locally, removes the current workspace's calls and learner profile and resets assignment completion links. It preserves the playbook, assignments, working documents, and usage allowance counts. Hosted visitors cannot remove the server key; remove a locally saved key separately through local connection settings.
 
 Lessons and rubrics are original draft prototype content. A qualified sales practitioner has not reviewed or validated them. AI feedback is formative practice evidence, not a certification, proof of lasting job competence, or a prediction of higher revenue. The app does not process payments or make employment decisions.
 
 ## Development checks
 
-After dependencies are installed, run `npm test` (or `node --test tests/*.test.mjs`) from this folder. The automated suite uses fixtures and simulated provider responses rather than spending API credits. The separate live Google checks described above exercised the actual provider. A human check of the presentation device's microphone and speakers is still pending.
+After dependencies are installed, run `npm test` (or `node --test tests/*.test.mjs`) from this folder. Normal automated runs use fixtures and simulated providers rather than spending API credits. The optional isolated Neon smoke test is gated behind `RUN_CLOUD_DB_SMOKE=1` and requires an ignored server environment file. The separate live Google checks described above exercised the actual provider. Consult `VERIFICATION.md` for current hosted and full-suite evidence. A human check of the presentation device's microphone and speakers is still pending.
 
 Official references:
 

@@ -104,6 +104,9 @@ export function createHostedServer({ database, env = process.env, appFactory = c
     let release = async () => {};
     let dispatched = false;
     let grace;
+    socket.once('end', () => {
+      if (!dispatched) { socket.destroy(); release().catch(() => {}); }
+    });
     socket.once('close', () => {
       if (!dispatched) release().catch(() => {});
       else {
