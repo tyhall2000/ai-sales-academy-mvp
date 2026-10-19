@@ -19,7 +19,7 @@ class FakeGoogle extends EventEmitter {
 
 async function appFor(t, options = {}) {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'academy-live-'));
-  const publicDir = path.join(folder, 'public'); await fs.mkdir(publicDir); await fs.writeFile(path.join(publicDir, 'index.html'), '<h1>Test</h1>');
+  const publicDir = path.join(folder, 'public'); await fs.mkdir(publicDir); await fs.writeFile(path.join(publicDir, 'academy.html'), '<h1>Test</h1>');
   const upstreams = [];
   const server = await createAppServer({ publicDir, dataDir: path.join(folder, 'data'), envKey: '', liveConnector: (url) => { const upstream = new FakeGoogle(url); upstreams.push(upstream); return upstream; }, fetchImpl: async () => new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ summary: 'A completed live practice.', skills: SKILLS.map((skill) => ({ skillId: skill.id, status: 'not_observed', rationale: 'Gather another example before judging.', evidence: [] })), prioritySkillId: 'discovery', nextAction: 'Continue practicing.', transcriptionConcern: false }) }] } }] }), { status: 200 }), ...options });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

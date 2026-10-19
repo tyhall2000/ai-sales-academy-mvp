@@ -97,7 +97,8 @@ async function localApp(t, options = {}) {
   const publicDir = path.join(folder, 'public');
   const dataDir = path.join(folder, 'data');
   await fs.mkdir(publicDir);
-  await fs.writeFile(path.join(publicDir, 'index.html'), '<h1>Academy</h1>');
+  await fs.writeFile(path.join(publicDir, 'academy.html'), '<h1>Academy</h1>');
+  await fs.writeFile(path.join(publicDir, 'index.html'), '<h1>Public website</h1>');
   if (options.seedState) {
     await fs.mkdir(dataDir);
     await fs.writeFile(path.join(dataDir, 'learning.json'), JSON.stringify(options.seedState));
@@ -117,6 +118,16 @@ async function localApp(t, options = {}) {
   };
   return { folder, publicDir, dataDir, server, origin, bootstrap, api };
 }
+
+test('local offline root and Academy route serve the studio while the public index remains separate', async t => {
+  const app = await localApp(t);
+  for (const route of ['/', '/academy']) {
+    const response = await fetch(`${app.origin}${route}`);
+    assert.equal(response.status, 200); assert.equal(await response.text(), '<h1>Academy</h1>');
+  }
+  const publicWebsite = await fetch(`${app.origin}/index.html`);
+  assert.equal(publicWebsite.status, 200); assert.equal(await publicWebsite.text(), '<h1>Public website</h1>');
+});
 
 test('local server rejects cross-site writes, invalid Host, missing CSRF and private file access', async (t) => {
   const app = await localApp(t, { fetchImpl: async () => { throw new Error('Should not reach provider'); } });

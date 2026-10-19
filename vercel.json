@@ -40,11 +40,11 @@
   "rewrites": [
     {
       "source": "/",
-      "destination": "/marketing.html"
+      "destination": "/index.html"
     },
     {
       "source": "/academy",
-      "destination": "/index.html"
+      "destination": "/academy.html"
     },
     {
       "source": "/login",

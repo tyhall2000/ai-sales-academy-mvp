@@ -25,7 +25,7 @@ async function appFor(t, options = {}) {
   const dataDir = path.join(folder, 'data');
   const publicDir = path.join(folder, 'public');
   await fs.mkdir(publicDir);
-  await fs.writeFile(path.join(publicDir, 'index.html'), '<h1>Test</h1>');
+  await fs.writeFile(path.join(publicDir, 'academy.html'), '<h1>Test</h1>');
   const server = await createAppServer({ dataDir, publicDir, envKey: '', ...options });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;

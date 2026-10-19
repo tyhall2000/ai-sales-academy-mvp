@@ -8,6 +8,16 @@ const files = new Set(await readdir(publicDir));
 const htmlFiles = [...files].filter(file => file.endsWith('.html'));
 const pages = new Map(await Promise.all(htmlFiles.map(async file => [file, await readFile(new URL(file, publicDir), 'utf8')])));
 
+test('the deployed default index is the public website and the Academy initializes only at its separate entry', () => {
+  assert.equal(routes.find(route => route.source === '/').destination, '/index.html');
+  assert.equal(routes.find(route => route.source === '/academy').destination, '/academy.html');
+  const home = pages.get('index.html'), studio = pages.get('academy.html');
+  assert.match(home, /<script src="\/marketing\.js"/); assert.match(home, /data-account-start/);
+  assert.doesNotMatch(home, /<script src="\/app\.js"/);
+  assert.match(studio, /<script src="\/app\.js"/); assert.match(studio, /id="scenario-form"/);
+  assert.doesNotMatch(studio, /<script src="\/marketing\.js"/);
+});
+
 test('public navigation and assets resolve through deployed rewrites or actual public files', async () => {
   let checked = 0;
   for (const [file, html] of pages) {
