@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 
 export class CloudDatabaseError extends Error {
@@ -36,6 +36,10 @@ export function createCloudDatabase({ sql: suppliedSql } = {}) {
       await sql`CREATE TABLE IF NOT EXISTS academy_workspaces (
         workspace_id text PRIMARY KEY, state jsonb NOT NULL,
         version bigint NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+      )`;
+      await sql`CREATE TABLE IF NOT EXISTS academy_account_workspaces (
+        user_id text PRIMARY KEY, workspace_id text NOT NULL UNIQUE,
+        created_at timestamptz NOT NULL DEFAULT clock_timestamp()
       )`;
       await sql`CREATE TABLE IF NOT EXISTS academy_leases (
         workspace_id text PRIMARY KEY, holder text NOT NULL, expires_at timestamptz NOT NULL
@@ -184,5 +188,30 @@ export function createCloudDatabase({ sql: suppliedSql } = {}) {
     });
   }
 
-  return { initialize, acquireLease, releaseLease, persistence, issueTicket, consumeTicket, reserveRequest, rateRequest };
+  /** Only pass a legacy ID recovered from the server-verified signed cookie. */
+  async function accountWorkspace(userId, legacyWorkspaceId) {
+    if (!validId(userId)) throw new CloudDatabaseError(401, 'CLOUD_ACCOUNT_REQUIRED', 'Sign in to open your saved practice workspace.');
+    return protect(async () => {
+      await initialize(); const sql = getSql();
+      const existing = await sql`SELECT workspace_id FROM academy_account_workspaces WHERE user_id = ${userId}`;
+      if (existing[0]?.workspace_id) return existing[0].workspace_id;
+      const validLegacy = typeof legacyWorkspaceId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(legacyWorkspaceId);
+      if (validLegacy) {
+        // Both user and workspace uniqueness apply. A concurrent existing user
+        // keeps its original workspace; a workspace claimed by someone else is
+        // never merged into this account.
+        const claimed = await sql`INSERT INTO academy_account_workspaces (user_id, workspace_id)
+          VALUES (${userId}, ${legacyWorkspaceId}) ON CONFLICT DO NOTHING RETURNING workspace_id`;
+        if (claimed[0]?.workspace_id) return claimed[0].workspace_id;
+      }
+      const freshId = randomUUID();
+      const assigned = await sql`INSERT INTO academy_account_workspaces (user_id, workspace_id)
+        VALUES (${userId}, ${freshId}) ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+        RETURNING workspace_id`;
+      if (!assigned[0]?.workspace_id) throw conflict();
+      return assigned[0].workspace_id;
+    });
+  }
+
+  return { initialize, acquireLease, releaseLease, persistence, issueTicket, consumeTicket, reserveRequest, rateRequest, accountWorkspace };
 }

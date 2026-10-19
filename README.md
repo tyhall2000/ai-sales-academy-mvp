@@ -6,7 +6,9 @@ A coded practice studio for sales conversations, available as a hosted demo and 
 
 **Hosted demo:** [ai-sales-academy-mvp.vercel.app](https://ai-sales-academy-mvp.vercel.app). Open it in a browser; visitors do not install anything or supply an API key. The [source repository](https://github.com/tyhall2000/ai-sales-academy-mvp) is private and requires repository access.
 
-The hosted app gives each browser profile its own isolated demo workspace using a signed, Secure, HttpOnly cookie that expires after 30 days. Neon stores that workspace's learner profile, transcripts, feedback, tools, playbook, and assignments durably. Clearing cookies, using private browsing, or switching browsers creates a different workspace. There are no accounts, recovery flow, or cross-device sync yet; a new cookie does not recover an earlier workspace. Anyone sharing the same browser profile can access its demo workspace.
+Choose **Create account** on the hosted login page, enter your name, email, and a password of 10–128 characters, then enter the Academy. Returning learners choose **Sign in**. The account menu shows your name and email and includes **Sign out**. Better Auth verifies email/password credentials against Neon and uses a signed, Secure, HttpOnly session cookie. Passwords are hashed by Better Auth; the app never saves plaintext passwords. Each verified account owns a separate saved profile, practice history, tools, and playbook. Signing in to the same account on another device returns to that profile.
+
+Email verification and email-based password recovery are **not configured** in this prototype; choose a password you can keep safely. There is no social sign-in or separate manager role. An earlier anonymous hosted workspace can be claimed once by the first verified account using its valid old cookie; an existing account never replaces its profile with another browser’s anonymous history. Local Mac history is not uploaded. Signing out ends the current browser’s session; other devices have their own sessions. Open calls in a revoked session are stopped by server checks within about five seconds.
 
 **Local option:**
 
@@ -14,7 +16,7 @@ Double-click **Start AI Sales Academy.command** in this folder. The app opens at
 
 The local copy already has its required dependencies installed. The launcher uses the Node.js runtime available in this Codex workspace, or a normal Node.js installation when available. No paid hosting or public deployment is required.
 
-A fresh source copy requires **Node.js 24**. Run `npm ci` in this folder to install the locked dependencies, then `npm start` or use the launcher. `npm install` is an alternative when intentionally updating dependencies. The app uses `ws` for live calls and `@neondatabase/serverless` for hosted persistence; the local option continues to save data on the Mac. The existing local copy does not need setup repeated.
+A fresh source copy requires **Node.js 24**. Run `npm ci` in this folder to install the locked dependencies, then `npm start` or use the launcher. `npm install` is an alternative when intentionally updating dependencies. The app uses `ws` for live calls, `@neondatabase/serverless` for hosted persistence, and Better Auth with `pg` for hosted accounts; the local option continues to save data on the Mac. The existing local copy does not need setup repeated.
 
 The localhost address works only on the Mac running the app. Share the hosted HTTPS link for browser demos. Local and hosted histories are separate; this deployment does not upload the Mac's existing learner data.
 
@@ -82,7 +84,7 @@ Review facts, claims, company policy, and suitability before using a generated d
 
 ## Manager workspace
 
-This is a **manager-style sandbox within the current workspace**, not separate manager and learner accounts. Hosted visitors have separate browser workspaces; people sharing a browser profile share its playbook, assignments, and history. The local app has one shared workspace for everyone using that Mac's server.
+This is a **manager-style sandbox within the current workspace**, not separate manager and learner accounts. Each hosted account has its own workspace; anyone signed in to the same account shares that account’s playbook, assignments, and history. Sign out before another person uses the device. The local app has one shared workspace for everyone using that Mac's server.
 
 Save a workspace name, an original or permissioned draft playbook, and observable coaching guidance. New practice sessions use the saved guidance; existing sessions keep the context they started with.
 
@@ -120,15 +122,15 @@ Real API checks also returned working SOP, script-improvement, and call-preparat
 
 The deployment uses the selected **Vercel Hobby and Neon Free** plans; no paid hosting upgrade was enabled. Use Google's free tier and do not enable paid billing for this demonstration. Account and model quotas determine availability. An error stops the request and explains what happened; it must not create a pretend AI answer or silently switch to a paid provider.
 
-The hosted demo enforces **60 AI/provider requests per UTC day across all visitors**, not 60 per visitor, plus **45 mutations per minute per browser workspace**. A call connection, feedback assessment, and tool generation are separate requests; a call is not the only operation that consumes the allowance. Browser-only sound checks consume none. Clearing cookies does not reset the global AI allowance. The local app keeps its own 60-request daily cap and request limiter.
+The hosted demo enforces **60 AI/provider requests per UTC day across all visitors**, not 60 per visitor, plus **45 mutations per minute per account workspace**. A call connection, feedback assessment, and tool generation are separate requests; a call is not the only operation that consumes the allowance. Browser-only sound checks consume none. Clearing cookies does not reset the global AI allowance. The local app keeps its own 60-request daily cap and request limiter.
 
-For development, `GEMINI_API_KEY` supplies a server-side key and `GEMINI_MODEL` can select an allowed model. Hosted storage uses `DATABASE_URL`; workspace signing uses `ACADEMY_SESSION_SECRET`. Keep these in server environment secrets or ignored `.env` files, never Git, browser code, logs, or shared documents. The default text model is `gemini-flash-lite-latest`; there is no automatic model fallback. An alias may change its underlying model over time. The continuous call uses a separately available Google Live model; coaching playback uses a TTS model. Their free quotas and availability can differ from text generation.
+For development, `GEMINI_API_KEY` supplies a server-side key and `GEMINI_MODEL` can select an allowed model. Hosted storage uses `DATABASE_URL`; session signing uses `ACADEMY_SESSION_SECRET` (or an optional separate `BETTER_AUTH_SECRET` for authentication). Keep these in server environment secrets or ignored `.env` files, never Git, browser code, logs, or shared documents. The default text model is `gemini-flash-lite-latest`; there is no automatic model fallback. An alias may change its underlying model over time. The continuous call uses a separately available Google Live model; coaching playback uses a TTS model. Their free quotas and availability can differ from text generation.
 
 ## Where practice data is stored
 
-**Hosted:** Neon holds each cookie-scoped browser workspace's sessions, assessments, profile, working drafts, workspace guidance, and assignments. The cookie identifies the workspace; it does not contain its transcripts or the Google/database keys. This anonymous demo has no account-based recovery or cross-device history. Clearing cookies changes which workspace you can access; it does not itself delete the earlier database records.
+**Hosted:** Neon stores authentication records (name, email, hashed password, expiring sessions) and each account’s practice sessions, assessments, profile, working drafts, guidance, and assignments. The browser’s HttpOnly cookie authenticates its session; it does not contain transcripts or the Google/database keys. Clearing cookies signs this browser out; signing in again restores the account’s profile. Authenticated HTTP requests and live-call connections resolve the workspace from the server-verified account, never a client-supplied user or workspace ID. Signing out revokes the session in the database; private HTTP access stops immediately and active calls recheck session validity every five seconds.
 
-**Local:** the private `.local-data` directory stores sessions, assessments, progression, working drafts, workspace guidance, assignments, and the locally saved key. Raw microphone and buyer audio are not saved there. The local server only listens on the loopback address and should not be exposed directly to the public internet; the hosted router adds browser workspace isolation and durable persistence.
+**Local:** the private `.local-data` directory stores sessions, assessments, progression, working drafts, workspace guidance, assignments, and the locally saved key. Raw microphone and buyer audio are not saved there. The local server only listens on the loopback address and should not be exposed directly to the public internet; the hosted router adds verified account isolation and durable persistence.
 
 **Clear my practice history** in the hosted demo, or **Clear local practice history** locally, removes the current workspace's calls and learner profile and resets assignment completion links. It preserves the playbook, assignments, working documents, and usage allowance counts. Hosted visitors cannot remove the server key; remove a locally saved key separately through local connection settings.
 
@@ -144,3 +146,9 @@ Official references:
 - [Google API pricing](https://ai.google.dev/gemini-api/docs/pricing)
 - [Google API rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
 - [Google API terms](https://ai.google.dev/gemini-api/terms)
+
+## Hosted account setup
+
+The existing Neon database and server-only signing secret are reused; no paid authentication service is required. Better Auth uses namespaced `academy_auth_*` tables, and `academy_account_workspaces` maps a verified user to a stable workspace. The first deployment applies the installed library’s generated migration before public traffic; initialization checks for any missing schema. Auth routes are under `/api/auth/*`, and `/login` serves the account page. Exact configured HTTPS origins are allowed, and account mutations have a database-backed rate limit. Cookies stay host-scoped; preview and production sessions are separate.
+
+The local server remains a separate offline-capable workspace. Its **Online profile** link opens the hosted login page. Do not expose the local server as the hosted account application.

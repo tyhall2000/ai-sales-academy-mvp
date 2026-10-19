@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { createHostedServer } from '../cloud.mjs';
 import { createAppServer } from '../server.mjs';
-import { readWorkspaceCookie } from '../cloud-security.mjs';
+import { createWorkspaceCookie } from '../cloud-security.mjs';
 
 const SECRET = 'fictional-hosted-test-secret-with-at-least-32-characters';
 const ENV = { APP_ORIGIN: 'https://demo.example', VERCEL_URL: 'preview.example', ACADEMY_SESSION_SECRET: SECRET, GEMINI_API_KEY: 'AQ.fake_router_test_key_not_real_123456789' };
@@ -19,13 +19,18 @@ async function until(predicate) {
 }
 
 function memoryDatabase({ quota = Infinity } = {}) {
-  const states = new Map(), leases = new Map(), tickets = new Map();
+  const states = new Map(), leases = new Map(), tickets = new Map(), accounts = new Map();
   const acquired = [], released = [], reservations = [], rates = [];
   let requests = 0;
   return {
-    states, leases, tickets, acquired, released, reservations, rates,
+    states, leases, tickets, accounts, acquired, released, reservations, rates,
     get requests() { return requests; },
     async initialize() {},
+    async accountWorkspace(userId, legacyId) {
+      if (accounts.has(userId)) return accounts.get(userId);
+      const candidate = legacyId && ![...accounts.values()].includes(legacyId) ? legacyId : randomUUID();
+      accounts.set(userId, candidate); return candidate;
+    },
     async acquireLease(id, holder, seconds) {
       if (leases.has(id)) return false;
       leases.set(id, holder); acquired.push({ id, holder, seconds }); return true;
@@ -74,8 +79,23 @@ async function fixture(t, options = {}) {
   const database = options.database || memoryDatabase();
   const innerApps = [], clients = [], upstreams = [], sockets = new Set();
   let factoryCalls = 0, providerCalls = 0;
+  const identities = new Map(), users = new Map();
+  const identityFor = req => {
+    const token = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith('academy_test_session='))?.slice('academy_test_session='.length);
+    const record = identities.get(token);
+    return record && record.expiresAt > Date.now() ? record.identity : null;
+  };
+  const authentication = {
+    getSession: async req => identityFor(req),
+    async handle(req, res) {
+      const token = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith('academy_test_session='))?.slice('academy_test_session='.length);
+      if (req.url === '/api/auth/sign-out' && req.method === 'POST') { identities.delete(token); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"success":true}'); return; }
+      if (req.url === '/api/auth/get-session' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(identityFor(req))); return; }
+      res.writeHead(404); res.end();
+    },
+  };
   const server = createHostedServer({
-    database, env: ENV, disconnectGraceMs: 5,
+    database, authentication, env: ENV, disconnectGraceMs: 5, sessionCheckMs: 10,
     liveConnector: options.liveConnector || (() => { const upstream = new FakeGoogle(); upstreams.push(upstream); return upstream; }),
     appFactory: async config => {
       factoryCalls++;
@@ -111,11 +131,17 @@ async function fixture(t, options = {}) {
     return { request, response };
   }
   const request = (route, options) => rawRequest(route, options).response;
-  async function browser() {
-    const response = await request('/api/bootstrap'); assert.equal(response.status, 200);
-    const cookie = response.headers['set-cookie'][0].split(';')[0];
-    return { cookie, csrf: response.data.csrfToken, id: readWorkspaceCookie(cookie, SECRET), boot: response.data };
+  async function browser(userId = randomUUID()) {
+    const user = users.get(userId) || { id: userId, name: 'Fictional Learner', email: `demo-${users.size}@example.test` };
+    users.set(userId, user);
+    const token = randomBytes(32).toString('base64url');
+    const identity = { user, session: { id: randomUUID(), userId } };
+    identities.set(token, { identity, expiresAt: Date.now() + 60000 });
+    const cookie = `academy_test_session=${token}`;
+    const response = await request('/api/bootstrap', { headers: { cookie } }); assert.equal(response.status, 200);
+    return { cookie, token, account: user, csrf: response.data.csrfToken, id: database.accounts.get(userId), boot: response.data };
   }
+  const expire = visitor => { const record = identities.get(visitor.token); if (record) record.expiresAt = Date.now() - 1; };
   const api = (visitor, route, body, method = 'POST', headers = {}) => request(route, { method, body, headers: { cookie: visitor.cookie, 'x-csrf-token': visitor.csrf, ...headers } });
   function connect(visitor, ticket, headers = {}) {
     const client = new WebSocket(`ws://127.0.0.1:${port}${ticket.websocketPath}`, { origin: 'https://demo.example', headers: { host: 'demo.example', cookie: visitor.cookie, ...headers } });
@@ -134,7 +160,7 @@ async function fixture(t, options = {}) {
     const response = await api(visitor, `/api/sessions/${call.id}/live`, {});
     assert.equal(response.status, 201); return response.data;
   };
-  return { database, server, request, rawRequest, browser, api, session, ticket, connect, upstreams, get factoryCalls() { return factoryCalls; }, get providerCalls() { return providerCalls; } };
+  return { database, server, request, rawRequest, browser, api, session, ticket, connect, expire, upstreams, get factoryCalls() { return factoryCalls; }, get providerCalls() { return providerCalls; } };
 }
 
 test('hosted requests reload durable private workspaces and cannot read another browser’s call', async t => {
@@ -151,6 +177,33 @@ test('hosted requests reload durable private workspaces and cannot read another 
   assert.equal((await app.api(first, `/api/sessions/${call.id}`, undefined, 'GET')).status, 200);
   assert.ok(app.factoryCalls >= 7, 'Fresh HTTP requests instantiate from persisted workspace state.');
   assert.equal(app.providerCalls, 0); assert.equal(app.database.leases.size, 0);
+});
+
+test('a verified account resumes its own workspace from another session, with session-bound CSRF tokens', async t => {
+  const app = await fixture(t), first = await app.browser();
+  await app.api(first, '/api/workspace', { name: 'An account’s saved playbook', playbook: 'Keep the useful context.', rubricGuidance: '' }, 'PUT');
+  const call = await app.session(first);
+  const resumed = await app.browser(first.account.id);
+  assert.equal(resumed.id, first.id); assert.notEqual(resumed.cookie, first.cookie); assert.notEqual(resumed.csrf, first.csrf);
+  assert.equal(resumed.boot.account.id, first.account.id);
+  assert.equal((await app.api(resumed, '/api/workspace', undefined, 'GET')).data.workspace.name, 'An account’s saved playbook');
+  assert.equal((await app.api(resumed, `/api/sessions/${call.id}`, undefined, 'GET')).status, 200);
+  assert.equal((await app.api(resumed, '/api/workspace', { name: 'Wrong session token' }, 'PUT', { 'x-csrf-token': first.csrf })).status, 403);
+  assert.equal((await app.api(resumed, '/api/workspace', { name: 'Correct session token' }, 'PUT')).status, 200);
+});
+
+test('anonymous visitors and legacy workspace cookies cannot open private APIs or voice connections', async t => {
+  const app = await fixture(t);
+  const legacy = createWorkspaceCookie(SECRET);
+  const cookie = legacy.cookie.split(';')[0];
+  for (const headers of [{}, { cookie }]) {
+    const response = await app.request('/api/bootstrap', { headers });
+    assert.equal(response.status, 401); assert.equal(response.data.error.code, 'AUTH_REQUIRED');
+    assert.equal((await app.request('/api/workspace', { headers })).status, 401);
+  }
+  assert.equal((await app.request('/api/health')).status, 200);
+  assert.equal(await app.connect({ cookie }, { websocketPath: '/api/live?ticket=unused' }).rejected(), 401);
+  assert.equal(app.database.acquired.length, 0); assert.equal(app.database.accounts.size, 0);
 });
 
 test('hosted mutations require the matching workspace CSRF token and exact same deployment origin', async t => {
@@ -263,4 +316,29 @@ test('disconnecting before live dispatch or during unfinished provider setup doe
   during.client.terminate(); await until(() => app.database.leases.size === 0);
   assert.equal(app.database.requests, 1);
   for (const acquired of app.database.acquired) assert.equal(app.database.released.filter(item => item.holder === acquired.holder).length, 1);
+});
+
+test('signing out revokes protected HTTP access and closes an existing voice connection without deleting account progress', async t => {
+  const app = await fixture(t), visitor = await app.browser(), call = await app.session(visitor);
+  const live = app.connect(visitor, await app.ticket(visitor, call)); await live.wait('ready');
+  assert.equal(app.database.leases.has(visitor.id), true);
+  assert.equal((await app.api(visitor, '/api/auth/sign-out', {})).status, 200);
+  const denied = await app.api(visitor, '/api/bootstrap', undefined, 'GET');
+  assert.equal(denied.status, 401); assert.equal(denied.data.error.code, 'AUTH_REQUIRED');
+  await live.wait('ended'); await until(() => app.database.leases.size === 0);
+  assert.equal(await app.connect(visitor, { websocketPath: '/api/live?ticket=unused' }).rejected(), 401);
+  const resumed = await app.browser(visitor.account.id);
+  const saved = await app.api(resumed, `/api/sessions/${call.id}`, undefined, 'GET');
+  assert.equal(saved.status, 200); assert.equal(saved.data.session.liveCall.active, false);
+  assert.equal(resumed.id, visitor.id);
+});
+
+test('session expiry rejects new private requests and ends a live call’s provider connection', async t => {
+  const app = await fixture(t), visitor = await app.browser(), call = await app.session(visitor);
+  const live = app.connect(visitor, await app.ticket(visitor, call)); await live.wait('ready');
+  app.expire(visitor);
+  assert.equal((await app.api(visitor, '/api/workspace', undefined, 'GET')).status, 401);
+  await live.wait('ended'); await until(() => app.database.leases.size === 0);
+  assert.equal(app.upstreams[0].readyState, 3);
+  assert.equal(app.database.requests, 1);
 });

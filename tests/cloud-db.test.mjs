@@ -19,7 +19,7 @@ test('schema initialization coalesces concurrent callers and database errors nev
   const mocked = mockSql();
   const db = createCloudDatabase({ sql: mocked.sql });
   await Promise.all([db.initialize(), db.initialize(), db.initialize()]);
-  assert.equal(mocked.calls.filter((call) => call.text.startsWith('CREATE TABLE')).length, 5);
+  assert.equal(mocked.calls.filter((call) => call.text.startsWith('CREATE TABLE')).length, 6);
   assert(mocked.calls.every((call) => call.values.length === 0));
   const bad = createCloudDatabase({ sql: async () => { throw new Error('postgresql://secret-user:secret-password@private.example/database'); } });
   await assert.rejects(() => bad.initialize(), (error) => {
@@ -137,13 +137,44 @@ test('global and workspace limits use one conditional atomic increment and expli
   assert.deepEqual(rate.values, ['workspace-a', 1]);
 });
 
+test('account workspaces stay stable across browsers and never claim another account’s legacy workspace', async () => {
+  const accounts = new Map();
+  const legacyId = randomUUID();
+  const mocked = mockSql((text, values) => {
+    if (text.startsWith('SELECT workspace_id')) return accounts.has(values[0]) ? [{ workspace_id: accounts.get(values[0]) }] : [];
+    if (text.startsWith('INSERT INTO academy_account_workspaces')) {
+      const [userId, workspaceId] = values;
+      if (text.includes('ON CONFLICT DO NOTHING')) {
+        if (accounts.has(userId) || [...accounts.values()].includes(workspaceId)) return [];
+        accounts.set(userId, workspaceId);
+      } else if (!accounts.has(userId)) accounts.set(userId, workspaceId);
+      return [{ workspace_id: accounts.get(userId) }];
+    }
+    return [];
+  });
+  const db = createCloudDatabase({ sql: mocked.sql });
+  assert.equal(await db.accountWorkspace('account-a', legacyId), legacyId);
+  assert.equal(await db.accountWorkspace('account-a', randomUUID()), legacyId);
+  const second = await db.accountWorkspace('account-b', legacyId);
+  assert.notEqual(second, legacyId);
+  assert.equal(await db.accountWorkspace('account-b'), second);
+  const ignoredClientValue = await db.accountWorkspace('account-c', 'unverified-arbitrary-id');
+  assert.match(ignoredClientValue, /^[0-9a-f-]{36}$/);
+  assert.notEqual(ignoredClientValue, 'unverified-arbitrary-id');
+  const legacyQuery = mocked.calls.find((call) => call.text.startsWith('INSERT INTO academy_account_workspaces') && call.values.includes(legacyId));
+  assert.match(legacyQuery.text, /ON CONFLICT DO NOTHING/);
+  assert(!legacyQuery.text.includes(legacyId));
+});
+
 test('real isolated Neon smoke: durable scoped state, CAS, leases and single-use tickets', { skip: process.env.RUN_CLOUD_DB_SMOKE !== '1' }, async () => {
   if (!process.env.DATABASE_URL) throw new Error('The isolated database smoke requires a configured database.');
   const rawSql = neon(process.env.DATABASE_URL);
   const db = createCloudDatabase({ sql: rawSql });
-  const workspaceId = `smoke-${randomUUID()}`;
+  const workspaceId = randomUUID();
   const firstHolder = `first-${randomUUID()}`;
   const nextHolder = `next-${randomUUID()}`;
+  const accountA = `account-${randomUUID()}`;
+  const accountB = `account-${randomUUID()}`;
   const fallback = { version: 1, profile: { sessionCount: 0 }, sessions: [], usage: { requests: 0 } };
   try {
     await db.initialize();
@@ -175,8 +206,15 @@ test('real isolated Neon smoke: durable scoped state, CAS, leases and single-use
     assert.equal(recovered.sessions[0].liveCall.active, false);
     await next.writeState(recovered);
     assert.deepEqual(await db.rateRequest(workspaceId, 2), { requests: 1, limit: 2 });
+    assert.equal(await db.accountWorkspace(accountA, workspaceId), workspaceId);
+    assert.equal(await db.accountWorkspace(accountA, randomUUID()), workspaceId);
+    const accountBWorkspace = await db.accountWorkspace(accountB, workspaceId);
+    assert.notEqual(accountBWorkspace, workspaceId);
+    const parallel = await Promise.all([db.accountWorkspace(accountB), db.accountWorkspace(accountB, randomUUID())]);
+    assert.deepEqual(parallel, [accountBWorkspace, accountBWorkspace]);
   } finally {
     try {
+      await rawSql`DELETE FROM academy_account_workspaces WHERE user_id = ${accountA} OR user_id = ${accountB}`;
       await rawSql`DELETE FROM academy_live_tickets WHERE workspace_id = ${workspaceId}`;
       await rawSql`DELETE FROM academy_rate_usage WHERE workspace_id = ${workspaceId}`;
       await rawSql`DELETE FROM academy_leases WHERE workspace_id = ${workspaceId}`;

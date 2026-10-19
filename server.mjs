@@ -187,6 +187,7 @@ export async function createAppServer({
   allowedOrigins,
   csrfToken: injectedCsrfToken,
   hosted = false,
+  account,
   reserveExternalRequest,
   liveTicketStore,
   onLiveEnded,
@@ -398,7 +399,7 @@ export async function createAppServer({
         }
         if (pathname === '/api/health' && req.method === 'GET') return json(200, { ok: true, localOnly: !hosted, hosted });
         if (pathname === '/api/bootstrap' && req.method === 'GET') return json(200, {
-          csrfToken, hosted, settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: learning.LESSONS,
+          csrfToken, hosted, ...(hosted && account ? { account: { id: account.id, name: account.name, email: account.email } } : {}), settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: learning.LESSONS,
           profile: state.profile, sessions: state.sessions.map(sessionSummary).reverse(), nextExercise: nextExercise(),
           workspace: state.workspace, voice: VOICE_CONFIG, live: { ...LIVE_CONFIG, maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds) },
           usage: { requestsToday: state.usage?.date === day() ? state.usage.requests : 0, dailyLimit: dailyRequestLimit },

@@ -13,6 +13,9 @@
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.0",
+    "@vercel/functions": "3.10.1",
+    "better-auth": "1.7.11",
+    "pg": "8.23.1",
     "ws": "^8.22.0"
   }
 }

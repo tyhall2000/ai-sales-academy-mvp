@@ -89,8 +89,9 @@ export function readWorkspaceCookie(cookieHeader, secret, now = Date.now()) {
 }
 
 /** Purpose separation keeps CSRF tokens distinct from cookie signatures. */
-export function csrfForWorkspace(workspaceId, secret) {
+export function csrfForWorkspace(workspaceId, secret, sessionId) {
   requireSecret(secret);
   if (typeof workspaceId !== 'string' || !UUID_V4.test(workspaceId)) throw new Error('A valid demo workspace is required.');
-  return digest(secret, 'workspace-csrf', workspaceId, 'hex');
+  if (sessionId !== undefined && (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(sessionId))) throw new Error('A valid account session is required.');
+  return digest(secret, 'workspace-csrf', sessionId ? `${workspaceId}:${sessionId}` : workspaceId, 'hex');
 }

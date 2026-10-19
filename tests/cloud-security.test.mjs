@@ -70,6 +70,11 @@ test('workspace CSRF tokens are deterministic, isolated, secret-bound 64-charact
   assert.equal(csrfForWorkspace(first.workspaceId, secret), token);
   assert.notEqual(csrfForWorkspace(second.workspaceId, secret), token);
   assert.notEqual(csrfForWorkspace(first.workspaceId, `${secret}-different`), token);
+  const signedIn = csrfForWorkspace(first.workspaceId, secret, 'first-session');
+  assert.notEqual(signedIn, token);
+  assert.equal(csrfForWorkspace(first.workspaceId, secret, 'first-session'), signedIn);
+  assert.notEqual(csrfForWorkspace(first.workspaceId, secret, 'second-session'), signedIn, 'Signing in again requires a fresh session-bound CSRF token.');
+  assert.throws(() => csrfForWorkspace(first.workspaceId, secret, 'invalid:session'));
   assert.throws(() => csrfForWorkspace('not-a-workspace', secret), /^Error: A valid demo workspace is required\.$/);
 });
 

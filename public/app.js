@@ -3,13 +3,17 @@
 const $ = (selector, parent = document) => parent.querySelector(selector);
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const state = { csrfToken: '', settings: {}, skills: [], lessons: [], scenarios: [], profile: null, sessions: [], nextExercise: null, studioNextExercise: null, session: null, activeSession: null, drafts: new Map(), view: 'setup', sending: false, booted: false, hosted: false, connectionChecked: false, pendingStart: null, pendingMessage: null, pendingAssessment: null, pendingRetry: null };
+const state = { csrfToken: '', settings: {}, skills: [], lessons: [], scenarios: [], profile: null, sessions: [], nextExercise: null, studioNextExercise: null, session: null, activeSession: null, drafts: new Map(), view: 'setup', sending: false, booted: false, hosted: false, account: null, connectionChecked: false, pendingStart: null, pendingMessage: null, pendingAssessment: null, pendingRetry: null };
 const statusLabels = { not_observed: 'Not observed', needs_practice: 'Needs practice', developing: 'Developing', demonstrated: 'Demonstrated' };
 const viewNames = { setup: 'Your next conversation', session: 'Practice conversation', feedback: 'Your call feedback', plan: 'Your learning plan', history: 'Your practice history' };
 const requestId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 let recognition = null;
 let speechDraft = '';
 let dictationSessionId = null;
+let accountCheckPromise = null;
+let authReloading = false;
+let authChannel = null;
+try { if (typeof window.BroadcastChannel === 'function') authChannel = new window.BroadcastChannel('academy-auth'); } catch { /* Focus checks still protect browsers without cross-tab messages. */ }
 
 async function api(path, options = {}) {
   const method = options.method || 'GET';
@@ -20,7 +24,8 @@ async function api(path, options = {}) {
   try { result = await response.json(); } catch { throw new Error('The app returned an unreadable response. Please try again.'); }
   if (!response.ok) {
     const error = new Error(result.error?.message || result.message || 'That request could not be completed. Please try again.');
-    error.code = result.error?.code;
+    error.code = result.error?.code || result.code;
+    if (response.status === 401 && error.code === 'AUTH_REQUIRED') { redirectToLogin(); }
     throw error;
   }
   return result;
@@ -160,24 +165,118 @@ function settingsChanged(settings) {
 function configureHostedCopy() {
   if (!state.hosted) return;
   document.body.dataset.hostedDemo = 'true';
+  const account = Boolean(state.account);
   const text = (selector, value) => { const element = $(selector); if (element) element.textContent = value; };
   text('.local-label', 'HOSTED DEMO');
-  text('.footer-local', 'PRIVATE DEMO WORKSPACE');
-  text('.call-privacy', 'Microphone audio streams to Google during the call. Transcripts are stored by the hosted app in this browser’s private demo workspace; audio is not stored by this app. Use fictional details. Headphones help prevent echo.');
-  text('#manager-view .page-heading .lead', 'Set a working playbook and create focused assignments in this browser’s private demo workspace.');
-  text('.manager-scope > span', '[ PRIVATE DEMO ]');
-  text('.manager-scope > p', 'This browser has its own private demo workspace. The hosted app stores your playbook, assignments, and practice history separately from other demo visitors. Separate team accounts are not included yet.');
+  text('.footer-local', account ? 'YOUR ACCOUNT WORKSPACE' : 'PRIVATE DEMO WORKSPACE');
+  text('.call-privacy', `Microphone audio streams to Google during the call. Transcripts are stored by the hosted app in ${account ? 'your private account workspace' : 'this browser’s private demo workspace'}; audio is not stored by this app. Use fictional details. Headphones help prevent echo.`);
+  text('#manager-view .page-heading .lead', account ? 'Set a working playbook and create focused assignments in your private account workspace.' : 'Set a working playbook and create focused assignments in this browser’s private demo workspace.');
+  text('.manager-scope > span', account ? '[ YOUR ACCOUNT ]' : '[ PRIVATE DEMO ]');
+  text('.manager-scope > p', account ? 'Your account has a private workspace. The hosted app saves your playbook, assignments, and practice history separately from other accounts. Shared team workspaces are not included yet.' : 'This browser has its own private demo workspace. The hosted app stores your playbook, assignments, and practice history separately from other demo visitors. Separate team accounts are not included yet.');
   text('#manager-form .panel-heading .eyebrow', '01 / YOUR PRACTICE CONTEXT');
   text('#settings-title', 'Your demo AI connection.');
   text('#settings-dialog .dialog-description', 'The demo owner manages the AI connection on the server. The API key is never sent to this browser or included in your call history.');
-  text('#reset-title', 'Clear this demo’s practice history?');
-  text('#reset-dialog .dialog-description', 'This removes the saved conversations, assessments, and provisional learner profile for this browser’s private demo workspace. Other visitors’ workspaces and the demo AI connection are unchanged.');
+  text('#reset-title', account ? 'Clear your practice history?' : 'Clear this demo’s practice history?');
+  text('#reset-dialog .dialog-description', `This removes the saved conversations, assessments, and provisional learner profile for ${account ? 'your account' : 'this browser’s private demo workspace'}. Other ${account ? 'accounts' : 'visitors’ workspaces'} and the demo AI connection are unchanged.`);
   text('#reset-dialog [data-action=confirm-reset]', 'Clear my practice history');
+}
+
+function setAppVisibility(visible, message = 'Opening your practice studio…') {
+  $('.app-shell').hidden = !visible;
+  $('#app-startup').hidden = visible;
+  $('#app-startup-message').textContent = message;
+  $('#app-startup-retry').hidden = true;
+}
+
+function redirectToLogin() {
+  authReloading = true;
+  state.hosted = true;
+  state.booted = false;
+  window.AcademyFeatures?.stopVoice?.();
+  window.AcademyCallStudio?.leave?.();
+  setAppVisibility(false, 'Opening login…');
+  window.location.replace('/login');
+}
+
+function renderAccount() {
+  const account = state.account;
+  $('#account-control').hidden = !state.hosted || !account;
+  $('#online-profile').hidden = state.hosted;
+  $('#account-menu').hidden = true;
+  $('#account-toggle').setAttribute('aria-expanded', 'false');
+  if (!account) return;
+  const name = account.name || account.email || 'Your profile';
+  $('#account-initial').textContent = [...name.trim()][0]?.toLocaleUpperCase() || 'A';
+  $('#account-toggle-name').textContent = account.name || 'Profile';
+  $('#account-name').textContent = account.name || 'Your profile';
+  $('#account-email').textContent = account.email || '';
+  $('#account-toggle').setAttribute('aria-label', `Your profile, ${name}`);
+}
+
+function announceAuthChange() {
+  try { authChannel?.postMessage({ type: 'auth-changed' }); } catch { /* Other tabs also verify their session on focus. */ }
+}
+
+function refreshForAccountChange() {
+  if (authReloading) return;
+  authReloading = true;
+  state.booted = false;
+  window.AcademyFeatures?.stopVoice?.();
+  window.AcademyCallStudio?.leave?.();
+  setAppVisibility(false, 'Refreshing your profile…');
+  window.location.reload();
+}
+
+function checkAccountSession() {
+  if (!state.hosted || !state.booted || !state.account || authReloading) return Promise.resolve();
+  if (accountCheckPromise) return accountCheckPromise;
+  setAppVisibility(false, 'Checking your profile…');
+  accountCheckPromise = (async () => {
+    try {
+      const response = await fetch('/api/auth/get-session', { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) throw new Error('Session check unavailable.');
+      const result = await response.json();
+      if (authReloading) return;
+      if (!result?.user?.id) { redirectToLogin(); return; }
+      if (result.user.id !== state.account.id) { refreshForAccountChange(); return; }
+      setAppVisibility(true);
+    } catch {
+      if (authReloading) return;
+      window.AcademyFeatures?.stopVoice?.();
+      window.AcademyCallStudio?.leave?.();
+      setAppVisibility(false, 'We couldn’t verify your session. Please try again.');
+      $('#app-startup-retry').hidden = false;
+    } finally { accountCheckPromise = null; }
+  })();
+  return accountCheckPromise;
+}
+
+async function signOut() {
+  const button = $('#account-sign-out');
+  if (button.disabled || !state.hosted || !state.account) return;
+  const activeCall = window.AcademyCallStudio?.active?.();
+  if (activeCall && !window.confirm('Sign out and end your current practice call? Completed transcript turns will remain in your profile.')) return;
+  button.disabled = true; $('#account-sign-out-label').textContent = 'Signing out…';
+  window.AcademyFeatures?.stopVoice?.();
+  window.AcademyCallStudio?.leave?.();
+  if (activeCall) {
+    const deadline = Date.now() + 5000;
+    while (window.AcademyCallStudio?.active?.() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  try {
+    const response = await fetch('/api/auth/sign-out', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!response.ok) throw new Error('Sign out could not finish. Please try again.');
+    announceAuthChange();
+    state.account = null; state.profile = null; state.sessions = []; state.session = null; state.activeSession = null; state.drafts.clear();
+    redirectToLogin();
+  } catch (error) { notice(error.message || 'Sign out could not finish. Please try again.', true); }
+  finally { button.disabled = false; $('#account-sign-out-label').textContent = 'Sign out'; }
 }
 
 async function bootstrap() {
   try {
     const result = await api('/api/bootstrap');
+    if (authReloading) return;
     state.csrfToken = result.csrfToken;
     state.skills = result.skills || [];
     state.lessons = result.lessons || [];
@@ -189,13 +288,20 @@ async function bootstrap() {
     state.activeSession = state.sessions.find(session => session.mode === 'live' && !session.assessment) || null;
     state.booted = true;
     state.hosted = result.hosted === true || result.settings?.adminManaged === true;
+    state.account = result.account || null;
     settingsChanged(result.settings);
+    renderAccount();
     configureHostedCopy();
     renderHistory();
     renderStudio();
     window.AcademyFeatures?.onBootstrap?.();
+    setAppVisibility(true);
     if (!state.settings.keyConfigured) notice(state.hosted ? 'Your studio is ready. The demo owner needs to connect AI for live practice; you can explore the clearly labeled sample below.' : 'Your studio is ready. Connect a free AI key for live practice, or explore the clearly labeled sample below.');
   } catch (error) {
+    if (error.code === 'AUTH_REQUIRED') return;
+    const local = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
+    if (local && !state.hosted) { setAppVisibility(true); renderAccount(); }
+    else { setAppVisibility(false, 'We couldn’t open your practice workspace. Please try again.'); $('#app-startup-retry').hidden = false; }
     $('#connection-label').textContent = 'App unavailable';
     $('#status-dot').className = 'status-dot error';
     notice(`We couldn’t reach ${state.hosted ? 'the hosted demo' : 'the local app'}. ${error.message} Refresh this page to retry.`, true);
@@ -499,7 +605,7 @@ function renderHistory() {
   const profileSkills = state.profile?.skills || [];
   const profile = completeLive.length ? `<div class="panel learner-profile"><div><h2>Your provisional skill profile</h2><p>${escapeHTML(state.profile?.sessionCount ?? completeLive.length)} completed live practice call${(state.profile?.sessionCount ?? completeLive.length) === 1 ? '' : 's'} · based on observed evidence, not a sales outcome score</p></div><div class="profile-chips">${profileSkills.map(skill => `<span class="profile-chip" data-status="${escapeHTML(skill.status)}">${escapeHTML(skillName(skill.skillId))}: ${escapeHTML(statusLabels[skill.status] || 'Not observed')}${skill.needsReview ? ' · revisit' : ''}</span>`).join('')}</div></div>` : '';
   if (!state.sessions.length) {
-    $('#history-content').innerHTML = `<div class="panel empty-state"><div class="empty-illustration" aria-hidden="true">↗</div><h2>A first attempt is a useful first step.</h2><p>${state.hosted ? 'Your completed conversations and feedback will appear here. The hosted app saves them in this browser’s private demo workspace.' : 'Your completed conversations and feedback will appear here. They stay on this Mac’s local app.'}</p><button class="button button-primary" data-action="new-practice">Start my first practice <span aria-hidden="true">↗</span></button></div>`;
+    $('#history-content').innerHTML = `<div class="panel empty-state"><div class="empty-illustration" aria-hidden="true">↗</div><h2>A first attempt is a useful first step.</h2><p>${state.hosted ? state.account ? 'Your completed conversations and feedback will appear here. The hosted app saves them to your private account.' : 'Your completed conversations and feedback will appear here. The hosted app saves them in this browser’s private demo workspace.' : 'Your completed conversations and feedback will appear here. They stay on this Mac’s local app.'}</p><button class="button button-primary" data-action="new-practice">Start my first practice <span aria-hidden="true">↗</span></button></div>`;
     return;
   }
   const stageNames = { baseline: 'Baseline', practice: 'Targeted practice', reassessment: 'Reassessment', review: 'Mixed review' };
@@ -676,7 +782,7 @@ async function resetHistory() {
     await bootstrap();
     $('#reset-dialog').close();
     renderHistory(); showView('history');
-    notice(state.hosted ? 'Practice history and the learner profile for this browser’s demo workspace have been cleared.' : 'Your local practice history and learner profile have been cleared.');
+    notice(state.hosted ? state.account ? 'Your account’s practice history and learner profile have been cleared.' : 'Practice history and the learner profile for this browser’s demo workspace have been cleared.' : 'Your local practice history and learner profile have been cleared.');
   } catch (error) { fieldError('#reset-error', error.message); }
   finally { button.disabled = false; }
 }
@@ -740,6 +846,23 @@ window.AcademyCore = Object.freeze({
   openSettings, requestId, escapeHTML, skillName, stopListening, assessSession, buyerSettingsFromForm,
   addViews: names => Object.assign(viewNames, names),
 });
+$('#account-toggle').addEventListener('click', () => {
+  const open = $('#account-menu').hidden; $('#account-menu').hidden = !open; $('#account-toggle').setAttribute('aria-expanded', String(open));
+  if (open) $('#account-sign-out').focus();
+});
+$('#account-sign-out').addEventListener('click', signOut);
+$('#app-startup-retry').addEventListener('click', () => window.location.reload());
+document.addEventListener('click', event => { if (!event.target.closest('#account-control')) { $('#account-menu').hidden = true; $('#account-toggle').setAttribute('aria-expanded', 'false'); } });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('#account-menu').hidden) { $('#account-menu').hidden = true; $('#account-toggle').setAttribute('aria-expanded', 'false'); $('#account-toggle').focus(); } });
+if (authChannel) authChannel.onmessage = event => {
+  if (event.data?.type !== 'auth-changed') return;
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
+  if (state.hosted || !local) refreshForAccountChange();
+};
+window.addEventListener('focus', checkAccountSession);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkAccountSession(); });
+window.addEventListener('pagehide', () => { setAppVisibility(false, 'Checking your profile…'); window.AcademyFeatures?.stopVoice?.(); window.AcademyCallStudio?.leave?.(); });
+window.addEventListener('pageshow', event => { if (event.persisted) { if (state.hosted) window.location.reload(); else bootstrap(); } });
 setupResetDialog();
 setupVoice();
 useExample('agency', false);

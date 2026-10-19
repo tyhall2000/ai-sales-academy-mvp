@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/briefs.css">
   <link rel="stylesheet" href="/device-check.css">
   <link rel="stylesheet" href="/review.css">
+  <link rel="stylesheet" href="/auth.css">
   <script src="/app.js" defer></script>
   <script src="/voice.js" defer></script>
   <script src="/live-call.js" defer></script>
@@ -20,7 +21,9 @@
 </head>
 <body>
   <a href="#main" class="skip-link">Skip to content</a>
-  <div class="app-shell">
+  <div id="app-startup" class="app-startup" role="status"><strong>AI SALES ACADEMY ↗</strong><p id="app-startup-message">Opening your practice studio…</p><button type="button" id="app-startup-retry" hidden>Try again</button></div>
+  <noscript><p class="app-startup">Enable JavaScript to open the practice studio.</p></noscript>
+  <div class="app-shell" hidden>
     <aside class="sidebar" aria-label="Main navigation">
       <a class="brand" href="/" aria-label="AI Sales Academy home"><svg class="brand-mark" viewBox="0 0 42 42" aria-hidden="true"><path d="M5 32 19 7h6l12 25H25l-4-10-5 10H5Z"/><path d="M25 32h12"/></svg><span class="sr-only">AI Sales Academy</span></a>
       <div class="rail-rule" aria-hidden="true"></div>
@@ -39,7 +42,7 @@
     <div class="workspace">
       <header class="topbar">
         <div class="topbar-brand">AI SALES <strong>ACADEMY<span>↗</span></strong><span class="topbar-divider"></span><span class="studio-label">PRACTICE STUDIO</span></div>
-        <div class="topbar-tools"><span class="local-label">LOCAL PROTOTYPE</span><button class="connection-pill" id="connection-button" data-action="settings"><span class="status-dot" id="status-dot"></span><span id="connection-label">Checking connection</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button></div>
+        <div class="topbar-tools"><span class="local-label">LOCAL PROTOTYPE</span><button class="connection-pill" id="connection-button" data-action="settings"><span class="status-dot" id="status-dot"></span><span id="connection-label">Checking connection</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button><a id="online-profile" class="online-profile" href="https://ai-sales-academy-mvp.vercel.app/login" target="_blank" rel="noopener noreferrer" hidden>Online profile ↗</a><div class="account-control" id="account-control" hidden><button type="button" class="account-toggle" id="account-toggle" aria-label="Your profile" aria-expanded="false" aria-controls="account-menu"><span class="account-avatar" id="account-initial" aria-hidden="true">A</span><span class="account-toggle-name" id="account-toggle-name">Profile</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4 3 3 3-3"/></svg></button><div class="account-menu" id="account-menu" role="region" aria-label="Your profile" hidden><p class="account-menu-label">YOUR PROFILE</p><p class="account-menu-name" id="account-name"></p><p class="account-menu-email" id="account-email"></p><p class="account-menu-note">Your calls, drafts, and learning progress are saved to your account.</p><button type="button" class="account-sign-out" id="account-sign-out"><span id="account-sign-out-label">Sign out</span><span aria-hidden="true">↗</span></button></div></div></div>
       </header>
 
       <main id="main" tabindex="-1">

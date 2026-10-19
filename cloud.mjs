@@ -2,7 +2,8 @@ import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { createAppServer } from './server.mjs';
 import { createCloudDatabase } from './cloud-db.mjs';
-import { allowedHostedOrigins, authorizeOrigin, createWorkspaceCookie, readWorkspaceCookie, csrfForWorkspace } from './cloud-security.mjs';
+import { createAcademyAuth } from './cloud-auth.mjs';
+import { allowedHostedOrigins, authorizeOrigin, readWorkspaceCookie, csrfForWorkspace } from './cloud-security.mjs';
 
 const equal = (a, b) => {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
@@ -10,11 +11,13 @@ const equal = (a, b) => {
   return first.length === second.length && timingSafeEqual(first, second);
 };
 
-/** Each request reloads its browser's durable workspace. A database lease serializes writers. */
-export function createHostedServer({ database, env = process.env, appFactory = createAppServer, liveConnector, disconnectGraceMs = 15000 } = {}) {
+/** Each verified account owns one durable workspace. A database lease serializes writers. */
+export function createHostedServer({ database, authentication, env = process.env, appFactory = createAppServer, liveConnector, disconnectGraceMs = 15000, sessionCheckMs = 5000 } = {}) {
   const origins = allowedHostedOrigins(env);
   const secret = env.ACADEMY_SESSION_SECRET;
   let db = database;
+  let auth = authentication;
+  const authenticationForRequest = () => auth ??= createAcademyAuth({ env, origins });
   const databaseForRequest = async () => {
     db ??= createCloudDatabase();
     await db.initialize();
@@ -30,12 +33,13 @@ export function createHostedServer({ database, env = process.env, appFactory = c
     if (error?.status === 409 || error?.status === 429) return fail(res, error.status, error.code || 'WORKSPACE_BUSY', error.status === 409 ? 'This workspace is busy. Finish the current call or response, then try again.' : 'This demo has reached a usage limit. Wait a little or use the labeled sample walkthrough.');
     fail(res, 503, 'HOSTED_UNAVAILABLE', 'The hosted demo could not finish this request. Your saved work is preserved. Try again later.');
   }
-  async function appFor(workspaceId, holder, database, onLiveEnded) {
+  async function appFor(workspaceId, holder, database, identity, onLiveEnded) {
     return appFactory({
       hosted: true,
       persistence: database.persistence(workspaceId, holder),
       allowedOrigins: [...origins],
-      csrfToken: csrfForWorkspace(workspaceId, secret),
+      csrfToken: csrfForWorkspace(workspaceId, secret, identity.session.id),
+      account: identity.user,
       envKey: env.GEMINI_API_KEY || '',
       envModel: env.GEMINI_MODEL || '',
       liveMaxCallSeconds: 240,
@@ -58,21 +62,18 @@ export function createHostedServer({ database, env = process.env, appFactory = c
       const pathname = new URL(req.url, `https://${req.headers.host}`).pathname;
       if (!pathname.startsWith('/api/')) return fail(res, 404, 'NOT_FOUND', 'This endpoint could not be found.');
       const method = req.method || 'GET';
+      if (pathname.startsWith('/api/auth/')) return await authenticationForRequest().handle(req, res);
       if (pathname === '/api/health' && method !== 'GET') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Use GET for the health check.');
-      const writing = !['GET', 'HEAD'].includes(method);
-      let workspaceId = readWorkspaceCookie(req.headers.cookie, secret);
-      if (!workspaceId && pathname === '/api/bootstrap' && method === 'GET') {
-        const created = createWorkspaceCookie(secret);
-        workspaceId = created.workspaceId;
-        res.setHeader('Set-Cookie', created.cookie);
-      }
-      if (!workspaceId && pathname !== '/api/health') return fail(res, 401, 'WORKSPACE_REQUIRED', 'Open the demo and refresh it before continuing.');
-      if (writing && !equal(req.headers['x-csrf-token'], csrfForWorkspace(workspaceId, secret))) return fail(res, 403, 'CSRF_REJECTED', 'Refresh this demo before making changes.');
       const database = await databaseForRequest();
       if (pathname === '/api/health' && method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         return res.end(JSON.stringify({ ok: true, hosted: true, localOnly: false }));
       }
+      const identity = await authenticationForRequest().getSession(req);
+      if (!identity) return fail(res, 401, 'AUTH_REQUIRED', 'Sign in to access your Sales Academy profile.');
+      const workspaceId = await database.accountWorkspace(identity.user.id, readWorkspaceCookie(req.headers.cookie, secret));
+      const writing = !['GET', 'HEAD'].includes(method);
+      if (writing && !equal(req.headers['x-csrf-token'], csrfForWorkspace(workspaceId, secret, identity.session.id))) return fail(res, 403, 'CSRF_REJECTED', 'Refresh this demo before making changes.');
       const holder = writing ? randomUUID() : undefined;
       if (writing) {
         await database.rateRequest(workspaceId, 45);
@@ -91,7 +92,7 @@ export function createHostedServer({ database, env = process.env, appFactory = c
         };
         res.once('close', () => { release().catch(() => {}); });
       }
-      const app = await appFor(workspaceId, holder, database);
+      const app = await appFor(workspaceId, holder, database, identity);
       if (res.destroyed || req.aborted) { await release(); return; }
       app.emit('request', req, res);
     } catch (error) {
@@ -104,10 +105,13 @@ export function createHostedServer({ database, env = process.env, appFactory = c
     let release = async () => {};
     let dispatched = false;
     let grace;
+    let sessionCheck;
+    const stopSessionCheck = () => clearInterval(sessionCheck);
     socket.once('end', () => {
       if (!dispatched) { socket.destroy(); release().catch(() => {}); }
     });
     socket.once('close', () => {
+      stopSessionCheck();
       if (!dispatched) release().catch(() => {});
       else {
         // The inner call saves final transcript turns before onLiveEnded releases its lease.
@@ -124,20 +128,39 @@ export function createHostedServer({ database, env = process.env, appFactory = c
       if (!authorizeOrigin(req, origins) || req.headers.origin !== `https://${req.headers.host}`) return deny(403);
       const url = new URL(req.url, `https://${req.headers.host}`);
       if (url.pathname !== '/api/live') return deny(404);
-      const workspaceId = readWorkspaceCookie(req.headers.cookie, secret);
-      if (!workspaceId) return deny(401);
+      const authentication = authenticationForRequest();
+      const identity = await authentication.getSession(req);
+      if (!identity) return deny(401);
       const database = await databaseForRequest();
+      const workspaceId = await database.accountWorkspace(identity.user.id, readWorkspaceCookie(req.headers.cookie, secret));
       const holder = randomUUID();
       if (socket.destroyed) return;
       if (!await database.acquireLease(workspaceId, holder, 285)) return deny(409);
       let released = false;
       release = async () => { if (released) return; released = true; clearTimeout(grace); await database.releaseLease(workspaceId, holder); };
       if (socket.destroyed) { await release(); return; }
-      const app = await appFor(workspaceId, holder, database, () => release());
+      const app = await appFor(workspaceId, holder, database, identity, () => { stopSessionCheck(); return release(); });
       if (socket.destroyed) { await release(); return; }
+      let checking = false;
+      sessionCheck = setInterval(async () => {
+        if (checking || socket.destroyed) return;
+        checking = true;
+        try {
+          const current = await authentication.getSession(req);
+          if (!current || current.session.id !== identity.session.id || current.user.id !== identity.user.id) {
+            stopSessionCheck();
+            await app.closeLiveCalls();
+          }
+        } catch {
+          stopSessionCheck();
+          await app.closeLiveCalls().catch(() => {});
+        } finally { checking = false; }
+      }, sessionCheckMs);
+      sessionCheck.unref?.();
       dispatched = true;
       app.emit('upgrade', req, socket, head);
     } catch {
+      stopSessionCheck();
       await release().catch(() => {});
       deny(503);
     }
