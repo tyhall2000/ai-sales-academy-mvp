@@ -1,0 +1,149 @@
+// Small, bounded Gemini REST integration. The API key is never sent to the browser.
+export const DEFAULT_MODEL = 'gemini-flash-lite-latest';
+export const SUPPORTED_MODELS = Object.freeze([
+  { id: 'gemini-flash-lite-latest', name: 'Gemini Flash-Lite (recommended)' },
+  { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite' },
+  { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash-Lite (compatibility)' },
+  { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
+]);
+
+export class ProviderError extends Error {
+  constructor(code, message, status = 502, retryAfter = null) {
+    super(message);
+    this.name = 'ProviderError';
+    this.code = code;
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export function validateModel(model) {
+  return SUPPORTED_MODELS.some((entry) => entry.id === model);
+}
+
+/**
+ * Exactly one API request per call. There is no silent provider/model fallback,
+ * web search, tool use, or automatic retry that could create unexpected usage.
+ */
+export async function callGemini({
+  apiKey,
+  model = DEFAULT_MODEL,
+  system = '',
+  messages,
+  text,
+  schema,
+  maxOutputTokens = 1024,
+  temperature = 0.7,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 45000,
+}) {
+  if (!apiKey) {
+    throw new ProviderError('KEY_REQUIRED', 'Connect your Google AI Studio key to start a live practice.', 409);
+  }
+  if (!validateModel(model)) {
+    throw new ProviderError('INVALID_MODEL', 'Choose one of the supported prototype models.', 400);
+  }
+  const contents = messages?.length
+    ? messages.map((message) => ({
+        role: message.role === 'assistant' || message.role === 'model' ? 'model' : 'user',
+        parts: [{ text: String(message.text ?? message.content ?? '') }],
+      }))
+    : [{ role: 'user', parts: [{ text: String(text ?? '') }] }];
+
+  const generationConfig = {
+    maxOutputTokens: Math.min(Math.max(maxOutputTokens, 64), 8192),
+  };
+  const legacyConfiguration = model === 'gemini-2.5-flash-lite' || model === 'gemini-flash-lite-latest';
+  if (!legacyConfiguration) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+  // Google deprecates sampling controls on Gemini 3.6+; keep them off 3.8.
+  if (model !== 'gemini-3.8-flash') generationConfig.temperature = temperature;
+  if (schema) {
+    if (legacyConfiguration) {
+      // Earlier models retain the legacy structured JSON generation fields.
+      generationConfig.responseMimeType = 'application/json';
+      generationConfig.responseJsonSchema = schema;
+    } else {
+      // The REST field is a protobuf enum, unlike SDK MIME-string helpers.
+      // https://ai.google.dev/api/generate-content#TextResponseFormat
+      generationConfig.responseFormat = {
+        text: { mimeType: 'APPLICATION_JSON', schema },
+      };
+    }
+  }
+  const body = { contents, generationConfig };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+
+  let response;
+  let result;
+  try {
+    response = await fetchImpl(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+    );
+    try { result = await response.json(); }
+    catch (error) { if (response.ok) throw error; result = {}; }
+  } catch (error) {
+    if (error?.name === 'AbortError' || error?.name === 'TimeoutError') {
+      throw new ProviderError('PROVIDER_TIMEOUT', 'Google took too long to respond. Your saved work is unchanged; try this request again.', 504);
+    }
+    throw new ProviderError('PROVIDER_UNREACHABLE', 'Could not reach Google. Check your internet connection and try again.', 502);
+  }
+
+  if (!response.ok) {
+    const retryHeader = response.headers?.get?.('retry-after');
+    const retryAfter = retryHeader && /^\d+$/.test(retryHeader) ? Math.min(Number(retryHeader), 3600) : null;
+    if (response.status === 429) {
+      throw new ProviderError('PROVIDER_QUOTA', 'Google’s rate limit or free quota was reached. Wait before retrying, or use the clearly labeled walkthrough. No paid upgrade is required.', 429, retryAfter);
+    }
+    if (response.status === 503) {
+      throw new ProviderError('PROVIDER_BUSY', 'Google is experiencing high demand and could not finish this request. Your saved work is unchanged. Wait a little, then try again. No automatic retry or paid fallback was used.', 503, retryAfter);
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new ProviderError('KEY_REJECTED', 'Google could not authorize this key. Check the key and its project permissions in AI Studio.', 401);
+    }
+    if (response.status === 404) {
+      throw new ProviderError('MODEL_UNAVAILABLE', 'This model is not available for your Google project. Choose the other model in Settings.', 502);
+    }
+    if (response.status === 400) {
+      throw new ProviderError('PROVIDER_REQUEST_REJECTED', 'Google rejected this request. Your saved work is unchanged. Check the key, selected model, and account availability.', 502);
+    }
+    throw new ProviderError('PROVIDER_ERROR', 'Google could not complete this request. Your saved work is unchanged; try again later.', 502);
+  }
+
+  const candidate = result?.candidates?.[0];
+  if (!candidate || result?.promptFeedback?.blockReason || candidate.finishReason === 'SAFETY') {
+    throw new ProviderError('PROVIDER_BLOCKED', 'Google did not return a response for this request. Keep the supplied content fictional and appropriate, then try again.', 422);
+  }
+  if (candidate.finishReason === 'MAX_TOKENS') {
+    throw new ProviderError('PROVIDER_INCOMPLETE', 'Google’s response was incomplete. Your saved work is unchanged; try this request again.', 502);
+  }
+  const output = (candidate.content?.parts ?? [])
+    .filter((part) => typeof part.text === 'string' && !part.thought)
+    .map((part) => part.text)
+    .join('\n')
+    .trim();
+  if (!output) {
+    throw new ProviderError('PROVIDER_EMPTY', 'Google returned an empty response. Your saved work is unchanged; try again.', 502);
+  }
+  if (schema) {
+    try {
+      return { data: JSON.parse(output), usage: safeUsage(result.usageMetadata), model };
+    } catch {
+      throw new ProviderError('PROVIDER_INVALID_JSON', 'Google returned a result that could not be checked. No new result was saved. Try this request again.', 502);
+    }
+  }
+  return { text: output, usage: safeUsage(result.usageMetadata), model };
+}
+
+function safeUsage(usage = {}) {
+  return {
+    inputTokens: Number.isFinite(usage.promptTokenCount) ? usage.promptTokenCount : 0,
+    outputTokens: Number.isFinite(usage.candidatesTokenCount) ? usage.candidatesTokenCount : 0,
+    totalTokens: Number.isFinite(usage.totalTokenCount) ? usage.totalTokenCount : 0,
+  };
+}

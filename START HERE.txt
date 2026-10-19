@@ -1,0 +1,134 @@
+AI SALES ACADEMY — START HERE
+
+OPEN YOUR STUDIO
+Double-click Start AI Sales Academy.command in this folder.
+The app opens at http://127.0.0.1:4317. Keep its launcher window running.
+This local copy already has the required dependencies installed.
+
+Use fictional business and buyer information. Stay on Google's free tier;
+do not enable billing or buy hosting for this local demonstration.
+If a connection is needed, put the Google key in Connection settings,
+never in a message or a shared document.
+
+MAKE A SIMULATED LIVE CALL
+1. Open Practice and choose Agency, SaaS, or Consumer.
+2. Review the offer, fictional buyer, and next-step objective.
+3. Choose Cold call or Discovery call. Set Buyer attitude and Practice
+   difficulty; optionally add priorities or constraints in Buyer background.
+4. Choose Open call studio. Read the buyer brief, then choose
+   Check microphone & speakers.
+5. Choose Check microphone, allow access, and speak to move the input meter.
+   The local check stops after ten seconds; Stop check ends it sooner.
+6. Play test tone. Click I heard it only if you actually hear it. Choose
+   devices when available; otherwise the system speaker is used.
+7. Close the sound check and choose Call buyer. Allow microphone access.
+   Use headphones if possible.
+8. Speak naturally. The microphone stays open; Google detects your turns.
+   Pause for an answer, or interrupt the buyer to respond.
+9. After at least two meaningful replies, choose Hang up & review.
+10. In Coaching, choose an excerpt to highlight its transcript turn. Open
+    Objections to connect the buyer concern, your response, and coaching.
+11. Open the focused lesson or next challenge, and try another situation.
+
+The turquoise/aqua colors and phone layout remain in place.
+Buyer settings guide the conversation; they do not change the four skills
+used for feedback. These settings also work in Objections and assignments.
+
+There is no Record / Finish / Send step for every spoken reply.
+Mute microphone temporarily stops your input. Each call is capped at
+five minutes. This is a fictional buyer in the app, not a call to a real
+prospect or telephone number.
+
+“Not observed” means there was not enough evidence. It is not a failing
+score. History saves calls and feedback on this Mac. Unfinished practice
+can be resumed. Test conversations used while building the app do not
+measure your own sales ability.
+
+WHAT HAS BEEN CHECKED
+A real Google Live test passed: native buyer audio, two streamed fictional
+spoken replies, both sides' transcripts, hangup, saved turns, real coaching
+assessment, and the next practice stage. That isolated test did not change
+the main learner profile. That is the earlier provider-check baseline;
+use the latest test run for the current automated-suite result.
+
+Your actual microphone, speakers, browser permission, and conversation
+timing still need a human check on the presentation device. The new sound
+check helps you do this, but does not claim it has already happened.
+Input detected means the microphone responded to sound, not that a person
+was identified or that a call will be perfect. Speaker success requires
+your own I heard it confirmation. Try one short call before demonstrating.
+
+REVIEW THE CONVERSATION
+The review screen combines a searchable transcript with Coaching and
+Objections tabs. Click a coaching or objection excerpt to jump to its
+exact turn and highlight the quote. Objections show the concern, your
+response, and an adjustment to try; no response is labeled unobserved.
+Older calls may say the objection breakdown is unavailable. That does not
+mean no objections occurred. Raw call audio is not saved for replay.
+
+TRY THE OBJECTION LAB
+Open Objections. Choose Price, Timing, Existing provider, or Trust, or enter
+your own concern. Review the offer and buyer. Select Simulate this as a
+live call if desired, start the practice, then Call buyer.
+Respond to the concern; after at least two replies, hang up and review.
+The buyer is allowed to disagree. Text practice remains available.
+
+BUILD SOMETHING USEFUL
+Open Toolkit and choose SOP builder, Script improver, or Call preparation.
+Add the context and generate a working draft. Script improvement needs
+your original script. Call preparation uses what you provide; it does not
+research a real prospect for you.
+
+Open Edit before using or exporting to make changes, then Save edits.
+Copy document or Download document exports the editable text. Downloads
+are .txt documents. Reopen saved drafts from the toolkit.
+Real API checks passed for all three tools; SOP editing, saving, copying,
+and downloading were checked.
+
+SHOW THE MANAGER WORKSPACE
+Open Manager. Save a team/workspace name, draft sales playbook, and coaching
+guidance. New practices use the saved guidance. Create an assignment with
+a focus skill and fictional call context, then start it from its card.
+Completion is linked to a saved call that receives valid feedback.
+
+This is one shared local workspace. There are no separate user accounts,
+team permissions, or public sharing links yet. Anyone using this app on
+this Mac can see its saved work.
+
+PRIVACY AND VOICE
+Check audio runs locally. Its meter and tone do not send audio to Google,
+call an API, spend credits, or save recordings. Opening the dialog does
+not request microphone access. Closing it, leaving the view, or starting
+a call stops the check. Device choices and confirmations are kept until
+you change devices. Some browsers require system settings to change the
+speaker output.
+
+Live-call audio goes to Google. Raw call audio is not stored by this app.
+Completed conversation text is saved for feedback and learning history.
+Google's free-tier inputs and outputs may be used to improve its products.
+Use fictional practice content only.
+
+Hear coaching feedback provides optional spoken coaching after a call.
+The older per-reply recording controls are hidden from the main experience.
+
+IF GOOGLE OR THE DEVICE IS UNAVAILABLE
+Use Text practice, or open the clearly labeled sample walkthrough.
+The walkthrough is a fixed illustration, not live AI, and it never counts
+as personal progress. Model and free-quota limits can stop live requests;
+the app does not silently start a paid fallback.
+
+FOR TONIGHT
+Rehearse one short call and show the evidence behind one observation.
+Then show one objection, one generated document, and one assignment if
+time allows. Explain useful practice, not a promise of higher revenue.
+
+AI-generated documents need your review. Lessons and coaching rules are
+original prototype drafts and have not been validated by a sales trainer.
+
+MOVING THE SOURCE TO ANOTHER COMPUTER
+This Mac's copy is ready. A fresh source copy requires Node.js 22 or later
+and installed node_modules; the server uses the ws package for live calls.
+A developer runs npm install in this folder before starting a fresh copy.
+Return to this chat for help rather than buying hosting.
+
+For more detail, open README.md in this folder.
