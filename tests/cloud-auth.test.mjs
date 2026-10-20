@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import pg from 'pg';
 import { createEmailVerificationToken } from 'better-auth/api';
 import { createAcademyAuth, buildAcademyAuthOptions } from '../cloud-auth.mjs';
+import { cloudPostgresOptions } from '../cloud-pg.mjs';
 
 const ENV = { NODE_ENV: 'production', APP_ORIGIN: 'https://auth.example', ACADEMY_SESSION_SECRET: 'a'.repeat(64), VERCEL: '1' };
 const READY_ENV = { ...ENV, RESEND_API_KEY: 'test-email-provider-credential', EMAIL_FROM: 'Academy <accounts@example.invalid>', ACADEMY_EMAIL_READY: 'true', GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'test-google-secret-value' };
@@ -107,11 +108,11 @@ test('unconfigured recovery and Google routes explicitly reject before database 
   await assert.rejects(auth.requestPasswordResetForUser({ userId: 'example', email: 'sample@example.invalid' }), { code: 'EMAIL_SETUP_REQUIRED' });
 });
 
-test('real isolated Neon auth: signup, hashed password, cross-browser login, logout revocation and expiry', { skip: process.env.RUN_CLOUD_AUTH_SMOKE !== '1', timeout: 90000 }, async (t) => {
+test('real isolated PostgreSQL auth: signup, hashed password, cross-browser login, logout revocation and expiry', { skip: process.env.RUN_CLOUD_AUTH_SMOKE !== '1', timeout: 90000 }, async (t) => {
   if (!process.env.DATABASE_URL) throw new Error('The isolated auth smoke requires a configured database.');
   const secret = (await fs.readFile(new URL('../.local-data/hosting-session-secret', import.meta.url), 'utf8')).trim();
   const origin = 'https://auth-smoke.example';
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, connectionTimeoutMillis: 10000, idleTimeoutMillis: 1000, allowExitOnIdle: true });
+  const pool = new pg.Pool({ ...cloudPostgresOptions(), max: 3, idleTimeoutMillis: 1000 });
   pool.on('error', () => {});
   const auth = createAcademyAuth({ env: { ...process.env, NODE_ENV: 'test', VERCEL: '', APP_ORIGIN: origin, BETTER_AUTH_URL: undefined, BETTER_AUTH_SECRET: undefined, ACADEMY_SESSION_SECRET: secret }, pool, origins: [origin] });
   const server = http.createServer((req, res) => { auth.handle(req, res); });
@@ -175,11 +176,11 @@ test('real isolated Neon auth: signup, hashed password, cross-browser login, log
   assert.equal(await sessionFor(secondCookie), null);
 });
 
-test('real isolated Neon captured email: verified access, expiration, reset single use and all-session revocation', { skip: process.env.RUN_CLOUD_AUTH_SMOKE !== '1', timeout: 90000 }, async (t) => {
+test('real isolated PostgreSQL captured email: verified access, expiration, reset single use and all-session revocation', { skip: process.env.RUN_CLOUD_AUTH_SMOKE !== '1', timeout: 90000 }, async (t) => {
   if (!process.env.DATABASE_URL) throw new Error('The isolated auth smoke requires a configured database.');
   const secret = (await fs.readFile(new URL('../.local-data/hosting-session-secret', import.meta.url), 'utf8')).trim();
   const origin = 'https://mail-smoke.example';
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, connectionTimeoutMillis: 10000, idleTimeoutMillis: 1000, allowExitOnIdle: true });
+  const pool = new pg.Pool({ ...cloudPostgresOptions(), max: 3, idleTimeoutMillis: 1000 });
   pool.on('error', () => {});
   const deliveries = [];
   const env = { ...process.env, ...READY_ENV, NODE_ENV: 'test', VERCEL: '', DATABASE_URL: process.env.DATABASE_URL, APP_ORIGIN: origin, BETTER_AUTH_URL: undefined, BETTER_AUTH_SECRET: undefined, ACADEMY_SESSION_SECRET: secret, GOOGLE_CLIENT_ID: undefined, GOOGLE_CLIENT_SECRET: undefined };

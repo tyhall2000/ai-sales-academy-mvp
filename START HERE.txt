@@ -7,11 +7,23 @@ personal API key. The owner manages the AI connection; settings are read-only.
 Private source repo: https://github.com/tyhall2000/ai-sales-academy-mvp
 Repository access is required to view the source.
 
-The hosted demo saves a separate workspace for each browser profile in Neon.
-A signed, HttpOnly cookie identifies that workspace for 30 days. Clearing
-cookies, private browsing, or another browser creates a different workspace.
-There are no accounts, recovery flow, or cross-device sync yet. People using
-the same browser profile share its saved work.
+The website is at / and the practice app is at /academy. Create an account
+or log in at /login; Google sign-in is connected and verified in production.
+Each account has its own saved profile, calls, drafts, and playbook. Signing
+in to the same account on another browser or device restores that workspace.
+Clearing cookies signs this browser out; it does not delete the account.
+Sign out before another person uses your device.
+
+DATABASE MIGRATION STATUS — 20 OCTOBER 2026
+Supabase Free is provisioned as the new PostgreSQL destination. The final
+copy, validation, and production cutover are pending. Neon remains the source
+until that cutover is verified. Accounts continue to use Better Auth, not
+Supabase Auth. This does not move the separate local Mac history.
+
+Verification and password recovery are implemented, but email delivery is
+off until an owned sender domain is verified and connected. The interface
+does not pretend an email was sent while that setup is pending. Owner access
+at /admin is separate and unassigned; signing up never makes you an owner.
 
 Local option:
 Double-click Start AI Sales Academy.command in this folder.
@@ -21,8 +33,9 @@ The localhost address works only on this Mac. Hosted and local histories
 are separate; the deployment does not upload this Mac's saved learner data.
 
 Use fictional business and buyer information. Stay on Google's free tier;
-do not enable Google billing for this demonstration. The hosted deployment
-uses the selected Vercel Hobby and Neon Free plans; no paid upgrade was enabled.
+do not enable Google billing for this demonstration. Hosting uses Vercel
+Hobby; Supabase Free is provisioned for the pending database migration from
+Neon Free. No paid upgrade was enabled.
 Only the local app accepts a personal Google key in Connection settings.
 Never put keys in a message, a shared document, or browser source code.
 
@@ -57,8 +70,8 @@ buyer in the app, not a call to a real
 prospect or telephone number.
 
 “Not observed” means there was not enough evidence. It is not a failing
-score. History saves calls and feedback in the current workspace: Neon for
-the hosted demo, or this Mac for the local app. Unfinished practice can be
+score. History saves calls and feedback in the current account's hosted
+PostgreSQL workspace, or this Mac for the local app. Unfinished practice can be
 resumed in that workspace. Test conversations used while building the app do not
 measure your own sales ability.
 
@@ -71,9 +84,10 @@ use the latest test run for the current automated-suite result.
 
 The hosted deployment passed a real Google live call using two fictional
 synthetic spoken replies: native buyer audio, saved transcripts, hangup,
-coaching, next practice, and a subsequent workspace write. The final suite
-passed 95 automated tests; its opt-in real Neon test passed separately.
-See VERIFICATION.md for the checks and remaining limits.
+coaching, next practice, and a subsequent workspace write. Earlier isolated
+Neon persistence and account checks passed separately. Use the current test
+summary for the latest suite result. Supabase cutover checks remain pending.
+See VERIFICATION.md for historical checks and remaining limits.
 
 Your actual microphone, speakers, browser permission, and conversation
 timing still need a human check on the presentation device. The new sound
@@ -116,8 +130,8 @@ a focus skill and fictional call context, then start it from its card.
 Completion is linked to a saved call that receives valid feedback.
 
 This is a manager-style sandbox, not a multi-user team product. Each hosted
-browser profile has an isolated workspace. Anyone sharing that browser
-profile can see its work. The local app has one shared workspace on this Mac.
+account has its own workspace. Anyone signed in to the same account can see
+that account's work. The local app has one shared workspace on this Mac.
 There are no separate manager/learner accounts or team permissions yet.
 
 PRIVACY AND VOICE
@@ -130,9 +144,10 @@ speaker output.
 
 Live-call audio goes through the app's server to Google. Raw call audio is
 not stored by this app. Completed text, feedback, profile, playbook, tools,
-and assignments are saved in the hosted browser workspace in Neon, or in
-the local app's private .local-data folder. Clearing hosted cookies changes
-access to a workspace; it does not delete its old database records.
+and assignments are saved in the account's hosted PostgreSQL workspace, or in
+the local app's private .local-data folder. The hosted database is moving to
+Supabase as described in the migration status above. Clearing hosted cookies
+signs you out; signing in again restores the account's saved workspace.
 Google's free-tier inputs and outputs may be used to improve its products.
 Use fictional practice content only.
 
@@ -144,7 +159,7 @@ The older per-reply recording controls are hidden from the main experience.
 LIMITS AND CONNECTION SETTINGS
 The hosted demo allows 60 AI/provider requests per UTC day across ALL
 visitors, not 60 per person. Calls, coaching assessments, generated documents,
-and spoken feedback use that shared allowance. Each browser workspace also
+and spoken feedback use that shared allowance. Each account workspace also
 has a 45-mutations-per-minute limit. Cookie changes do not reset the global
 AI allowance. Microphone/speaker checks use no Google requests.
 
@@ -152,6 +167,13 @@ Hosted keys, database credentials, and the session-signing secret stay in
 server environment secrets. Never put .env files, keys, or private local
 data in Git or browser code. Hosted visitors cannot replace the owner's key.
 The local app keeps its own daily request cap and local connection settings.
+
+During the database move, the owner can pause hosted account actions and new
+calls with ACADEMY_MAINTENANCE=true. The app returns a migration message and
+suggests trying again after one minute. Existing calls save their final turns
+and release their editing lock through normal shutdown; active saves drain.
+The final copy also requires a source-database write freeze covering older
+deployments. The pause is off by default and does not affect local practice.
 
 Clear my practice history removes the hosted workspace's calls/profile and
 resets assignment completion links. It keeps the playbook, assignments,
@@ -175,8 +197,8 @@ original prototype drafts and have not been validated by a sales trainer.
 MOVING THE SOURCE TO ANOTHER COMPUTER
 This Mac's copy is ready. A fresh source copy requires Node.js 24.
 A developer runs npm ci in this folder, then npm start. npm install is an
-alternative for dependency updates. Dependencies include ws for live calls
-and @neondatabase/serverless for hosted persistence. Opening the hosted
+alternative for dependency updates. The Supabase migration uses pg for hosted
+PostgreSQL and Better Auth accounts, plus ws for live calls. Opening the hosted
 demo does not require these developer steps.
 
 For more detail, open README.md in this folder.

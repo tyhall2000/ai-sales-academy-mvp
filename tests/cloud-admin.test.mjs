@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { randomUUID, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { createAcademyAdmin } from '../cloud-admin.mjs';
+import { cloudPostgresOptions } from '../cloud-pg.mjs';
 
 const identity = (id = 'owner-a', email = 'owner@example.invalid', verified = true) => ({ user: { id, email, emailVerified: verified }, session: { id: 'session-a', userId: id, expiresAt: new Date(Date.now() + 60000).toISOString() } });
 function mockPool({ boundOwner, status = 'active', target = { id: 'learner-a', email: 'learner@example.invalid', emailVerified: true }, busy = false, claimFails = false } = {}) {
@@ -147,9 +148,9 @@ test('admin HTTP cannot trust a client reauth flag, needs CSRF, and passes passw
   assert(!JSON.stringify(result).includes(password));
 });
 
-test('isolated Neon admin smoke mutates and deletes only synthetic accounts/workspaces', { skip: process.env.RUN_CLOUD_ADMIN_SMOKE !== '1', timeout: 90000 }, async () => {
+test('isolated PostgreSQL admin smoke mutates and deletes only synthetic accounts/workspaces', { skip: process.env.RUN_CLOUD_ADMIN_SMOKE !== '1', timeout: 90000 }, async () => {
   if (!process.env.DATABASE_URL) throw new Error('The isolated admin smoke requires a configured database.');
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, connectionTimeoutMillis: 10000, idleTimeoutMillis: 1000, allowExitOnIdle: true });
+  const pool = new pg.Pool({ ...cloudPostgresOptions(), max: 3, idleTimeoutMillis: 1000 });
   pool.on('error', () => {});
   const actorId = randomUUID(); const targetId = randomUUID(); const workspaceId = randomUUID();
   const email = `admin-smoke-${randomUUID()}@example.invalid`;

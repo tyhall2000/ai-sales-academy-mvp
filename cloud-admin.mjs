@@ -1,6 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import pg from 'pg';
-import { attachDatabasePool } from '@vercel/functions';
+import { createCloudPostgresPool } from './cloud-pg.mjs';
 
 export class AcademyAdminError extends Error {
   constructor(status, code, message) { super(message); this.name = 'AcademyAdminError'; this.status = status; this.code = code; }
@@ -27,6 +26,8 @@ function pagination(input = {}) {
 export function createAcademyAdmin({ env = process.env, pool: suppliedPool, sendPasswordReset } = {}) {
   let pool = suppliedPool;
   let initialized;
+  let closed = false;
+  let closing;
   const ownerId = validId(env.ACADEMY_OWNER_USER_ID) ? env.ACADEMY_OWNER_USER_ID : '';
   const ownerEmail = cleanEmail(env.ACADEMY_OWNER_EMAIL);
   const setupSecret = typeof env.ACADEMY_OWNER_SETUP_SECRET === 'string' && env.ACADEMY_OWNER_SETUP_SECRET.trim().length >= 32 ? env.ACADEMY_OWNER_SETUP_SECRET.trim() : '';
@@ -35,11 +36,9 @@ export function createAcademyAdmin({ env = process.env, pool: suppliedPool, send
     catch (error) { if (error instanceof AcademyAdminError) throw error; throw unavailable(); }
   };
   const getPool = () => {
+    if (closed) throw unavailable();
     if (!pool) {
-      if (!env.DATABASE_URL) throw unavailable();
-      pool = new pg.Pool({ connectionString: env.DATABASE_URL, max: 3, idleTimeoutMillis: 10000, connectionTimeoutMillis: 10000, allowExitOnIdle: true });
-      pool.on('error', () => {});
-      if (env.VERCEL) attachDatabasePool(pool);
+      pool = createCloudPostgresPool({ env });
     }
     return pool;
   };
@@ -55,6 +54,7 @@ export function createAcademyAdmin({ env = process.env, pool: suppliedPool, send
   );
 
   function initialize() {
+    if (closed) return Promise.reject(unavailable());
     if (!initialized) initialized = protect(async () => {
       const database = getPool();
       await database.query(`CREATE TABLE IF NOT EXISTS academy_owner_binding (
@@ -268,5 +268,16 @@ export function createAcademyAdmin({ env = process.env, pool: suppliedPool, send
     }
   }
 
-  return { initialize, getAccess, listUsers, listAudit, performAction, claimOwner, handle, close: async () => { if (!suppliedPool && pool) await pool.end(); } };
+  function close() {
+    if (!closing) {
+      closed = true;
+      closing = (async () => {
+        if (initialized) await initialized.catch(() => {});
+        if (!suppliedPool && pool) await pool.end();
+      })();
+    }
+    return closing;
+  }
+
+  return { initialize, getAccess, listUsers, listAudit, performAction, claimOwner, handle, close };
 }

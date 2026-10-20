@@ -77,6 +77,9 @@ class FakeGoogle extends EventEmitter {
 
 async function fixture(t, options = {}) {
   const database = options.database || memoryDatabase();
+  const databaseCalls = [], authCalls = [], adminCalls = [];
+  const trackedDatabase = new Proxy(database, { get(target, property) { const value = Reflect.get(target, property); return typeof value === 'function' ? (...args) => { databaseCalls.push(property); return value.apply(target, args); } : value; } });
+  const env = { ...ENV, ...options.env };
   const innerApps = [], clients = [], upstreams = [], sockets = new Set();
   let factoryCalls = 0, providerCalls = 0;
   const identities = new Map(), users = new Map();
@@ -86,8 +89,9 @@ async function fixture(t, options = {}) {
     return record && record.expiresAt > Date.now() ? record.identity : null;
   };
   const authentication = {
-    getSession: async req => identityFor(req),
+    getSession: async req => { authCalls.push('getSession'); return identityFor(req); },
     async handle(req, res) {
+      authCalls.push('handle');
       const token = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith('academy_test_session='))?.slice('academy_test_session='.length);
       if (req.url === '/api/auth/sign-out' && req.method === 'POST') { identities.delete(token); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"success":true}'); return; }
       if (req.url === '/api/auth/get-session' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(identityFor(req))); return; }
@@ -96,9 +100,9 @@ async function fixture(t, options = {}) {
   };
   const statuses = new Map();
   const accessFor = identity => ({ allowed: !statuses.has(identity.user.id), status: statuses.get(identity.user.id) || 'active', isOwner: false, ownerAssigned: false, ownerSetupAvailable: false });
-  const administration = { getAccess: async identity => accessFor(identity), async handle(req,res,identity) { res.writeHead(req.url === '/api/admin/access' ? 200 : 403, { 'content-type': 'application/json' }); res.end(JSON.stringify(req.url === '/api/admin/access' ? { access: accessFor(identity) } : { error: { code: 'OWNER_REQUIRED' } })); } };
+  const administration = { getAccess: async identity => { adminCalls.push('getAccess'); return accessFor(identity); }, async handle(req,res,identity) { adminCalls.push('handle'); res.writeHead(req.url === '/api/admin/access' ? 200 : 403, { 'content-type': 'application/json' }); res.end(JSON.stringify(req.url === '/api/admin/access' ? { access: accessFor(identity) } : { error: { code: 'OWNER_REQUIRED' } })); } };
   const server = createHostedServer({
-    database, authentication, administration, env: { ...ENV, ...options.env }, disconnectGraceMs: 5, sessionCheckMs: 10,
+    database: trackedDatabase, authentication, administration, env, disconnectGraceMs: 5, sessionCheckMs: 10,
     liveConnector: options.liveConnector || (() => { const upstream = new FakeGoogle(); upstreams.push(upstream); return upstream; }),
     appFactory: async config => {
       factoryCalls++;
@@ -149,11 +153,11 @@ async function fixture(t, options = {}) {
   function connect(visitor, ticket, headers = {}) {
     const client = new WebSocket(`ws://127.0.0.1:${port}${ticket.websocketPath}`, { origin: 'https://demo.example', headers: { host: 'demo.example', cookie: visitor.cookie, ...headers } });
     clients.push(client);
-    const events = []; let rejection;
+    const events = []; let rejection, rejectionHeaders;
     client.on('message', raw => events.push(JSON.parse(String(raw))));
-    client.on('unexpected-response', (_request, res) => { rejection = res.statusCode; res.resume(); client.terminate(); });
+    client.on('unexpected-response', (_request, res) => { rejection = res.statusCode; rejectionHeaders = res.headers; res.resume(); client.terminate(); });
     client.on('error', () => {});
-    return { client, events, rejected: () => until(() => rejection), wait: type => until(() => events.find(event => event.type === type)) };
+    return { client, events, rejected: () => until(() => rejection), get rejectionHeaders() { return rejectionHeaders; }, wait: type => until(() => events.find(event => event.type === type)) };
   }
   const session = async visitor => {
     const response = await api(visitor, '/api/sessions', { mode: 'live', requestId: `create-${randomBytes(8).toString('hex')}` });
@@ -163,8 +167,76 @@ async function fixture(t, options = {}) {
     const response = await api(visitor, `/api/sessions/${call.id}/live`, {});
     assert.equal(response.status, 201); return response.data;
   };
-  return { database, server, request, rawRequest, browser, api, session, ticket, connect, expire, upstreams, statuses, get factoryCalls() { return factoryCalls; }, get providerCalls() { return providerCalls; } };
+  return { database, databaseCalls, authCalls, adminCalls, env, server, request, rawRequest, browser, api, session, ticket, connect, expire, upstreams, statuses, get factoryCalls() { return factoryCalls; }, get providerCalls() { return providerCalls; } };
 }
+
+test('migration maintenance blocks every private/auth path and WebSocket before any account or database initialization', async t => {
+  const app = await fixture(t, { env: { ACADEMY_MAINTENANCE: 'true' } });
+  const requests = [
+    ['/api/bootstrap'], ['/api/workspace'], ['/api/admin/access'], ['/api/tools/history'], ['/api/auth/get-session'],
+    ['/api/workspace', { method: 'PUT', body: { name: 'Never written' } }],
+    ['/api/auth/sign-up/email', { method: 'POST', body: { email: 'fictional@example.invalid' } }],
+    ['/api/auth/sign-in/social', { method: 'POST', body: { provider: 'google' } }],
+    ['/api/auth/sign-out', { method: 'POST', body: {} }],
+    ['/api/health', { method: 'POST', body: {} }],
+    ['/api/auth/callback/google?code=fictional&state=fictional', { headers: { origin: undefined, 'sec-fetch-site': 'cross-site' } }],
+    ['/api/auth/verify-email?token=fictional', { headers: { origin: undefined, 'sec-fetch-site': 'cross-site' } }],
+    ['/api/auth/reset-password/fictional-token', { headers: { origin: undefined, 'sec-fetch-site': 'cross-site' } }],
+  ];
+  for (const [route, options] of requests) {
+    const response = await app.request(route, options);
+    assert.equal(response.status, 503, route); assert.equal(response.data.error.code, 'ACADEMY_MAINTENANCE');
+    assert.match(response.data.error.message, /saved profiles move to the new database/);
+    assert.equal(response.headers['retry-after'], '60'); assert.equal(response.headers['cache-control'], 'no-store');
+  }
+  const live = app.connect({ cookie: 'academy_test_session=fictional' }, { websocketPath: '/api/live?ticket=fictional' });
+  assert.equal(await live.rejected(), 503); assert.equal(live.rejectionHeaders['retry-after'], '60'); assert.equal(live.rejectionHeaders['cache-control'], 'no-store');
+  const health = await app.request('/api/health'), config = await app.request('/api/auth-config');
+  assert.equal(health.status, 200); assert.equal(health.data.maintenance, true); assert.equal(config.status, 200);
+  assert.deepEqual(app.databaseCalls, []); assert.deepEqual(app.authCalls, []); assert.deepEqual(app.adminCalls, []);
+  assert.equal(app.factoryCalls, 0); assert.equal(app.providerCalls, 0);
+});
+
+test('maintenance gracefully flushes buffered live turns before releasing the active call lease', async t => {
+  const database = memoryDatabase(), persistence = database.persistence;
+  let holdFinalSave = false, finalSaveStarted = false, releaseFinalSave;
+  const finalSave = new Promise(resolve => { releaseFinalSave = resolve; });
+  database.persistence = (id, holder) => {
+    const store = persistence(id, holder);
+    return { ...store, async writeState(snapshot) {
+      if (holdFinalSave && !finalSaveStarted && snapshot.sessions?.some(session => session.transcript.some(turn => turn.text === 'A fictional pending learner turn.'))) {
+        finalSaveStarted = true; await finalSave;
+      }
+      return store.writeState(snapshot);
+    } };
+  };
+  const app = await fixture(t, { database }), visitor = await app.browser(), call = await app.session(visitor);
+  const live = app.connect(visitor, await app.ticket(visitor, call)); await live.wait('ready');
+  app.upstreams[0].emit('message', Buffer.from(JSON.stringify({ serverContent: { inputTranscription: { text: 'A fictional pending learner turn.' }, outputTranscription: { text: 'A fictional pending buyer turn.' } } })));
+  await live.wait('inputTranscript');
+  holdFinalSave = true; app.env.ACADEMY_MAINTENANCE = 'true';
+  try {
+    await until(() => finalSaveStarted);
+    assert.equal(database.leases.has(visitor.id), true, 'Cutover must not see a released lease while the final transcript is still saving.');
+    assert.equal(live.events.some(event => event.type === 'ended'), false);
+  } finally { releaseFinalSave(); }
+  const ended = await live.wait('ended'); await until(() => database.leases.size === 0);
+  assert.equal(ended.session.liveCall.active, false);
+  assert.deepEqual(database.states.get(visitor.id).sessions.find(session => session.id === call.id).transcript.map(turn => turn.text), ['A fictional pending learner turn.', 'A fictional pending buyer turn.']);
+  assert.equal(app.upstreams[0].readyState, 3);
+});
+
+test('an admitted HTTP response can finish saving during maintenance while new writes are refused', async t => {
+  let finish;
+  const app = await fixture(t, { fetchImpl: () => new Promise(resolve => { finish = resolve; }) }), visitor = await app.browser(), call = await app.session(visitor);
+  const pending = app.api(visitor, `/api/sessions/${call.id}/message`, { text: 'A fictional in-flight question?', requestId: 'maintenance-drain' });
+  await until(() => app.providerCalls === 1); app.env.ACADEMY_MAINTENANCE = 'true';
+  assert.equal((await app.api(visitor, '/api/workspace', { name: 'Must not be saved' }, 'PUT')).status, 503);
+  assert.equal(app.database.leases.has(visitor.id), true);
+  finish(candidate('A fictional in-flight answer.')); assert.equal((await pending).status, 200);
+  assert.equal(app.database.leases.size, 0);
+  assert.equal(app.database.states.get(visitor.id).sessions.find(session => session.id === call.id).transcript.at(-1).text, 'A fictional in-flight answer.');
+});
 
 test('hosted requests reload durable private workspaces and cannot read another browser’s call', async t => {
   const app = await fixture(t), first = await app.browser(), second = await app.browser();

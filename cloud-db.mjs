@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { neon } from '@neondatabase/serverless';
+import { createCloudPostgresPool, postgresSql } from './cloud-pg.mjs';
 
 export class CloudDatabaseError extends Error {
   constructor(status, code, message) { super(message); this.name = 'CloudDatabaseError'; this.status = status; this.code = code; }
@@ -12,13 +12,16 @@ const copy = (value) => structuredClone(value);
 const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
 
 /** One-shot parameterized SQL; callers own a workspace lease for every mutation. */
-export function createCloudDatabase({ sql: suppliedSql } = {}) {
+export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env = process.env, createPool = createCloudPostgresPool } = {}) {
   let client = suppliedSql;
+  let pool = suppliedPool;
   let initialized;
+  let closed = false;
+  let closing;
   const getSql = () => {
+    if (closed) throw unavailable();
     if (!client) {
-      if (!process.env.DATABASE_URL) throw unavailable();
-      try { client = neon(process.env.DATABASE_URL); } catch { throw unavailable(); }
+      try { pool ??= createPool({ env }); client = postgresSql(pool); } catch { throw unavailable(); }
     }
     return client;
   };
@@ -31,6 +34,7 @@ export function createCloudDatabase({ sql: suppliedSql } = {}) {
   };
 
   function initialize() {
+    if (closed) return Promise.reject(unavailable());
     if (!initialized) initialized = protect(async () => {
       const sql = getSql();
       await sql`CREATE TABLE IF NOT EXISTS academy_workspaces (
@@ -213,5 +217,16 @@ export function createCloudDatabase({ sql: suppliedSql } = {}) {
     });
   }
 
-  return { initialize, acquireLease, releaseLease, persistence, issueTicket, consumeTicket, reserveRequest, rateRequest, accountWorkspace };
+  function close() {
+    if (!closing) {
+      closed = true;
+      closing = (async () => {
+        if (initialized) await initialized.catch(() => {});
+        if (!suppliedPool && !suppliedSql && pool) await pool.end();
+      })();
+    }
+    return closing;
+  }
+
+  return { initialize, acquireLease, releaseLease, persistence, issueTicket, consumeTicket, reserveRequest, rateRequest, accountWorkspace, close };
 }

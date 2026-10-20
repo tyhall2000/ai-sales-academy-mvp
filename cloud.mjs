@@ -24,11 +24,13 @@ export function createHostedServer({ database, authentication, administration, e
   const administrationForRequest = () => admin ??= createAcademyAdmin({ env, sendPasswordReset: body => authenticationForRequest().requestPasswordResetForUser(body) });
   const requiresVerification = authConfiguration(env).email.verificationRequired;
   const databaseForRequest = async () => {
-    db ??= createCloudDatabase();
+    db ??= createCloudDatabase({ env });
     await db.initialize();
     return db;
   };
   const configured = () => typeof secret === 'string' && secret.length >= 32 && origins.size > 0;
+  const inMaintenance = () => env.ACADEMY_MAINTENANCE === 'true';
+  const maintenanceMessage = 'The Academy is briefly paused while saved profiles move to the new database. Your saved work is preserved. Please try again in one minute.';
   function fail(res, status, code, message) {
     if (res.headersSent || res.destroyed) return;
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -37,6 +39,10 @@ export function createHostedServer({ database, authentication, administration, e
   function safeFailure(res, error) {
     if (error?.status === 409 || error?.status === 429) return fail(res, error.status, error.code || 'WORKSPACE_BUSY', error.status === 409 ? 'This workspace is busy. Finish the current call or response, then try again.' : 'This demo has reached a usage limit. Wait a little or use the labeled sample walkthrough.');
     fail(res, 503, 'HOSTED_UNAVAILABLE', 'The hosted demo could not finish this request. Your saved work is preserved. Try again later.');
+  }
+  function pauseForMigration(res) {
+    res.setHeader('Retry-After', '60');
+    return fail(res, 503, 'ACADEMY_MAINTENANCE', maintenanceMessage);
   }
   function denyAccess(res, access, identity) {
     if (!access.allowed) { fail(res, 403, access.status === 'suspended' ? 'ACCOUNT_SUSPENDED' : 'ACCOUNT_ACCESS_CANCELED', 'Your Academy access is currently unavailable. Contact the owner for help.'); return true; }
@@ -82,9 +88,15 @@ export function createHostedServer({ database, authentication, administration, e
       if (!authorizeOrigin(req, origins) && !accountCallback) return fail(res, 403, 'ORIGIN_REJECTED', 'Open the demo using its own secure address.');
       if (!pathname.startsWith('/api/')) return fail(res, 404, 'NOT_FOUND', 'This endpoint could not be found.');
       const method = req.method || 'GET';
+      const publicRead = method === 'GET' && ['/api/health', '/api/auth-config'].includes(pathname);
+      if (inMaintenance() && !publicRead) return pauseForMigration(res);
       if (pathname === '/api/auth-config' && method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         return res.end(JSON.stringify(authConfiguration(env)));
+      }
+      if (pathname === '/api/health' && method === 'GET' && inMaintenance()) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: true, hosted: true, localOnly: false, maintenance: true }));
       }
       if (pathname.startsWith('/api/auth/')) return await authenticationForRequest().handle(req, res);
       if (pathname === '/api/health' && method !== 'GET') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Use GET for the health check.');
@@ -128,6 +140,7 @@ export function createHostedServer({ database, authentication, administration, e
       }
       const app = await appFor(workspaceId, holder, database, identity, access);
       if (res.destroyed || req.aborted) { await release(); return; }
+      if (inMaintenance()) { await release(); return pauseForMigration(res); }
       const refreshed = await currentIdentity(req, identity);
       if (!refreshed) { await release(); return fail(res, 401, 'AUTH_REQUIRED', 'Sign in again to continue.'); }
       if (denyAccess(res, await administration.getAccess(refreshed), refreshed)) { await release(); return; }
@@ -156,11 +169,13 @@ export function createHostedServer({ database, authentication, administration, e
         grace.unref?.();
       }
     });
-    const deny = status => {
+    const deny = (status, maintenance = false) => {
       if (socket.destroyed) return;
-      socket.end(`HTTP/1.1 ${status} Connection rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+      const body = maintenance ? JSON.stringify({ error: { code: 'ACADEMY_MAINTENANCE', message: maintenanceMessage } }) : '';
+      socket.end(`HTTP/1.1 ${status} Connection rejected\r\nConnection: close\r\nCache-Control: no-store\r\n${maintenance ? 'Retry-After: 60\r\nContent-Type: application/json; charset=utf-8\r\n' : ''}Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
     };
     try {
+      if (inMaintenance()) return deny(503, true);
       if (!configured()) return deny(503);
       if (!authorizeOrigin(req, origins) || req.headers.origin !== `https://${req.headers.host}`) return deny(403);
       const url = new URL(req.url, `https://${req.headers.host}`);
@@ -181,6 +196,7 @@ export function createHostedServer({ database, authentication, administration, e
       if (socket.destroyed) { await release(); return; }
       const app = await appFor(workspaceId, holder, database, identity, access, () => { stopSessionCheck(); return release(); });
       if (socket.destroyed) { await release(); return; }
+      if (inMaintenance()) { await release(); return deny(503, true); }
       const refreshed = await currentIdentity(req, identity);
       const refreshedAccess = refreshed && await administration.getAccess(refreshed);
       if (!refreshed || !refreshedAccess?.allowed || (requiresVerification && refreshed.user.emailVerified !== true)) { await release(); return deny(refreshed ? 403 : 401); }
@@ -189,6 +205,13 @@ export function createHostedServer({ database, authentication, administration, e
         if (checking || socket.destroyed) return;
         checking = true;
         try {
+          if (inMaintenance()) {
+            stopSessionCheck();
+            // The bridge serializes shutdown after buffered transcript saves;
+            // onLiveEnded releases the lease only after its final state write.
+            await app.closeLiveCalls();
+            return;
+          }
           const current = await authentication.getSession(req);
           const access = current && await administration.getAccess(current);
           if (!current || current.session.id !== identity.session.id || current.user.id !== identity.user.id || !access?.allowed || (requiresVerification && current.user.emailVerified !== true)) {

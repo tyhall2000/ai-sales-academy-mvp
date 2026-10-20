@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
 import { toNodeHandler, fromNodeHeaders } from 'better-auth/node';
-import pg from 'pg';
-import { attachDatabasePool, waitUntil } from '@vercel/functions';
+import { waitUntil } from '@vercel/functions';
 import { allowedHostedOrigins } from './cloud-security.mjs';
 import { AUTH_TABLES, migrateAcademyAuth } from './cloud-auth-schema.mjs';
 import { authConfiguration } from './auth-configuration.mjs';
 import { createAccountEmailDelivery } from './account-email.mjs';
+import { createCloudPostgresPool } from './cloud-pg.mjs';
 
 export class CloudAuthError extends Error {
   constructor(status = 503, code = 'AUTH_UNAVAILABLE', message = 'Sign-in is temporarily unavailable. Please try again later.') { super(message); this.name = 'CloudAuthError'; this.status = status; this.code = code; }
@@ -93,6 +93,8 @@ export function createAcademyAuth({ env = process.env, pool: suppliedPool, origi
   let auth;
   let nodeHandler;
   let initialized;
+  let closed = false;
+  let closing;
   const unavailable = () => new CloudAuthError();
   const permitted = (req) => {
     const host = req?.headers?.host;
@@ -107,13 +109,11 @@ export function createAcademyAuth({ env = process.env, pool: suppliedPool, origi
   };
 
   function initialize() {
+    if (closed) return Promise.reject(unavailable());
     if (!initialized) initialized = (async () => {
       try {
         if (!pool) {
-          if (!env.DATABASE_URL) throw unavailable();
-          pool = new pg.Pool({ connectionString: env.DATABASE_URL, max: 3, idleTimeoutMillis: 10000, connectionTimeoutMillis: 10000, allowExitOnIdle: true });
-          pool.on('error', () => {});
-          if (env.VERCEL) attachDatabasePool(pool);
+          pool = createCloudPostgresPool({ env });
         }
         const sendAccountEmail = emailReady ? async (message) => {
           const delivery = Promise.resolve().then(() => emailDelivery.send(message));
@@ -216,5 +216,16 @@ export function createAcademyAuth({ env = process.env, pool: suppliedPool, origi
     } catch { throw unavailable(); }
   }
 
-  return { initialize, handle, getSession, configuration, verifyCurrentPassword, requestPasswordResetForUser, close: async () => { if (!suppliedPool && pool) await pool.end(); } };
+  function close() {
+    if (!closing) {
+      closed = true;
+      closing = (async () => {
+        if (initialized) await initialized.catch(() => {});
+        if (!suppliedPool && pool) await pool.end();
+      })();
+    }
+    return closing;
+  }
+
+  return { initialize, handle, getSession, configuration, verifyCurrentPassword, requestPasswordResetForUser, close };
 }

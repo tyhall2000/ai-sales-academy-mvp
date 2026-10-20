@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
-import { neon } from '@neondatabase/serverless';
 import { createCloudDatabase, CloudDatabaseError } from '../cloud-db.mjs';
+import { createCloudPostgresPool, postgresSql } from '../cloud-pg.mjs';
 
 function mockSql(handler = () => []) {
   const calls = [];
@@ -30,6 +30,29 @@ test('schema initialization coalesces concurrent callers and database errors nev
     assert.equal(error.cause, undefined);
     return true;
   });
+});
+
+test('PostgreSQL pool adapter preserves row semantics, owns only its created pool and closes once', async () => {
+  let created = 0; let ended = 0; const queries = [];
+  const pool = {
+    async query(text, values) { queries.push({ text, values }); return { rows: text.includes('RETURNING holder') ? [{ holder: 'holder-a' }] : [] }; },
+    async end() { ended++; },
+  };
+  const db = createCloudDatabase({ env: {}, createPool: () => { created++; return pool; } });
+  await Promise.all([db.initialize(), db.initialize()]);
+  assert.equal(created, 1);
+  assert.equal(await db.acquireLease('workspace-a', 'holder-a'), true);
+  const lease = queries.find(query => query.text.includes('INSERT INTO academy_leases'));
+  assert.match(lease.text, /VALUES \(\$1, \$2, clock_timestamp\(\) \+ \(\$3/);
+  assert.deepEqual(lease.values, ['workspace-a', 'holder-a', 90]);
+  await Promise.all([db.close(), db.close()]);
+  assert.equal(ended, 1);
+  await assert.rejects(db.initialize(), { code: 'CLOUD_STORAGE_UNAVAILABLE' });
+  const supplied = createCloudDatabase({ pool });
+  await supplied.initialize(); await supplied.close();
+  assert.equal(ended, 1, 'Injected pools remain owned by their caller.');
+  const tagged = createCloudDatabase({ sql: mockSql().sql });
+  await tagged.initialize(); await tagged.close();
 });
 
 test('leases claim only expired or same-holder locks, release by holder, and keep identifiers parameterized', async () => {
@@ -166,10 +189,11 @@ test('account workspaces stay stable across browsers and never claim another acc
   assert(!legacyQuery.text.includes(legacyId));
 });
 
-test('real isolated Neon smoke: durable scoped state, CAS, leases and single-use tickets', { skip: process.env.RUN_CLOUD_DB_SMOKE !== '1' }, async () => {
+test('real isolated PostgreSQL smoke: durable scoped state, CAS, leases and single-use tickets', { skip: process.env.RUN_CLOUD_DB_SMOKE !== '1' }, async () => {
   if (!process.env.DATABASE_URL) throw new Error('The isolated database smoke requires a configured database.');
-  const rawSql = neon(process.env.DATABASE_URL);
-  const db = createCloudDatabase({ sql: rawSql });
+  const pool = createCloudPostgresPool();
+  const rawSql = postgresSql(pool);
+  const db = createCloudDatabase({ pool });
   const workspaceId = randomUUID();
   const firstHolder = `first-${randomUUID()}`;
   const nextHolder = `next-${randomUUID()}`;
@@ -220,5 +244,6 @@ test('real isolated Neon smoke: durable scoped state, CAS, leases and single-use
       await rawSql`DELETE FROM academy_leases WHERE workspace_id = ${workspaceId}`;
       await rawSql`DELETE FROM academy_workspaces WHERE workspace_id = ${workspaceId}`;
     } catch { throw new Error('The isolated smoke rows could not be fully cleaned up. No shared tables were removed.'); }
+    finally { await db.close(); await pool.end(); }
   }
 });
