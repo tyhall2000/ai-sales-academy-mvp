@@ -15,10 +15,13 @@ Clearing cookies signs this browser out; it does not delete the account.
 Sign out before another person uses your device.
 
 DATABASE MIGRATION STATUS — 20 OCTOBER 2026
-Supabase Free is provisioned as the new PostgreSQL destination. The final
-copy, validation, and production cutover are pending. Neon remains the source
-until that cutover is verified. Accounts continue to use Better Auth, not
-Supabase Auth. This does not move the separate local Mac history.
+The final copy to Supabase Free passed row-count and fingerprint checks for
+all 14 Academy tables. The old Neon database is retained offline with new
+connections disabled and is disconnected from Vercel. Production database
+secrets are switched and the release is live and verified. The existing
+Google-signed-in profile and saved practices remained available. Account,
+history, isolation, and voice checks passed. Better Auth accounts and
+Google/signing secrets are unchanged. This did not copy local Mac history.
 
 Verification and password recovery are implemented, but email delivery is
 off until an owned sender domain is verified and connected. The interface
@@ -34,8 +37,8 @@ are separate; the deployment does not upload this Mac's saved learner data.
 
 Use fictional business and buyer information. Stay on Google's free tier;
 do not enable Google billing for this demonstration. Hosting uses Vercel
-Hobby; Supabase Free is provisioned for the pending database migration from
-Neon Free. No paid upgrade was enabled.
+Hobby and the verified database copy uses Supabase Free. The Neon Free source
+is archived offline for recovery. No paid upgrade was enabled.
 Only the local app accepts a personal Google key in Connection settings.
 Never put keys in a message, a shared document, or browser source code.
 
@@ -86,7 +89,9 @@ The hosted deployment passed a real Google live call using two fictional
 synthetic spoken replies: native buyer audio, saved transcripts, hangup,
 coaching, next practice, and a subsequent workspace write. Earlier isolated
 Neon persistence and account checks passed separately. Use the current test
-summary for the latest suite result. Supabase cutover checks remain pending.
+summary for the latest suite result. The Supabase copy and live release
+are verified. The final regression recorded 177 passes and four optional
+database cases skipped; those four real cases passed separately.
 See VERIFICATION.md for historical checks and remaining limits.
 
 Your actual microphone, speakers, browser permission, and conversation
@@ -145,8 +150,8 @@ speaker output.
 Live-call audio goes through the app's server to Google. Raw call audio is
 not stored by this app. Completed text, feedback, profile, playbook, tools,
 and assignments are saved in the account's hosted PostgreSQL workspace, or in
-the local app's private .local-data folder. The hosted database is moving to
-Supabase as described in the migration status above. Clearing hosted cookies
+the local app's private .local-data folder. The verified copy is in Supabase;
+the old Neon copy is retained offline. Clearing hosted cookies
 signs you out; signing in again restores the account's saved workspace.
 Google's free-tier inputs and outputs may be used to improve its products.
 Use fictional practice content only.
@@ -172,8 +177,14 @@ During the database move, the owner can pause hosted account actions and new
 calls with ACADEMY_MAINTENANCE=true. The app returns a migration message and
 suggests trying again after one minute. Existing calls save their final turns
 and release their editing lock through normal shutdown; active saves drain.
-The final copy also requires a source-database write freeze covering older
-deployments. The pause is off by default and does not affect local practice.
+The source archive is protected by disabled database connections, not only
+a read-only default; new direct and pooled source connections were denied.
+Recovery through a separate administrator database was checked. Once the
+new Supabase database accepts writes, rollback requires reconciling those
+new changes before the archived source can be used again. Simply switching
+back would lose work or restore stale sessions. The pause is off by default
+and does not affect local practice. The live Supabase release is verified;
+the recovery warning still applies because new Supabase writes have occurred.
 
 Clear my practice history removes the hosted workspace's calls/profile and
 resets assignment completion links. It keeps the playbook, assignments,

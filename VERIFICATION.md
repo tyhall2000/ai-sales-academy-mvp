@@ -1,6 +1,8 @@
-# Prototype verification — 19 October 2026
+# Prototype verification
 
-## Confirmed
+**Migration complete — 20 October 2026:** Supabase Free is live and verified at https://ai-sales-academy-mvp.vercel.app. Copy integrity, existing Google profile preservation, hosted account/isolation/history checks, and voice release checks passed. The Neon archive remains locked against new database connections. Email delivery still awaits a verified sender, the owner is unassigned, and human microphone/speaker testing remains a separate limitation. The 19 October checks below are historical evidence; the dated migration record at the end contains the new release and recovery evidence.
+
+## Confirmed on 19 October 2026
 
 - Hosted release: https://ai-sales-academy-mvp.vercel.app with source in the private https://github.com/tyhall2000/ai-sales-academy-mvp repository. The hosting account uses Vercel Hobby and the connected Neon database uses its free plan. Deployment Protection was not weakened.
 - Automated regression checks passed for the hosted persistence, account isolation, call flow, and interface work. The suite has continued to grow; use the current test summary for its total rather than treating an earlier count as the final release count. Opt-in database checks were run separately against provisioned Neon, using isolated synthetic rows. Persistence checks covered durable versioned state, lease contention, stale-write rejection, scoped single-use tickets, account/workspace mapping, and rate increments; test workspace rows were cleaned afterward.
@@ -69,3 +71,46 @@ Production release `da68980` is READY at https://ai-sales-academy-mvp.vercel.app
 The immediate deployment error-log scan returned three PostgreSQL driver warnings about future SSL-mode semantics, rather than application exceptions. This release pins the current driver; the warning says its current `require` behavior verifies the server certificate. Normal hosted account and route checks completed successfully. No external monitoring drain was added.
 
 Google documents a testing-status exception for apps that request only basic identity scopes: https://developers.google.com/identity/protocols/oauth2/production-readiness/overview . The prototype has not requested Gmail, Drive, calendar, or offline access.
+
+## Supabase copy and archived source — 20 October 2026
+
+Supabase Free was provisioned without a paid upgrade. Its PostgreSQL connection passed certificate-verified TLS using the official Supabase CA supplied as server-only `DATABASE_SSL_CA`. Production `DATABASE_URL` and `DATABASE_SSL_CA` have been stored as Vercel Secrets. Existing Google credentials and the authentication/session signing secrets were preserved; Better Auth remains the account system rather than Supabase Auth. The local Mac workspace was not copied.
+
+The final source-to-target copy matched both row counts and fingerprints across all 14 Academy tables. This inventory records aggregate counts only; it contains no names, emails, passwords, tokens, connection strings, or raw workspace data.
+
+| Copied table | Matching rows |
+|---|---:|
+| `academy_auth_user` | 3 |
+| `academy_auth_session` | 3 |
+| `academy_auth_account` | 3 |
+| `academy_auth_verification` | 0 |
+| `academy_auth_rate_limit` | 1 |
+| `academy_workspaces` | 4 |
+| `academy_account_workspaces` | 3 |
+| `academy_leases` | 0 |
+| `academy_live_tickets` | 0 |
+| `academy_daily_usage` | 2 |
+| `academy_rate_usage` | 17 |
+| `academy_owner_binding` | 0 |
+| `academy_admin_accounts` | 0 |
+| `academy_admin_audit` | 0 |
+
+Supabase security checks confirmed RLS plus denied client-role privileges and denied default grants for Academy tables. Actual REST requests against the authentication-user and workspace tables returned HTTP 401 with PostgreSQL permission code `42501`. These checks establish denial of those client API paths; normal application access still uses the server's PostgreSQL connection and Better Auth authorization.
+
+The source archive is protected by a database connection lock, not merely a read-only default. A default read-only setting did not adequately freeze the existing Neon pooled path. The application database was therefore set to `ALLOW_CONNECTIONS=false`; other client backends were terminated, while one retained direct read-only reader completed the copy. New pooled and new direct connections to the source application database were both confirmed denied. A separate administrator connection through the alternate `postgres` database was tested as a recovery path. An attempted source ACL change was rolled back and made no effective ACL changes. The Neon resource is retained, not deleted, and is disconnected from Vercel.
+
+Maintenance router checks passed for blocking private/account GETs, writes, callbacks, and new WebSocket connections before account/storage initialization. Read-only health/configuration remained available. A held final-turn save proved that graceful call shutdown retains its lease until buffered transcript turns are persisted. An already-admitted HTTP response was allowed to complete its save while new writes were refused. These automated checks used mock storage and do not substitute for release tests.
+
+### Live release checks complete
+
+Release commit `b8be2f9` is READY at https://ai-sales-academy-mvp.vercel.app. Deployment `dpl_iFhABra5vkeDavmQRWtGNBx71vEn` is available at https://ai-sales-academy-1lrsgs3hs.vercel.app. The browser's existing Google authentication cookie still opened the original member profile, with one completed practice and the saved unfinished practice visible. Local screenshot evidence is recorded at `outputs/supabase-google-profile-preserved.png`. Google authentication and its credentials were unchanged by the database migration.
+
+The hosted account run passed signup, login, logout, separate-account isolation, saved history, session-scoped CSRF, and ordinary-member denial of the owner directory (HTTP 403). Both disposable accounts created by that run were removed afterward.
+
+An initial post-migration voice rehearsal was interrupted by a local fetch/network failure and a cleanup timeout. Its disposable account was identified and removed. A fresh rerun passed: native buyer audio totaling 193,922 bytes, logout ending the connected call, a saved buyer transcript, release of the workspace lease, and removal of the disposable account. No unresolved migration defect remained from that interrupted rehearsal; the successful rerun supplies the voice release evidence. These synthetic calls do not replace the deferred human microphone and speaker check.
+
+The release error-log scan returned zero entries. The final default regression run contained 181 tests: 177 passed and four opt-in database cases were skipped. A separate targeted Supabase run passed all 30 checks, including the four real database smoke cases.
+
+The final database audit confirmed three users, four workspaces, three account/workspace mappings, zero owner bindings, zero active leases, and zero remaining QA accounts. After normal runtime initialization, all 14 Academy tables still had RLS enabled and client-role SELECT privileges denied. The owner remains unassigned. Verification/reset email delivery remains off pending a verified sender; passing captured-email tests does not claim inbox delivery.
+
+**Rollback condition:** Supabase has accepted post-migration writes. Before reopening the source, pause new traffic, drain work, and preserve/reconcile those changes—including accounts, sessions/revocations, workspace state, and usage counts—before using Neon again. Repointing directly to the older archive would discard work or restore stale access. Reopening the locked application database uses the tested alternate-database administrator path. Only one database should accept app writes at a time; the retained archive is not an active second writer.
