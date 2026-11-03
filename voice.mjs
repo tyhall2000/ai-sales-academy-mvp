@@ -59,23 +59,35 @@ async function googleRequest({ apiKey, path, body, fetchImpl, timeoutMs = 60000 
   try {
     response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/${path}`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
     });
-    const length = Number(response.headers?.get?.('content-length'));
-    if (length > MAX_RESPONSE_BYTES) throw new VoiceError('VOICE_RESPONSE_TOO_LARGE', 'Google returned more audio than this prototype can play. Try a shorter passage.');
-    // Bound the actual streamed response too; content-length is optional.
-    if (response.body?.getReader) {
-      const reader = response.body.getReader();
-      const chunks = []; let size = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > MAX_RESPONSE_BYTES) { await reader.cancel(); throw new VoiceError('VOICE_RESPONSE_TOO_LARGE', 'Google returned more audio than this prototype can play. Try a shorter passage.'); }
-        chunks.push(Buffer.from(value));
+    if (!response.ok) {
+      // Error bodies are untrusted and never needed for the safe status mapping.
+      await response.body?.cancel?.().catch(() => {});
+      result = {};
+    } else {
+      const length = Number(response.headers?.get?.('content-length'));
+      if (length > MAX_RESPONSE_BYTES) {
+        await response.body?.cancel?.().catch(() => {});
+        throw new VoiceError('VOICE_RESPONSE_TOO_LARGE', 'Google returned more audio than this prototype can play. Try a shorter passage.');
       }
-      result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    } else result = await response.json();
+      // Bound the actual streamed response too; content-length is optional.
+      if (response.body?.getReader) {
+        const reader = response.body.getReader();
+        const chunks = []; let size = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > MAX_RESPONSE_BYTES) { await reader.cancel().catch(() => {}); throw new VoiceError('VOICE_RESPONSE_TOO_LARGE', 'Google returned more audio than this prototype can play. Try a shorter passage.'); }
+          chunks.push(Buffer.from(value));
+        }
+        result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } else {
+        result = await response.json();
+        if (Buffer.byteLength(JSON.stringify(result), 'utf8') > MAX_RESPONSE_BYTES) throw new VoiceError('VOICE_RESPONSE_TOO_LARGE', 'Google returned more audio than this prototype can play. Try a shorter passage.');
+      }
+    }
   } catch (error) {
     if (error instanceof VoiceError) throw error;
     if (error?.name === 'AbortError' || error?.name === 'TimeoutError') throw new VoiceError('VOICE_TIMEOUT', 'Google took too long to process the audio. Try again, or continue with text.', 504);

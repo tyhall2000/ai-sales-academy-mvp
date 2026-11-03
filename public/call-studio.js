@@ -76,8 +76,8 @@
     }
     el('dial-call').disabled = !call.supported;
     if (!call.supported) core.fieldError('#live-call-error', core.getState().hosted ? 'This browser cannot capture live microphone audio. Open this demo in a current version of Chrome or Safari.' : 'This browser cannot capture live microphone audio. Open this local app in Chrome or Safari on this Mac.');
-    el('session-title').textContent = 'Make the call. Find your edge.';
-    el('session-subtitle').textContent = 'Speak naturally with an AI buyer. Hang up to review the evidence and choose your next practice.';
+    el('session-title').textContent = 'Practice call';
+    el('session-subtitle').textContent = 'Speak with the simulated buyer. When you finish, review the transcript and coaching.';
   }
   el('dial-call').addEventListener('click', async () => {
     const session = core.getState().session;

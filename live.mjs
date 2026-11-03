@@ -51,7 +51,7 @@ The app’s connection greeting is technical setup, not learner performance. Onl
 /** Authenticated loopback WebSocket bridge. Only normalized audio/events cross it. */
 export function createLiveManager({
   getApiKey, reserveRequest, getSession, getSystemInstruction, saveTurn, onStart, onEnd, publicSession,
-  connectUpstream = (url) => new WebSocket(url, { maxPayload: 2 * 1024 * 1024, handshakeTimeout: 15000 }),
+  connectUpstream = (url) => new WebSocket(url, { maxPayload: 2 * 1024 * 1024, handshakeTimeout: 15000, followRedirects: false }),
   maxCallSeconds = LIVE_CONFIG.maxCallSeconds,
   allowedOrigins,
   liveTicketStore,
@@ -122,17 +122,40 @@ export function createLiveManager({
     let upstream;
     let ready = false;
     let ending = false;
+    let stopping = false;
     let queue = Promise.resolve();
+    let pendingOperations = 0;
     let inputBytes = 0;
     let transcriptCharacters = 0;
     let sequence = 0;
     const startedAt = Date.now();
+    let inputWindow = startedAt;
+    let inputMessages = 0;
+    let controlMessages = 0;
     const buffers = { learner: null, buyer: null };
-    const send = (value) => { if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(value)); };
-    const serialize = (operation) => {
-      queue = queue.then(operation).catch(() => finish('local_error', { code: 'LIVE_SAVE_ERROR', message: 'The live call could not save its last turn. Hang up and review the saved transcript before retrying.' }));
+    const send = (value) => {
+      if (client.readyState !== WebSocket.OPEN) return;
+      if (client.bufferedAmount > 1024 * 1024) {
+        requestFinish('connection_backpressure', { code: 'LIVE_CONNECTION_SLOW', message: 'The call connection could not keep up with audio. Your completed transcript turns are saved. Reconnect when your connection is stable.' });
+        return;
+      }
+      client.send(JSON.stringify(value));
+    };
+    const serialize = (operation, terminal = false) => {
+      if (!terminal && (ending || stopping)) return queue;
+      if (!terminal && pendingOperations >= 64) return requestFinish('event_limit', { code: 'LIVE_EVENT_LIMIT', message: 'The call received more events than it could safely process. Your completed transcript turns are saved.' });
+      pendingOperations++;
+      queue = queue.then(operation).catch(() => finish('local_error', { code: 'LIVE_SAVE_ERROR', message: 'The live call could not save its last turn. Hang up and review the saved transcript before retrying.' })).finally(() => { pendingOperations--; });
       return queue;
     };
+    // Stop admitting events immediately, even if a transcript save is still
+    // draining. Otherwise a control-message flood can grow the promise queue.
+    function requestFinish(reason, error) {
+      if (ending || stopping) return queue;
+      stopping = true;
+      try { if (upstream?.readyState === WebSocket.OPEN || upstream?.readyState === WebSocket.CONNECTING) upstream.close(); } catch { /* Already closed. */ }
+      return serialize(() => finish(reason, error), true);
+    }
 
     async function flushTurns() {
       const turns = Object.entries(buffers).filter(([, turn]) => turn?.text.trim()).sort((a, b) => a[1].sequence - b[1].sequence);
@@ -167,10 +190,10 @@ export function createLiveManager({
       if (client.readyState === WebSocket.OPEN) client.close(1000, 'Call ended');
       if (active === reservation) active = null;
     }
-    const callTimer = setTimeout(() => serialize(() => finish('time_limit')), maxCallSeconds * 1000);
-    const setupTimer = setTimeout(() => serialize(() => finish('setup_timeout', { code: 'LIVE_TIMEOUT', message: 'Google did not finish connecting. Your saved practice is unchanged. Try the live call again.' })), 20000);
+    const callTimer = setTimeout(() => requestFinish('time_limit'), maxCallSeconds * 1000);
+    const setupTimer = setTimeout(() => requestFinish('setup_timeout', { code: 'LIVE_TIMEOUT', message: 'Google did not finish connecting. Your saved practice is unchanged. Try the live call again.' }), 20000);
     callTimer.unref?.(); setupTimer.unref?.();
-    reservation.close = () => serialize(() => finish('server_stop'));
+    reservation.close = () => requestFinish('server_stop');
 
     async function onGoogleMessage(data) {
       if (ending) return;
@@ -213,22 +236,32 @@ export function createLiveManager({
     } catch { serialize(() => finish('provider_error', { code: 'LIVE_UNAVAILABLE', message: 'The live audio connection could not be opened. Your saved work is unchanged.' })); }
 
     client.on('message', (data, binary) => {
-      if (ending) return;
+      if (ending || stopping) return;
+      const clock = Date.now();
+      if (clock - inputWindow >= 1000) { inputWindow = clock; inputMessages = 0; controlMessages = 0; }
+      inputMessages++;
+      if (inputMessages > 120) return requestFinish('message_limit', { code: 'LIVE_MESSAGE_LIMIT', message: 'The call received too many messages. Your completed transcript turns are saved.' });
       let message;
-      try { if (binary) throw new Error(); message = JSON.parse(String(data)); }
-      catch { return serialize(() => finish('invalid_input', { code: 'LIVE_INVALID_INPUT', message: 'The browser sent an invalid audio message. Reconnect the call.' })); }
-      if (message.type === 'hangup') return serialize(() => finish('hangup'));
+      try {
+        if (binary) throw new Error();
+        message = JSON.parse(String(data));
+        if (!message || typeof message !== 'object' || Array.isArray(message)) throw new Error();
+      } catch { return requestFinish('invalid_input', { code: 'LIVE_INVALID_INPUT', message: 'The browser sent an invalid audio message. Reconnect the call.' }); }
+      if (message.type === 'hangup') return requestFinish('hangup');
       if (!ready || upstream?.readyState !== WebSocket.OPEN) return;
-      if (message.type === 'audioEnd') { upstream.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); return; }
-      if (message.type !== 'audio' || message.mimeType !== 'audio/pcm;rate=16000' || typeof message.data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(message.data) || message.data.length % 4) return serialize(() => finish('invalid_input', { code: 'LIVE_INVALID_AUDIO', message: 'Use the microphone’s PCM audio stream to continue this call.' }));
+      if (message.type === 'audioEnd') {
+        if (++controlMessages > 8 || upstream.bufferedAmount > 1024 * 1024) return requestFinish('message_limit', { code: 'LIVE_MESSAGE_LIMIT', message: 'The call received too many control messages. Your completed transcript turns are saved.' });
+        upstream.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); return;
+      }
+      if (message.type !== 'audio' || message.mimeType !== 'audio/pcm;rate=16000' || typeof message.data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(message.data) || message.data.length % 4) return requestFinish('invalid_input', { code: 'LIVE_INVALID_AUDIO', message: 'Use the microphone’s PCM audio stream to continue this call.' });
       const bytes = Buffer.from(message.data, 'base64');
       inputBytes += bytes.length;
       const allowedBytes = 32000 * ((Date.now() - startedAt) / 1000 + 3);
-      if (!bytes.length || bytes.length % 2 || bytes.length > 32000 || inputBytes > allowedBytes || inputBytes > 10 * 1024 * 1024 || upstream.bufferedAmount > 1024 * 1024) return serialize(() => finish('audio_limit', { code: 'LIVE_AUDIO_LIMIT', message: 'The audio stream exceeded this short practice call’s limits. Your completed transcript turns are saved.' }));
+      if (!bytes.length || bytes.length % 2 || bytes.length > 32000 || bytes.toString('base64') !== message.data || inputBytes > allowedBytes || inputBytes > 10 * 1024 * 1024 || upstream.bufferedAmount > 1024 * 1024) return requestFinish('audio_limit', { code: 'LIVE_AUDIO_LIMIT', message: 'The audio stream exceeded this short practice call’s limits. Your completed transcript turns are saved.' });
       upstream.send(JSON.stringify({ realtimeInput: { audio: { data: message.data, mimeType: message.mimeType } } }));
     });
-    client.on('close', () => serialize(() => finish('browser_closed')));
-    client.on('error', () => serialize(() => finish('browser_error')));
+    client.on('close', () => requestFinish('browser_closed'));
+    client.on('error', () => requestFinish('browser_error'));
   }
 
   return {

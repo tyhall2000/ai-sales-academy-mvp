@@ -108,6 +108,28 @@ test('unconfigured recovery and Google routes explicitly reject before database 
   await assert.rejects(auth.requestPasswordResetForUser({ userId: 'example', email: 'sample@example.invalid' }), { code: 'EMAIL_SETUP_REQUIRED' });
 });
 
+test('browser authentication cannot export OAuth credentials or reach unused library account APIs', async () => {
+  let databaseCalls = 0;
+  const auth = createAcademyAuth({ env: ENV, pool: { query() { databaseCalls++; throw new Error('The blocked route reached the database.'); } } });
+  for (const [method, path] of [
+    ['POST', '/api/auth/get-access-token'], ['POST', '/api/auth/refresh-token'],
+    ['GET', '/api/auth/account-info'], ['GET', '/api/auth/list-accounts'],
+    ['POST', '/api/auth/unlink-account'], ['POST', '/api/auth/update-user'],
+    ['POST', '/api/auth/change-email'], ['POST', '/api/auth/change-password'],
+    ['POST', '/api/auth/delete-user'], ['GET', '/api/auth/list-sessions'],
+    ['POST', '/api/auth/revoke-session'], ['POST', '/api/auth/revoke-sessions'],
+    ['POST', '/api/auth/revoke-other-sessions'], ['POST', '/api/auth/future-plugin-route'],
+    ['POST', '/api/auth/%67et-access-token'], ['POST', '/api/auth/get-access-token/'],
+    ['GET', '/api/auth/sign-out'], ['POST', '/api/auth/get-session'],
+    ['GET', '/api/auth/reset-password/not/a/token'],
+  ]) {
+    const response = await dispatchFacade(auth, { method, path, headers: { cookie: 'academy_auth.session_token=fictional-cookie' }, chunks: ['{"accountId":"someone-else","userId":"another-user"}'] });
+    assert.equal(response.status, 404, `${method} ${path} must be unavailable to browsers.`);
+    assert.equal(response.body.code, 'AUTH_ROUTE_NOT_FOUND');
+  }
+  assert.equal(databaseCalls, 0, 'Rejected library routes must not initialize or query authentication storage.');
+});
+
 test('real isolated PostgreSQL auth: signup, hashed password, cross-browser login, logout revocation and expiry', { skip: process.env.RUN_CLOUD_AUTH_SMOKE !== '1', timeout: 90000 }, async (t) => {
   if (!process.env.DATABASE_URL) throw new Error('The isolated auth smoke requires a configured database.');
   const secret = (await fs.readFile(new URL('../.local-data/hosting-session-secret', import.meta.url), 'utf8')).trim();

@@ -14,6 +14,7 @@ test('audio transcription keeps key server-side, requests verbatim speech, and r
       assert.match(url, /gemini-flash-lite-latest:generateContent$/);
       assert.ok(!url.includes('fake-key'));
       assert.equal(options.headers['x-goog-api-key'], 'fake-key-for-test');
+      assert.equal(options.redirect, 'error');
       const body = JSON.parse(options.body);
       assert.equal(body.contents[0].parts[1].inlineData.mimeType, 'audio/webm');
       assert.equal(body.contents[0].parts[1].inlineData.data, recording);
@@ -95,4 +96,17 @@ test('voice quota and permission errors remain explicit and never retry or fall 
     calls++; return new Response('{"error":{"message":"high demand"}}', { status: 503 });
   } }), error => error.code === 'VOICE_BUSY' && error.status === 503 && /high demand/.test(error.message));
   assert.equal(calls, 2, 'a busy response makes one attempt and does not retry or fall back');
+});
+
+test('voice errors discard upstream bodies and successful streamed output stays bounded', async () => {
+  let parsed = false, discarded = false;
+  await assert.rejects(synthesizeSpeech({ apiKey: 'fake', text: 'Hello.', fetchImpl: async (_url, options) => {
+    assert.equal(options.redirect, 'error');
+    return { ok: false, status: 403, body: { cancel: async () => { discarded = true; } }, json: async () => { parsed = true; throw Error('private upstream detail'); } };
+  } }), { code: 'VOICE_UNAVAILABLE' });
+  assert.equal(discarded, true); assert.equal(parsed, false);
+  let canceled = false;
+  const body = new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(12 * 1024 * 1024 + 1)); }, cancel() { canceled = true; } });
+  await assert.rejects(synthesizeSpeech({ apiKey: 'fake', text: 'Hello.', fetchImpl: async () => new Response(body) }), { code: 'VOICE_RESPONSE_TOO_LARGE' });
+  assert.equal(canceled, true);
 });

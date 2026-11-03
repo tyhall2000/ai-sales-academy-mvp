@@ -12,6 +12,24 @@ export class CloudAuthError extends Error {
   constructor(status = 503, code = 'AUTH_UNAVAILABLE', message = 'Sign-in is temporarily unavailable. Please try again later.') { super(message); this.name = 'CloudAuthError'; this.status = status; this.code = code; }
 }
 
+// Expose only the browser flows that the Academy actually implements. Better
+// Auth also supplies token-export and account-management APIs; forwarding its
+// whole router would make those available even though this app never needs them.
+const BROWSER_AUTH_GET = new Set([
+  '/api/auth/ok', '/api/auth/get-session', '/api/auth/callback/google',
+  '/api/auth/error', '/api/auth/verify-email',
+]);
+const BROWSER_AUTH_POST = new Set([
+  '/api/auth/sign-up/email', '/api/auth/sign-in/email', '/api/auth/sign-in/social',
+  '/api/auth/sign-out', '/api/auth/request-password-reset',
+  '/api/auth/send-verification-email', '/api/auth/reset-password',
+]);
+
+function browserAuthRoute(method, path) {
+  if (method === 'GET') return BROWSER_AUTH_GET.has(path) || /^\/api\/auth\/reset-password\/[a-zA-Z0-9_-]+$/.test(path);
+  return method === 'POST' && BROWSER_AUTH_POST.has(path);
+}
+
 function exactOrigins(env, input) {
   const entries = input ? [...input] : [...allowedHostedOrigins(env)];
   if (!entries.length) throw new CloudAuthError();
@@ -134,6 +152,9 @@ export function createAcademyAuth({ env = process.env, pool: suppliedPool, origi
     if (!['GET', 'POST'].includes(req.method)) return fail(res, 405, 'METHOD_NOT_ALLOWED', 'This sign-in endpoint supports GET and POST.');
     if (Number(req.headers['content-length'] || 0) > 16384) return fail(res, 413, 'AUTH_REQUEST_TOO_LARGE', 'This sign-in request is too large.');
     try {
+      const path = new URL(req.url, trustedOrigins[0]).pathname.replace(/\/$/, '');
+      if (path === '/api/auth/link-social') return fail(res, 403, 'ACCOUNT_LINKING_DISABLED', 'Account linking is not available. Sign in using the method you used to create this account.');
+      if (!browserAuthRoute(req.method, path)) return fail(res, 404, 'AUTH_ROUTE_NOT_FOUND', 'This account action is not available.');
       if (req.method === 'POST') {
         let body;
         if (req.body !== undefined && (!req.readable || req.readableEnded)) body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
@@ -153,8 +174,6 @@ export function createAcademyAuth({ env = process.env, pool: suppliedPool, origi
         // the raw stream ends. Preserve its bytes, rather than parsing secrets.
         req.body = body;
       }
-      const path = new URL(req.url, trustedOrigins[0]).pathname.replace(/\/$/, '');
-      if (path === '/api/auth/link-social') return fail(res, 403, 'ACCOUNT_LINKING_DISABLED', 'Account linking is not available. Sign in using the method you used to create this account.');
       if (req.method === 'POST' && ['/api/auth/request-password-reset', '/api/auth/send-verification-email', '/api/auth/reset-password'].includes(path) && !emailReady) return fail(res, 503, 'EMAIL_SETUP_REQUIRED', 'Account email delivery will be available after the owner connects a verified sender.');
       if (/^\/api\/auth\/callback\/google$/.test(path) && !config.socialProviders.google) return fail(res, 503, 'GOOGLE_SETUP_REQUIRED', 'Google sign-in has not been connected yet.');
       if (req.method === 'POST' && path === '/api/auth/sign-in/social') {

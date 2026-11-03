@@ -21,6 +21,30 @@ export function validateModel(model) {
   return SUPPORTED_MODELS.some((entry) => entry.id === model);
 }
 
+const MAX_RESPONSE_BYTES = 1024 * 1024;
+async function boundedResponse(response) {
+  const tooLarge = () => new ProviderError('PROVIDER_RESPONSE_TOO_LARGE', 'The AI response exceeded this practice’s limits. Nothing new was saved. Try a shorter request.');
+  if (Number(response.headers?.get?.('content-length')) > MAX_RESPONSE_BYTES) {
+    await response.body?.cancel?.().catch(() => {});
+    throw tooLarge();
+  }
+  if (!response.body?.getReader) {
+    const result = await response.json();
+    if (Buffer.byteLength(JSON.stringify(result), 'utf8') > MAX_RESPONSE_BYTES) throw tooLarge();
+    return result;
+  }
+  const reader = response.body.getReader();
+  const chunks = []; let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_RESPONSE_BYTES) { await reader.cancel().catch(() => {}); throw tooLarge(); }
+    chunks.push(Buffer.from(value));
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
 /**
  * Exactly one API request per call. There is no silent provider/model fallback,
  * web search, tool use, or automatic retry that could create unexpected usage.
@@ -83,11 +107,14 @@ export async function callGemini({
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
+        // A custom API-key header must never follow a redirect to another host.
+        redirect: 'error',
       },
     );
-    try { result = await response.json(); }
-    catch (error) { if (response.ok) throw error; result = {}; }
+    if (response.ok) result = await boundedResponse(response);
+    else { await response.body?.cancel?.().catch(() => {}); result = {}; }
   } catch (error) {
+    if (error instanceof ProviderError) throw error;
     if (error?.name === 'AbortError' || error?.name === 'TimeoutError') {
       throw new ProviderError('PROVIDER_TIMEOUT', 'Google took too long to respond. Your saved work is unchanged; try this request again.', 504);
     }

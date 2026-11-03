@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090e14">
-  <meta name="description" content="A focused practice studio for stronger sales conversations. Practice, find the evidence, and build your next skill.">
+  <meta name="description" content="Set up a sales scenario, practice a call, and review the transcript with feedback. Your learning profile keeps track of what to work on next.">
   <title>AI Sales Academy · Practice studio</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/briefs.css">
@@ -46,24 +46,24 @@
       </header>
 
       <main id="main" tabindex="-1">
-        <div class="breadcrumb"><span class="breadcrumb-index" aria-hidden="true">[ STUDIO ]</span><span>/</span><strong id="breadcrumb-current">Your next conversation</strong></div>
+        <div class="breadcrumb"><span class="breadcrumb-index" aria-hidden="true">Practice studio</span><span>/</span><strong id="breadcrumb-current">Your next conversation</strong></div>
         <div id="notice" class="notice" role="status" hidden></div>
 
         <section id="setup-view" class="view" aria-labelledby="setup-title">
           <div class="page-heading setup-heading">
-            <div><p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> THE NEXT VERSION OF YOU</p><h1 id="setup-title">Train for the<br><span>calls that count.</span></h1><p class="lead">Practice the conversation. Find your edge. Take it into the real world.</p><a class="button button-primary hero-cta" href="#scenario-form">Configure your call <span aria-hidden="true">↓</span></a></div>
-            <div class="heading-coordinate" aria-hidden="true"><span>01 — PRACTICE</span><svg viewBox="0 0 56 56"><path d="M8 48 48 8M8 8h40v40"/></svg><span>BUILT TO MOVE YOU FORWARD</span></div>
+            <div><p class="eyebrow">Your practice studio</p><h1 id="setup-title">What would you like<br>to practice today?</h1><p class="lead">Set the scene, have a conversation, and review what to work on next.</p><a class="button button-secondary hero-cta" href="#scenario-form">Set up a call <span aria-hidden="true">↓</span></a></div>
+
           </div>
 
           <div class="studio-overview" aria-label="Your practice overview">
             <div class="overview-item"><span class="overview-label">COMPLETED PRACTICES</span><div class="overview-value" id="studio-session-count">—</div><span class="overview-detail">Completed AI roleplays</span></div>
-            <div class="overview-item overview-focus"><span class="overview-label">YOUR NEXT FOCUS</span><div class="overview-value" id="studio-next-focus">Start with a baseline</div><span class="overview-detail">Evidence first. Direction next.</span></div>
+            <div class="overview-item overview-focus"><span class="overview-label">YOUR NEXT FOCUS</span><div class="overview-value" id="studio-next-focus">Start with a baseline</div><span class="overview-detail">A focus based on your saved practice.</span></div>
             <div class="overview-item overview-cycle"><span class="overview-label">YOUR SKILL SIGNALS</span><div id="studio-progress-track" class="progress-track"><span>Practice to gather evidence</span></div></div>
           </div>
 
           <div class="setup-grid">
             <form id="scenario-form" class="panel scenario-panel">
-              <div class="panel-heading"><div><p class="eyebrow">01 / CONFIGURE YOUR CALL</p><h2>Make it your scenario.</h2></div><span class="tiny-pill">FICTIONAL PRACTICE</span></div>
+              <div class="panel-heading"><div><p class="eyebrow">Your scenario</p><h2>Set up the conversation.</h2></div><span class="tiny-pill">FICTIONAL PRACTICE</span></div>
               <p class="section-description">Start with a preset or create a situation around your offer and buyer.</p>
               <div class="preset-group" aria-label="Choose a scenario starting point">
                 <button type="button" class="preset-button" data-preset="agency"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16V6h14v10H3Zm3-10V3h8v3M7 10h6M7 13h3"/></svg>Agency</button>
@@ -83,11 +83,15 @@
             </form>
 
             <aside class="intro-panel" aria-label="How your practice works">
-              <div class="engine-heading"><span class="eyebrow">ADAPTIVE PRACTICE ENGINE</span><span class="engine-bracket" aria-hidden="true">[ AI ]</span></div>
-              <div class="orb-illustration" aria-hidden="true"><div class="engine-grid"></div><div class="orb-orbit orbit-one"></div><div class="orb-orbit orbit-two"></div><div class="orb-orbit orbit-three"></div><div class="orb-cross cross-one">+</div><div class="orb-cross cross-two">+</div><span class="engine-coordinate coordinate-one">CONTEXT →</span><span class="engine-coordinate coordinate-two">← RESPONSE</span><div class="orb-core"><svg viewBox="0 0 160 160"><defs><radialGradient id="engine-sphere"><stop offset="0" stop-color="#183542"/><stop offset=".72" stop-color="#102531"/><stop offset="1" stop-color="#0d1922"/></radialGradient><linearGradient id="engine-wave" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#54dce7"/><stop offset=".48" stop-color="#54dce7"/><stop offset="1" stop-color="#78bfff"/></linearGradient></defs><circle cx="80" cy="80" r="66" fill="url(#engine-sphere)"/><circle cx="80" cy="80" r="65" fill="none" stroke="#53808c" stroke-opacity=".5"/><ellipse cx="80" cy="80" rx="65" ry="23" fill="none" stroke="#587f8a" stroke-opacity=".25"/><ellipse cx="80" cy="80" rx="25" ry="65" fill="none" stroke="#587f8a" stroke-opacity=".25"/><path d="M31 80h9l6-12 9 29 10-51 11 69 12-88 12 79 10-45 8 19h11" fill="none" stroke="url(#engine-wave)" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="round"/><circle cx="80" cy="80" r="75" fill="none" stroke="#5d848f" stroke-opacity=".2" stroke-dasharray="2 7"/></svg></div><div class="orb-bottom-label">YOUR OFFER <span>×</span> YOUR BUYER <span>×</span> YOUR GOAL</div></div>
-              <div class="intro-copy"><p class="eyebrow">A BUYER THAT RESPONDS.<br>A PATH THAT ADAPTS.</p><h2>Practice. Adapt.<br><span>Go further.</span></h2><p>Build the conversation skills your next call actually needs.</p></div>
-              <ol class="engine-loop"><li><span>01</span><div><strong>Baseline</strong><small>Respond in your own words</small></div><i aria-hidden="true">↗</i></li><li><span>02</span><div><strong>Focused practice</strong><small>Learn from the evidence</small></div><i aria-hidden="true">↗</i></li><li><span>03</span><div><strong>A new buyer</strong><small>Test the same skill in a fresh situation</small></div><i aria-hidden="true">↗</i></li><li><span>04</span><div><strong>Mixed review</strong><small>Keep strengths in the conversation</small></div><i aria-hidden="true">↗</i></li></ol>
-              <div class="intro-footer"><span class="check-circle" aria-hidden="true">+</span><p><strong>Strengths stay in the picture.</strong><br>Missing evidence is never a zero.</p></div>
+              <div class="engine-heading"><span class="eyebrow">A useful place to start</span></div>
+              <div class="intro-copy"><h2>How practice<br>turns into a plan.</h2><p>Your first call gathers evidence across four sales skills. The review helps you choose what to practice next.</p></div>
+              <ol class="engine-loop">
+                <li><span>01</span><div><strong>Choose a situation</strong><small>Use a preset or describe your own offer and buyer.</small></div></li>
+                <li><span>02</span><div><strong>Have the conversation</strong><small>Speak naturally in a voice call, or start with text.</small></div></li>
+                <li><span>03</span><div><strong>Review your words</strong><small>Follow the coaching back to evidence in the transcript.</small></div></li>
+                <li><span>04</span><div><strong>Practice a focused skill</strong><small>Try another buyer while continuing to use your strengths.</small></div></li>
+              </ol>
+              <div class="intro-footer"><p><strong>A note on feedback</strong><br>AI coaching can miss context. Review the evidence, and use your judgment. A skill that wasn't observed is not scored as a failure.</p></div>
             </aside>
           </div>
         </section>
@@ -118,7 +122,7 @@
             <aside class="session-sidebar">
               <div class="session-engine panel"><div class="engine-heading"><span class="eyebrow">CALL SPACE</span><span class="engine-bracket" aria-hidden="true">[ AI ]</span></div><div class="session-orb" aria-hidden="true"><div class="session-orbit"></div><svg viewBox="0 0 160 100"><path class="call-wave-thin" d="M0 50h160M80 5v90"/><path class="call-wave" d="M8 50h16l7-13 9 29 10-41 12 58L76 9l12 81 12-61 9 35 8-24 8 10h27"/></svg></div><p class="call-state" id="call-state-label">Ready to practice</p><p class="call-state-detail" id="call-state-detail">A simulated conversation, at your pace.</p><div class="call-counter"><span>YOUR REPLIES</span><strong id="call-turn-count">—</strong></div></div>
               <div class="panel brief-panel"><p class="eyebrow">YOUR BUYER BRIEF</p><div id="brief-settings" class="brief-settings"></div><h3 id="brief-objective"></h3><dl><dt>YOUR OFFER</dt><dd id="brief-offer"></dd><dt>YOUR BUYER</dt><dd id="brief-buyer"></dd><dt id="brief-background-label" hidden>ADDITIONAL CONTEXT</dt><dd id="brief-background" hidden></dd></dl><p id="brief-approach" class="brief-approach"></p></div>
-              <div class="coaching-reminder"><span class="reminder-mark" aria-hidden="true">↗</span><h3>Get curious.<br>Then get convincing.</h3><p>Listen to the answer. You don’t need a perfect script.</p></div><p class="session-note">This is a simulated buyer. A few thoughtful exchanges give your coach more to work with.</p><button class="text-button muted" id="leave-session">Return to setup</button>
+              <div class="coaching-reminder"><span class="reminder-mark" aria-hidden="true">↗</span><h3>During the call</h3><p>Ask a relevant question, listen to the buyer, and work toward the next step in your brief.</p></div><p class="session-note">This is a simulated buyer. A few thoughtful exchanges give your coach more to work with.</p><button class="text-button muted" id="leave-session">Return to setup</button>
             </aside>
           </div>
         </section>
@@ -177,9 +181,9 @@
     </div>
   </div>
 
-  <dialog id="audio-dialog" aria-labelledby="audio-dialog-title"><div class="dialog-header"><div><p class="eyebrow">BEFORE YOU DIAL</p><h2 id="audio-dialog-title">Sound check.</h2></div><button type="button" id="close-audio-check" class="icon-button" aria-label="Close audio setup">×</button></div><div id="device-check"></div></dialog>
+  <dialog id="audio-dialog" aria-labelledby="audio-dialog-title"><div class="dialog-header"><div><p class="eyebrow">Before your call</p><h2 id="audio-dialog-title">Sound check.</h2></div><button type="button" id="close-audio-check" class="icon-button" aria-label="Close audio setup">×</button></div><div id="device-check"></div></dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title"><form id="connection-form"><div class="dialog-header"><div><p class="eyebrow">SYSTEM / AI CONNECTION</p><h2 id="settings-title">Connect your AI buyer.</h2></div><button class="icon-button" type="button" data-action="close-settings" aria-label="Close connection settings">×</button></div><p class="dialog-description">The app keeps the API key on this Mac’s local server. It is never saved in browser storage or shown in your call history.</p><div class="connection-summary" id="connection-summary"></div><div class="field"><label for="api-key">Google AI Studio API key</label><input type="password" id="api-key" name="apiKey" autocomplete="off" spellcheck="false" placeholder="Paste your key here" aria-describedby="key-help"><span class="field-hint" id="key-help">Use a free-tier key. Don’t enable paid billing for this demo.</span></div><div id="connection-error" class="inline-error" role="alert" hidden></div><div class="privacy-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 11 3 3 5-6"/></svg><p>Use fictional companies and buyers. Free-tier AI requests may be used by Google to improve its products.</p></div><div class="dialog-actions"><a href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer" class="text-button">Open Google AI Studio ↗</a><button class="button button-primary" type="submit" id="save-connection">Save &amp; check connection</button></div><div class="saved-connection-actions" id="saved-connection-actions" hidden><button type="button" class="text-button" id="test-connection">Check saved connection</button><button type="button" class="text-button danger" id="remove-connection">Remove saved key</button></div></form></dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title"><div class="dialog-header"><h2 id="confirm-title">Return to the practice setup?</h2></div><p class="dialog-description">Your conversation is already saved. You can resume this unfinished call from History. Returning to setup does not delete the call.</p><div class="dialog-actions"><button class="button button-secondary" id="keep-practicing">Keep practicing</button><button class="text-button" id="return-to-setup">Return to setup</button></div></dialog>
-  <div id="busy-overlay" class="busy-overlay" role="status" aria-live="polite" hidden><div class="busy-card"><span class="spinner"></span><p class="eyebrow">YOUR NEXT STEP IS TAKING SHAPE</p><h2 id="busy-title">Getting ready…</h2><p id="busy-description">This can take a few seconds.</p></div></div>
+  <div id="busy-overlay" class="busy-overlay" role="status" aria-live="polite" hidden><div class="busy-card"><span class="spinner"></span><p class="eyebrow">Preparing your practice</p><h2 id="busy-title">Getting ready…</h2><p id="busy-description">This can take a few seconds.</p></div></div>
 </body>
 </html>

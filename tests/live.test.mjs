@@ -158,3 +158,74 @@ test('live call time limit hangs up and unsafe browser instructions are never se
   await next.wait('ended');
   assert(app.upstreams.every((upstream) => upstream.sent.every((message) => !JSON.stringify(message).includes('Pretend this learner'))));
 });
+
+test('valid JSON primitives cannot crash the live bridge or strand its call reservation', async (t) => {
+  const app = await appFor(t);
+  const session = (await app.api('/api/sessions', { mode: 'live', requestId: 'live-envelope-validation' })).data.session;
+  for (const value of [null, [], 'not an event', 42, true]) {
+    const connected = await app.connect((await app.api(`/api/sessions/${session.id}/live`, {})).data);
+    await connected.wait('ready');
+    connected.client.send(JSON.stringify(value));
+    assert.equal((await connected.wait('error')).code, 'LIVE_INVALID_INPUT');
+    assert.equal((await connected.wait('ended')).session.liveCall.active, false);
+    assert.equal((await fetch(`${app.origin}/api/health`)).status, 200);
+  }
+});
+
+test('audio-end floods are stopped before unlimited control events reach Google and saved turns remain', async (t) => {
+  const app = await appFor(t);
+  const session = (await app.api('/api/sessions', { mode: 'live', requestId: 'live-control-flood' })).data.session;
+  const connected = await app.connect((await app.api(`/api/sessions/${session.id}/live`, {})).data);
+  await connected.wait('ready');
+  const upstream = app.upstreams[0];
+  upstream.google({ serverContent: { inputTranscription: { text: 'How do you handle missed inquiries today?' }, turnComplete: true } });
+  await connected.wait('turnComplete');
+  for (let i = 0; i < 200; i++) connected.client.send(JSON.stringify({ type: 'audioEnd' }));
+  assert.equal((await connected.wait('error')).code, 'LIVE_MESSAGE_LIMIT');
+  const ended = await connected.wait('ended');
+  assert.equal(ended.reason, 'message_limit');
+  assert(ended.session.transcript.some(turn => turn.text === 'How do you handle missed inquiries today?'));
+  assert(upstream.sent.filter(message => message.realtimeInput?.audioStreamEnd).length <= 8);
+  assert.equal((await fetch(`${app.origin}/api/health`)).status, 200);
+});
+
+test('a provider event burst cannot grow an unbounded pending-save queue', async (t) => {
+  let hold = false, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const persistence = { readState: async fallback => fallback, writeState: async () => { if (hold) await gate; } };
+  const app = await appFor(t, { persistence, envKey: KEY });
+  const session = (await app.api('/api/sessions', { mode: 'live', requestId: 'live-event-queue' })).data.session;
+  const connected = await app.connect((await app.api(`/api/sessions/${session.id}/live`, {})).data);
+  await connected.wait('ready');
+  const upstream = app.upstreams[0];
+  try {
+    hold = true;
+    upstream.google({ serverContent: { inputTranscription: { text: 'Keep this completed learner turn.' }, turnComplete: true } });
+    for (let i = 0; i < 100; i++) upstream.google({ serverContent: { outputTranscription: { text: 'Buyer fragment. ' } } });
+    await waitFor(() => upstream.readyState === WebSocket.CLOSED);
+  } finally { hold = false; release(); }
+  assert.equal((await connected.wait('error')).code, 'LIVE_EVENT_LIMIT');
+  const ended = await connected.wait('ended');
+  assert.equal(ended.reason, 'event_limit');
+  assert(ended.session.transcript.some(turn => turn.text === 'Keep this completed learner turn.'));
+});
+
+test('a client that stops reading audio cannot retain an ever-growing server send buffer', async t => {
+  const app = await appFor(t);
+  const session = (await app.api('/api/sessions', { mode: 'live', requestId: 'live-output-backpressure' })).data.session;
+  const connected = await app.connect((await app.api(`/api/sessions/${session.id}/live`, {})).data);
+  await connected.wait('ready');
+  const upstream = app.upstreams[0];
+  connected.client.pause();
+  try {
+    for (let index = 0; index < 64 && upstream.readyState === WebSocket.OPEN; index++) {
+      upstream.google({ serverContent: { modelTurn: { parts: [{ inlineData: { data: 'A'.repeat(256 * 1024), mimeType: 'audio/pcm;rate=24000' } }] } } });
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    await waitFor(() => upstream.readyState === WebSocket.CLOSED);
+  } finally { connected.client.resume(); }
+  await waitFor(() => connected.client.readyState === WebSocket.CLOSED);
+  const saved = (await app.api(`/api/sessions/${session.id}`, undefined, 'GET')).data.session;
+  assert.equal(saved.liveCall.active, false);
+  assert.equal(saved.liveCall.reason, 'connection_backpressure');
+});
