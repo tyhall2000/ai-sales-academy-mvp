@@ -2,7 +2,7 @@
 
 Updated: **3 November 2026**. The Academy is a sales-practice workspace, **not a course provider**. The user removed courses, lessons, quizzes, and course-completion paths from the product. Prior course records remain inert private legacy data so the change does not destroy existing work; they are not offered or exposed in the Academy interface/API.
 
-**Release status:** The saved-workspace implementation and focused local checks are complete. Final full-suite, browser, native database, and hosted release results for this change belong in `VERIFICATION.md`; do not apply the earlier 2 November release's test counts to this release.
+**Release status:** Deployed to the public Academy and verified on 3 November 2026. The suite passed 300 automated checks, with 19 native database checks separately passing; actual hosted AI, account-isolation, role, persistence, and browser evidence are recorded in `VERIFICATION.md`.
 
 Hosted demo: [ai-sales-academy-mvp.vercel.app](https://ai-sales-academy-mvp.vercel.app). Private source: [tyhall2000/ai-sales-academy-mvp](https://github.com/tyhall2000/ai-sales-academy-mvp). Local studio: `http://127.0.0.1:4317`.
 
@@ -63,4 +63,4 @@ Assigned results stay private until explicitly shared. Summary-only sharing cont
 
 ## Verification boundary
 
-New focused checks cover additive record normalization, no course exposure/actions, permissioned imports, exact quote provenance, source-edit review invalidation, saved identity in actual call creation, baseline preservation, retry idempotency, private-data exclusion from model requests, server authoring gates, and aggregate UTF-8 storage limits. Current final totals and actual hosted/browser/database evidence must be recorded in `VERIFICATION.md` after those checks run. No claim of complete security, expert sales authority, or production readiness follows from passing prototype tests.
+New focused checks cover additive record normalization, no course exposure/actions, permissioned imports, exact quote provenance, source-edit review invalidation, saved identity in actual call creation, baseline preservation, retry idempotency, private-data exclusion from model requests, server authoring gates, and aggregate UTF-8 storage limits. Final totals and actual hosted/browser/database evidence are recorded in `VERIFICATION.md`. No claim of complete security, expert sales authority, or production readiness follows from passing prototype tests.
