@@ -36,20 +36,21 @@ function harness({ hash = '', search = '', mobile = false, state: supplied = {} 
 test('six task destinations replace duplicated global feature tabs and deep links select their owning group', async () => {
   const page = harness({ hash: '#/workspace/references' }); await page.ready();
   assert.equal(page.element('primary-navigation').children.length, 6); assert.equal(page.state.view, 'learning'); assert.equal(page.window.AcademyLearning.getSection(), 'library');
-  assert.equal(page.document.body.dataset.navigationGroup, 'workspace'); assert.match(page.element('context-navigation').innerHTML, /Personal playbook/); assert.doesNotMatch(page.element('context-navigation').innerHTML, /Knowledge check/);
+  assert.equal(page.document.body.dataset.navigationGroup, 'library'); assert.match(page.element('context-navigation').innerHTML, /Playbook/); assert.doesNotMatch(page.element('context-navigation').innerHTML, /Knowledge check/);
   assert.equal(page.element('primary-navigation').children.filter(e => e.getAttribute('aria-current') === 'page').length, 1);
 });
 
 test('hash back and forward open the corresponding focused workflows without losing the original plan', async () => {
   const page = harness({ hash: '#/learn/courses' }); await page.ready();
-  await page.hash('#/practice/objections'); assert.equal(page.state.view, 'objections');
+  assert.equal(page.window.AcademyLearning.getSection(), 'scenarios');
+  await page.hash('#/practice/objections'); assert.equal(page.window.AcademyLearning.getSection(), 'objections');
   await page.hash('#/learn/plan'); assert.equal(page.state.view, 'plan'); assert.equal(page.calls.some(c => c[0] === 'plan'), true);
   await page.hash('#/review/bookmarks'); assert.equal(page.window.AcademyLearning.getSection(), 'feedback'); assert.equal(page.document.body.dataset.navigationGroup, 'review');
 });
 
 test('unknown routes and query credentials are removed without putting private IDs into new history URLs', async () => {
   const page = harness({ hash: '#/teams/private-member-id?token=private-token', search: '?apiKey=private-key' }); await page.ready();
-  assert.equal(page.window.location.hash, '#/today'); assert.equal(page.window.location.search, ''); assert.equal(page.changes[0].type, 'replace');
+  assert.equal(page.window.location.hash, '#/practice/scenarios'); assert.equal(page.window.location.search, ''); assert.equal(page.changes[0].type, 'replace');
   assert.equal(page.changes.some(c => /private-token|private-member-id|private-key/.test(c.url)), false);
 });
 
@@ -81,5 +82,5 @@ test('Today uses the saved buyer and objective and avoids repeated Today breadcr
   const saved = { id: 'opaque-call', mode: 'live', buyerName: 'Casey', context: { objective: 'Ask for a discovery meeting.' } };
   const page = harness({ hash: '#/today', state: { activeSession: saved } }); await page.ready();
   assert.match(page.element('today-content').innerHTML, /Continue your call with Casey/); assert.match(page.element('today-content').innerHTML, /Ask for a discovery meeting/);
-  assert.equal(page.element('today-title').textContent, 'Continue your practice.'); assert.equal(page.element('navigation-breadcrumb-group').hidden, true); assert.equal(page.element('navigation-breadcrumb-divider').hidden, true);
+  assert.equal(page.element('today-title').textContent, 'Continue your practice.'); assert.equal(page.element('navigation-breadcrumb-group').textContent, 'Practice'); assert.equal(page.element('breadcrumb-current').textContent, 'Overview');
 });

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createCloudPostgresPool } from './cloud-pg.mjs';
 import { validateAssessment } from './learning.mjs';
+import { normalizeAcademyLibrary } from './academy-library.mjs';
 
 export class AcademyTeamsError extends Error {
   constructor(status = 503, code = 'TEAM_UNAVAILABLE', message = 'Team practice is temporarily unavailable. Your personal practice is unchanged.') { super(message); this.name = 'AcademyTeamsError'; this.status = status; this.code = code; }
@@ -33,6 +34,13 @@ function snapshot(input, previous = {}) {
   const oldContext = previous.context || {}, oldSettings = previous.buyerSettings || {};
   const focusSkill = input.focusSkill === undefined ? previous.focusSkill : input.focusSkill;
   if (!SKILLS.includes(focusSkill)) fail(400, 'TEAM_INVALID_ASSIGNMENT', 'Choose one of the four practice skills.');
+  const exercise = input.exercise === undefined ? previous.exercise : input.exercise;
+  if (exercise !== undefined && exercise !== 'objection') fail(400, 'TEAM_INVALID_ASSIGNMENT', 'Choose a call scenario or objection drill.');
+  const suppliedBuyer = input.buyerProfile === undefined ? previous.buyerProfile : input.buyerProfile;
+  const buyerProfile = suppliedBuyer === undefined ? undefined : object(suppliedBuyer);
+  const suppliedApproach = input.responseApproach === undefined ? previous.responseApproach : input.responseApproach;
+  const responseApproach = suppliedApproach === undefined ? undefined : object(suppliedApproach);
+  if (responseApproach && exercise !== 'objection') fail(400, 'TEAM_INVALID_ASSIGNMENT', 'Response approaches belong to an objection drill.');
   return {
     title: text(input.title, 'Assignment title', 120, previous.title, true), focusSkill,
     market: option(input.market, ['b2b', 'b2c'], previous.market || 'b2b'),
@@ -47,11 +55,14 @@ function snapshot(input, previous = {}) {
       difficulty: option(settings.difficulty, ['beginner', 'intermediate', 'advanced'], oldSettings.difficulty || 'intermediate'),
       background: text(settings.background, 'Buyer background', 1200, oldSettings.background || ''),
     },
+    ...(exercise === 'objection' ? { exercise, objectionText: text(input.objectionText, 'Saved buyer objection', 1000, previous.objectionText, true) } : {}),
+    ...(buyerProfile ? { buyerProfile: { name: text(buyerProfile.name, 'Fictional buyer name', 120, '', true), role: text(buyerProfile.role, 'Fictional buyer role', 120), companyName: text(buyerProfile.companyName, 'Fictional company name', 120), fictional: true } } : {}),
+    ...(responseApproach ? { responseApproach: { label: text(responseApproach.label, 'Response approach label', 80, '', true), text: text(responseApproach.text, 'Published response approach', 1500, '', true) } } : {}),
   };
 }
 function assignmentView(row) {
   return { id: row.id, teamId: row.team_id, title: row.snapshot.title, assigneeId: row.assignee_id || null, version: Number(row.version), archived: row.archived === true,
-    focusSkill: row.snapshot.focusSkill, market: row.snapshot.market, callType: row.snapshot.callType, scenarioContext: clone(row.snapshot.context), buyerSettings: clone(row.snapshot.buyerSettings), createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) };
+    focusSkill: row.snapshot.focusSkill, market: row.snapshot.market, callType: row.snapshot.callType, scenarioContext: clone(row.snapshot.context), buyerSettings: clone(row.snapshot.buyerSettings), ...(row.snapshot.exercise ? { exercise: row.snapshot.exercise, objectionText: row.snapshot.objectionText } : {}), ...(row.snapshot.buyerProfile ? { buyerProfile: clone(row.snapshot.buyerProfile) } : {}), ...(row.snapshot.responseApproach ? { responseApproach: clone(row.snapshot.responseApproach) } : {}), createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) };
 }
 function submissionView(row) {
   return { id: row.id, teamId: row.team_id, assignmentId: row.assignment_id, userId: row.user_id, userName: row.user_name || 'Team member', sessionId: row.session_id, assignmentVersion: Number(row.assignment_version), shareTranscript: row.share_transcript === true, payload: clone(row.payload), createdAt: iso(row.created_at), updatedAt: iso(row.updated_at), revokedAt: iso(row.revoked_at) };
@@ -94,6 +105,8 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
           name text NOT NULL CHECK(char_length(name) BETWEEN 1 AND 120), playbook text NOT NULL DEFAULT '' CHECK(char_length(playbook)<=4000),
           created_at timestamptz NOT NULL DEFAULT clock_timestamp(), updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
         )`);
+        await connection.query(`ALTER TABLE public.academy_teams ADD COLUMN IF NOT EXISTS training_library jsonb NOT NULL DEFAULT '{}'::jsonb`);
+        await connection.query(`ALTER TABLE public.academy_teams ADD COLUMN IF NOT EXISTS library_revision integer NOT NULL DEFAULT 0`);
         await connection.query(`CREATE TABLE IF NOT EXISTS public.academy_team_members (
           team_id text NOT NULL REFERENCES public.academy_teams(id) ON DELETE CASCADE,
           user_id text NOT NULL REFERENCES public.academy_auth_user(id) ON DELETE CASCADE,
@@ -240,6 +253,28 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
     });
   }
   async function detail(verifiedUser, teamId) { const actor = user(verifiedUser); return transaction(async connection => detailIn(connection, actor, await access(connection, actor, teamId, { active: false }))); }
+  async function library(verifiedUser, teamId) {
+    const actor = user(verifiedUser);
+    return transaction(async connection => {
+      const { team } = await access(connection, actor, teamId, { manager: true });
+      const stored = team.training_library || {};
+      return { library: normalizeAcademyLibrary(stored.library), operations: Array.isArray(stored.operations) ? clone(stored.operations).slice(-400) : [], revision: Number(team.library_revision) || 0 };
+    });
+  }
+  async function replaceLibrary(verifiedUser, teamId, input) {
+    const actor = user(verifiedUser); object(input);
+    if (!Number.isSafeInteger(input.revision) || input.revision < 0) fail(400, 'TEAM_INVALID_INPUT', 'Refresh the shared library before saving.');
+    const selected = normalizeAcademyLibrary(input.library);
+    const operations = Array.isArray(input.operations) ? clone(input.operations).slice(-400).filter(item => item && typeof item.id === 'string' && typeof item.signature === 'string' && typeof item.resultId === 'string') : [];
+    const serialized = JSON.stringify({ library: selected, operations });
+    if (Buffer.byteLength(serialized, 'utf8') > 2_000_000) fail(409, 'TEAM_LIBRARY_LIMIT', 'Remove older call sources or library items before adding more.');
+    return transaction(async connection => {
+      const { team } = await access(connection, actor, teamId, { manager: true });
+      if ((Number(team.library_revision) || 0) !== input.revision) fail(409, 'TEAM_LIBRARY_CHANGED', 'Another team admin changed the library. Refresh before saving your changes.');
+      const saved = await connection.query('/* teams:replace-library */ UPDATE public.academy_teams SET training_library=$2::jsonb,library_revision=library_revision+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING library_revision', [team.id, serialized]);
+      return { library: clone(selected), revision: Number(saved.rows[0].library_revision) };
+    });
+  }
   async function update(verifiedUser, teamId, input) {
     const actor = user(verifiedUser); object(input);
     return transaction(async connection => {
@@ -323,6 +358,10 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
         const changed = canonicalJSON(selected) !== canonicalJSON(previous.snapshot) || assigneeId !== previous.assignee_id;
         result = await connection.query('/* teams:update-assignment */ UPDATE public.academy_team_assignments SET snapshot=$3::jsonb,assignee_id=$4,version=version+$5,updated_at=clock_timestamp() WHERE team_id=$1 AND id=$2 RETURNING *', [team.id, previous.id, JSON.stringify(selected), assigneeId, changed ? 1 : 0]);
       } else {
+        if (input.reuseExisting === true) {
+          const reusable = await connection.query('/* teams:reusable-assignment */ SELECT * FROM public.academy_team_assignments WHERE team_id=$1 AND assignee_id IS NOT DISTINCT FROM $2::text AND archived=false AND snapshot=$3::jsonb ORDER BY created_at,id LIMIT 1', [team.id, assigneeId, JSON.stringify(selected)]);
+          if (reusable.rows[0]) return { assignment: assignmentView(reusable.rows[0]) };
+        }
         const count = await connection.query('/* teams:assignment-count */ SELECT count(*)::int AS count FROM public.academy_team_assignments WHERE team_id=$1 AND archived=false', [team.id]);
         if (count.rows[0].count >= LIMITS.assignments) fail(409, 'TEAM_ASSIGNMENT_LIMIT', 'Archive an old assignment before creating more than 50 active assignments.');
         result = await connection.query('/* teams:create-assignment */ INSERT INTO public.academy_team_assignments(id,team_id,assignee_id,created_by,snapshot) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING *', [randomUUID(), team.id, assigneeId, actor.id, JSON.stringify(selected)]);
@@ -346,7 +385,7 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
       const row = await assignment(connection, team.id, assignmentId); assignedTo(row, actor);
       if (row.archived) fail(409, 'TEAM_ASSIGNMENT_ARCHIVED', 'This assignment is archived. Choose an active assignment.');
       return { teamId: team.id, assignmentId: row.id, assignmentVersion: Number(row.version), teamPlaybook: text(team.playbook, 'Shared team playbook', 4000), assignment: assignmentView(row), practice: {
-        context: clone(row.snapshot.context), buyerSettings: clone(row.snapshot.buyerSettings), focusSkill: row.snapshot.focusSkill, callType: row.snapshot.callType, market: row.snapshot.market,
+        scenarioTitle: row.snapshot.title, context: clone(row.snapshot.context), buyerSettings: clone(row.snapshot.buyerSettings), focusSkill: row.snapshot.focusSkill, callType: row.snapshot.callType, market: row.snapshot.market, ...(row.snapshot.exercise ? { exercise: row.snapshot.exercise, objectionText: row.snapshot.objectionText } : {}), ...(row.snapshot.buyerProfile ? { buyerProfile: clone(row.snapshot.buyerProfile) } : {}), ...(row.snapshot.responseApproach ? { responseApproach: clone(row.snapshot.responseApproach) } : {}),
         teamAssignment: { teamId: team.id, assignmentId: row.id, version: Number(row.version) }, teamAssignmentSnapshot: clone(row.snapshot),
       } };
     });
@@ -355,7 +394,9 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
     if (!session || session.mode !== 'live' || session.status !== 'complete' || !session.assessment || session.assessment.illustrative === true || session.assessment.transcriptionConcern !== false || session.liveCall?.active === true) fail(400, 'TEAM_COMPLETED_PRACTICE_REQUIRED', 'Share a completed, assessed real practice with a reliable transcript.');
     const link = session.teamAssignment;
     if (!link || link.teamId !== row.team_id || link.assignmentId !== row.id || link.version !== Number(row.version) || canonicalJSON(session.teamAssignmentSnapshot) !== canonicalJSON(row.snapshot)) fail(409, 'TEAM_ASSIGNMENT_CHANGED', 'This practice belongs to a different assignment version. Start a fresh assigned practice.');
-    const actual = snapshot({ title: row.snapshot.title, focusSkill: session.focusSkill, market: session.market || row.snapshot.market, callType: session.callType, context: session.context, buyerSettings: session.buyerSettings });
+    const adaptation = session.teamAdaptation;
+    if (adaptation !== undefined && (!adaptation || typeof adaptation !== 'object' || Array.isArray(adaptation) || Object.keys(adaptation).sort().join(',') !== 'baseFocusSkill,focusSkill' || adaptation.baseFocusSkill !== row.snapshot.focusSkill || adaptation.focusSkill !== session.focusSkill || !SKILLS.includes(adaptation.focusSkill) || (row.snapshot.exercise === 'objection' && adaptation.focusSkill !== 'objections'))) fail(409, 'TEAM_ASSIGNMENT_CHANGED', 'This practice adaptation does not match its approved team scenario.');
+    const actual = snapshot({ title: row.snapshot.title, focusSkill: adaptation ? adaptation.baseFocusSkill : session.focusSkill, market: session.market || row.snapshot.market, callType: session.callType, context: session.context, buyerSettings: session.buyerSettings, ...(session.exercise === 'objection' ? { exercise: session.exercise, objectionText: session.objectionText } : {}), ...(row.snapshot.buyerProfile ? { buyerProfile: row.snapshot.buyerProfile } : {}), ...(session.responseApproach !== undefined ? { responseApproach: session.responseApproach } : {}) });
     if (canonicalJSON(actual) !== canonicalJSON(row.snapshot)) fail(409, 'TEAM_ASSIGNMENT_CHANGED', 'The saved call does not match this assignment’s context and buyer settings.');
     if (!Array.isArray(session.transcript) || session.transcript.length > 200 || session.transcript.some(turn => !turn || !['learner', 'buyer'].includes(turn.role) || typeof turn.id !== 'string' || !ID.test(turn.id) || typeof turn.text !== 'string' || !turn.text.trim() || turn.text.length > 12000) || session.transcript.reduce((sum, turn) => sum + turn.text.length, 0) > 60000 || session.transcript.filter(turn => turn.role === 'learner').length < 2) fail(400, 'TEAM_INVALID_ASSESSMENT', 'Share an assessed practice with a bounded, complete saved transcript.');
     const checked = validateAssessment(session.assessment, { transcript: session.transcript });
@@ -413,5 +454,5 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
     if (!closing) { closed = true; closing = (async () => { if (initialized) await initialized.catch(() => {}); if (!externalPool && pool) await pool.end(); })(); }
     return closing;
   }
-  return { initialize, list, create, detail, update, invite, join, member, saveAssignment, archiveAssignment, assignmentForPractice, submit, revokeSubmission, close };
+  return { initialize, list, create, detail, library, replaceLibrary, update, invite, join, member, saveAssignment, archiveAssignment, assignmentForPractice, submit, revokeSubmission, close };
 }

@@ -1,4 +1,6 @@
 import { AcademyTeamsError } from './cloud-teams.mjs';
+import { createAcademyApi } from './academy-api.mjs';
+import { scenarioForPractice, objectionForPractice } from './academy-library.mjs';
 
 export class TeamsApiError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -6,20 +8,49 @@ export class TeamsApiError extends Error {
 export const isTeamsError = error => error instanceof TeamsApiError || error instanceof AcademyTeamsError;
 const fail = (status, code, message) => { throw new TeamsApiError(status, code, message); };
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+const TEAM_SKILLS = new Set(['opening', 'discovery', 'objections', 'next_step']);
 
 /** The verified identity and private saved call come from the server, never a
  * browser-supplied user, transcript, assessment, role or workspace identifier. */
-export function createTeamsApi({ getTeams, account, getState, setState, persist, createSession, publicSession, nextExercise, academySnapshot, locked, isPracticeActive = () => false }) {
+export function createTeamsApi({ getTeams, account, getState, setState, persist, createSession, publicSession, nextExercise, academySnapshot, providerCall, locked, isPracticeActive = () => false }) {
   const actor = account ? { id: account.id, name: account.name, email: account.email, emailVerified: account.emailVerified === true } : null;
   async function service() {
     if (!actor || typeof getTeams !== 'function') fail(409, 'TEAM_LOGIN_REQUIRED', 'Shared teams are available in your signed-in online Academy profile. Open the hosted Academy and sign in to create or join a team.');
     return getTeams();
   }
+  async function capabilities() {
+    if (!actor) return { mode: 'solo', role: 'owner', canAuthor: true, teams: [], billingEnabled: false };
+    const teams = await service();
+    const result = await teams.list(actor);
+    const available = (result.teams || []).map(team => ({ id: team.id, name: team.name, role: team.role, status: team.status }));
+    const active = available.filter(team => team.status === 'active');
+    const author = active.find(team => team.role === 'owner') || active.find(team => team.role === 'manager');
+    return { mode: author ? 'team_admin' : active.length ? 'team_learner' : 'solo', role: author?.role || (active.length ? 'learner' : 'owner'), canAuthor: Boolean(author) || !active.length, teams: available, billingEnabled: false };
+  }
+  async function authorizeAuthoring() {
+    const access = await capabilities();
+    if (!access.canAuthor) fail(403, 'WORKSPACE_AUTHOR_REQUIRED', 'Your team administrator manages offers, buyers, and scenarios. Choose an assigned scenario to practice.');
+    return access;
+  }
   async function practice(teams, teamId, assignmentId, body) {
     if (!validId(body.requestId)) fail(400, 'TEAM_REQUEST_ID_REQUIRED', 'Refresh the page and try this action again.');
+    if (body.adaptiveFocus !== undefined && typeof body.adaptiveFocus !== 'boolean') fail(400, 'TEAM_INVALID_INPUT', 'Choose standard or adaptive practice.');
     // Every attempt is authorized before joining any identical in-flight work.
     const allowed = await teams.assignmentForPractice(actor, teamId, assignmentId);
-    const signature = JSON.stringify({ action: 'team-practice', teamId, assignmentId, version: allowed.assignmentVersion });
+    const base = { action: 'team-practice', teamId, assignmentId, version: allowed.assignmentVersion };
+    let focusSkill = allowed.practice.focusSkill;
+    if (body.adaptiveFocus === true) {
+      const next = nextExercise(), recommended = academySnapshot()?.dashboard?.recommendations?.focusSkill || next?.focusSkillId || next?.focusSkill;
+      if (allowed.practice.exercise !== 'objection' && TEAM_SKILLS.has(recommended)) focusSkill = recommended;
+      const prior = (getState().academyOperations ?? []).find(item => item.id === body.requestId);
+      if (prior) {
+        try {
+          const original = JSON.parse(prior.signature);
+          if (original.action === base.action && original.teamId === teamId && original.assignmentId === assignmentId && original.version === allowed.assignmentVersion && original.adaptiveFocus === true && TEAM_SKILLS.has(original.focusSkill)) focusSkill = original.focusSkill;
+        } catch { /* An unrelated receipt is rejected by the signature check. */ }
+      }
+    }
+    const signature = JSON.stringify({ ...base, ...(body.adaptiveFocus === true ? { adaptiveFocus: true, focusSkill } : {}) });
     return locked('teams-practice', `${body.requestId}:${signature}`, async () => {
       const previous = (getState().academyOperations ?? []).find(item => item.id === body.requestId);
       if (previous && previous.signature !== signature) fail(409, 'TEAM_REQUEST_REUSED', 'That request belongs to a different practice. Start a new practice.');
@@ -30,9 +61,11 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
         return { status: 200, body: envelope(session) };
       }
       if (getState().sessions.length >= 200) fail(409, 'HISTORY_LIMIT', 'This prototype holds 200 practices. Clear practice history in Settings before adding more.');
-      const session = createSession({ ...allowed.practice, mode: 'live', stage: 'practice', adaptiveDifficulty: false });
+      const session = createSession({ ...allowed.practice, focusSkill, mode: 'live', stage: 'practice', adaptiveDifficulty: false });
       session.teamAssignment = structuredClone(allowed.practice.teamAssignment);
       session.teamAssignmentSnapshot = structuredClone(allowed.practice.teamAssignmentSnapshot);
+      if (allowed.practice.responseApproach) session.responseApproach = structuredClone(allowed.practice.responseApproach);
+      if (body.adaptiveFocus === true) session.teamAdaptation = { baseFocusSkill: allowed.practice.focusSkill, focusSkill: session.focusSkill };
       session.workspaceGuidance = { playbook: typeof allowed.teamPlaybook === 'string' ? allowed.teamPlaybook.slice(0, 4000) : '', rubricGuidance: '' };
       session.creationRequestId = `team:${body.requestId}`;
       const state = getState();
@@ -42,18 +75,54 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     });
   }
   async function authorizeSession(session) {
-    if (!session.teamAssignment) return;
+    if (!session.teamAssignment) return authorizeAuthoring();
     const teams = await service();
     const { teamId, assignmentId, version } = session.teamAssignment;
     const allowed = await teams.assignmentForPractice(actor, teamId, assignmentId);
     if (allowed.assignmentVersion !== version) fail(409, 'TEAM_ASSIGNMENT_CHANGED', 'This team exercise changed. Start its current version from Teams. Your earlier transcript remains in your private history.');
   }
+  async function practiceSession(session, body) {
+    if (!session?.teamAssignment) fail(400, 'TEAM_ASSIGNMENT_REQUIRED', 'Choose a saved team scenario.');
+    const teams = await service();
+    return practice(teams, session.teamAssignment.teamId, session.teamAssignment.assignmentId, { ...body, ...(session.teamAdaptation ? { adaptiveFocus: true } : {}) });
+  }
+  async function libraryAction(teams, teamId, suffix, method, body) {
+    suffix = suffix.replace(/^\/callSources(?=\/|$)/, '/calls');
+    const saved = await teams.library(actor, teamId);
+    if (!suffix && method === 'GET') return { status: 200, body: { library: saved.library, revision: saved.revision } };
+    if (!/^\/(offers|companies|buyers|calls|objections|scenarios|references)(?:\/|$)/.test(suffix)) fail(404, 'TEAM_NOT_FOUND', 'Choose a supported shared library action.');
+    const assign = /^\/(scenarios|objections)\/([A-Za-z0-9_-]+)\/assign$/.exec(suffix);
+    if (assign && method === 'POST') {
+      const scenario = assign[1] === 'objections' ? objectionForPractice({ academyLibrary: saved.library }, assign[2], { responseIndex: body.responseIndex, market: body.market }) : scenarioForPractice({ academyLibrary: saved.library }, assign[2]);
+      const source = saved.library[assign[1]].find(item => item.id === assign[2]);
+      const approach = assign[1] === 'objections' && Number.isInteger(body.responseIndex) ? source.responses[body.responseIndex] : null;
+      const title = approach ? `${source.title.slice(0, 36)} · ${approach.label}`.slice(0, 120) : source.title;
+      const result = await teams.saveAssignment(actor, teamId, { ...scenario, title, ...(approach ? { responseApproach: { label: approach.label, text: approach.text } } : {}), focusSkill: scenario.focusSkill || 'opening', scenarioContext: scenario.context, assigneeId: body.assigneeId ?? null, reuseExisting: true });
+      return { status: 201, body: result };
+    }
+    // A shared AI draft is prepared outside the database transaction. Commit
+    // rechecks the admin role and revision so removal or concurrent changes
+    // cannot publish a stale draft over another administrator's work.
+    let scoped = { academyLibrary: saved.library, academyOperations: saved.operations, sessions: [] }, revision = saved.revision;
+    const adapter = createAcademyApi({
+      getState: () => scoped, setState: state => { scoped = state; },
+      persist: async () => { const result = await teams.replaceLibrary(actor, teamId, { library: scoped.academyLibrary, operations: scoped.academyOperations, revision }); revision = result.revision; },
+      providerCall, createSession: () => fail(403, 'TEAM_PUBLISH_REQUIRED', 'Publish this saved scenario to the team before starting a practice.'), publicSession, nextExercise,
+      locked: (name, key, operation) => locked(`team-library:${teamId}:${name}`, key, operation),
+      authorizeAuthoring: async () => { await teams.library(actor, teamId); }, isPracticeActive,
+    });
+    const response = await adapter.handle({ pathname: `/api/academy${suffix}`, method, body });
+    const current = await teams.library(actor, teamId);
+    return { status: response.status, body: { library: current.library, revision: current.revision, ...(response.body.result === undefined ? {} : { result: response.body.result }) } };
+  }
   async function handle({ pathname, method, body = {} }) {
     const teams = await service();
     if (method !== 'GET' && isPracticeActive()) fail(409, 'LIVE_CALL_ACTIVE', 'Hang up the current call before changing your team workspace.');
     if (pathname === '/api/teams' && method === 'GET') return { status: 200, body: await teams.list(actor) };
-    if (pathname === '/api/teams' && method === 'POST') return { status: 201, body: await teams.create(actor, { name: body.name }) };
+    if (pathname === '/api/teams' && method === 'POST') { await authorizeAuthoring(); return { status: 201, body: await teams.create(actor, { name: body.name }) }; }
     if (pathname === '/api/teams/join' && method === 'POST') return { status: 200, body: await teams.join(actor, { token: body.token }) };
+    const libraryRoute = /^\/api\/teams\/([a-zA-Z0-9_-]+)\/library(\/.*)?$/.exec(pathname);
+    if (libraryRoute) return libraryAction(teams, libraryRoute[1], libraryRoute[2] || '', method, body);
     const route = /^\/api\/teams\/([a-zA-Z0-9_-]+)(?:\/(invites|members|assignments|submissions)(?:\/([a-zA-Z0-9_-]+))?(?:\/(practice|submissions))?)?$/.exec(pathname);
     if (!route) fail(404, 'TEAM_NOT_FOUND', 'This team action could not be found.');
     const [, teamId, area, itemId, action] = route;
@@ -73,5 +142,5 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     if (area === 'submissions' && itemId && !action && method === 'DELETE') return { status: 200, body: await teams.revokeSubmission(actor, teamId, itemId) };
     fail(404, 'TEAM_NOT_FOUND', 'This team action could not be found.');
   }
-  return { handle, authorizeSession };
+  return { handle, authorizeSession, authorizeAuthoring, capabilities, practiceSession };
 }

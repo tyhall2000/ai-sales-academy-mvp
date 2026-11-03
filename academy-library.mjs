@@ -4,7 +4,7 @@ export class AcademyLibraryError extends Error {
   constructor(status, code, message) { super(message); this.name = 'AcademyLibraryError'; this.status = status; this.code = code; }
 }
 
-const LIMITS = Object.freeze({ scenarios: 100, references: 100, progressEntries: 200, feedbackBookmarks: 200 });
+const LIMITS = Object.freeze({ scenarios: 100, references: 100, progressEntries: 200, feedbackBookmarks: 200, offers: 100, companies: 100, buyers: 100, callSources: 50, objections: 200 });
 const SKILLS = new Set(['opening', 'discovery', 'objections', 'next_step']);
 const RESERVED = new Set(['__proto__', 'prototype', 'constructor']);
 const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f]/;
@@ -52,7 +52,10 @@ function timestamp(value, fallback) {
 function base(existing, at) { return { id: existing?.id || randomUUID(), createdAt: existing?.createdAt || at, updatedAt: at }; }
 function fullState(state) { return object(state, 'The private Academy workspace'); }
 function libraryOf(state) { return normalizeAcademyLibrary(fullState(state).academyLibrary); }
-function saved(state, library, result) { return { state: { ...state, academyLibrary: library }, result: clone(result) }; }
+function saved(state, library, result) {
+  if (Buffer.byteLength(JSON.stringify(library), 'utf8') > 2_000_000) fail(409, 'ACADEMY_STORAGE_LIMIT', 'This workspace library has reached its prototype storage limit. Remove an old call source or saved item before saving more. Existing items were kept.');
+  return { state: { ...state, academyLibrary: library }, result: clone(result) };
+}
 function existingRecord(list, input, kind) {
   if (input.id === undefined) return null;
   const chosen = list.find(item => item.id === id(input.id));
@@ -69,7 +72,7 @@ function without(state, key, selectedId) {
   return saved(state, { ...library, [key]: library[key].filter(item => item.id !== chosen) }, { deleted: true, id: chosen });
 }
 
-export function createAcademyLibrary() { return { version: 1, scenarios: [], references: [], progressEntries: [], feedbackBookmarks: [] }; }
+export function createAcademyLibrary() { return { version: 2, scenarios: [], references: [], progressEntries: [], feedbackBookmarks: [], offers: [], companies: [], buyers: [], callSources: [], objections: [] }; }
 
 function scenarioRecord(input, existing, at) {
   object(input, 'The scenario');
@@ -85,6 +88,7 @@ function scenarioRecord(input, existing, at) {
     market: option(input.market, ['b2b', 'b2c'], existing?.market || 'b2b', 'market'),
     callType: option(input.callType, ['cold', 'discovery'], existing?.callType || 'cold', 'call type'),
     focusSkill,
+    ...scenarioLinks(input, existing),
     context: {
       offer: text(providedContext.offer, 'Offer', 600, { required: true, fallback: previousContext.offer }),
       buyer: text(providedContext.buyer, 'Buyer', 400, { required: true, fallback: previousContext.buyer }),
@@ -183,7 +187,7 @@ export function normalizeAcademyLibrary(value) {
   const library = createAcademyLibrary();
   if (!value || Array.isArray(value) || typeof value !== 'object') return library;
   try { object(value, 'The saved Academy library'); } catch { return library; }
-  const parsers = { scenarios: scenarioRecord, references: referenceRecord, progressEntries: progressRecord, feedbackBookmarks: bookmarkRecord };
+  const parsers = { scenarios: scenarioRecord, references: referenceRecord, progressEntries: progressRecord, feedbackBookmarks: bookmarkRecord, offers: offerRecord, companies: companyRecord, buyers: buyerRecord, callSources: callRecord, objections: objectionRecord };
   const fallback = '2000-01-01T00:00:00.000Z';
   for (const key of Object.keys(parsers)) {
     const seen = new Set(), seenDays = new Set();
@@ -211,14 +215,17 @@ export function saveScenario(state, input, now) {
   const library = libraryOf(state), at = clock(now); object(input, 'The scenario');
   let previous = existingRecord(library.scenarios, input, 'scenario');
   let record = scenarioRecord(input, previous, at);
+  validateLinks(library, record, 'scenarios');
   if (!previous) { previous = library.scenarios.find(item => sameContent(item, record)); if (previous) record = scenarioRecord(input, previous, at); }
   return saved(state, { ...library, scenarios: replace(library.scenarios, record, LIMITS.scenarios) }, record);
 }
-export function deleteScenario(state, selectedId) { return without(state, 'scenarios', selectedId); }
+export function deleteScenario(state, selectedId) { return deleteLibraryItem(state, 'scenarios', selectedId); }
 export function scenarioForPractice(state, selectedId) {
-  const record = libraryOf(state).scenarios.find(item => item.id === id(selectedId));
+  const library = libraryOf(state), record = library.scenarios.find(item => item.id === id(selectedId));
   if (!record) fail(404, 'ACADEMY_ITEM_NOT_FOUND', 'This saved scenario was not found in your workspace.');
-  return clone({ savedScenarioId: record.id, market: record.market, callType: record.callType, focusSkill: record.focusSkill, context: record.context, buyerSettings: record.buyerSettings });
+  const buyer = library.buyers.find(item => item.id === record.buyerId), company = library.companies.find(item => item.id === (record.companyId || buyer?.companyId));
+  const buyerProfile = buyer ? { name: buyer.name, role: buyer.role, companyName: company?.name || '', fictional: true } : null;
+  return clone({ ...(buyerProfile ? { buyerProfile } : {}), savedScenarioId: record.id, scenarioTitle: record.title, market: record.market, callType: record.callType, focusSkill: record.focusSkill, context: record.context, buyerSettings: record.buyerSettings });
 }
 export function saveReference(state, input, now) {
   const library = libraryOf(state), at = clock(now); object(input, 'The reference');
@@ -318,4 +325,158 @@ export function feedbackBookmarks(state, sessions = state?.sessions) {
 export function librarySnapshot(state) {
   const library = libraryOf(state), bookmarks = feedbackBookmarks(state, state.sessions);
   return { ...library, feedbackBookmarks: clone(bookmarks), bookmarks, progress: progressSummary(state) };
+}
+
+// Reusable workspace records. All content remains data; no source URL is fetched.
+const LINK_KEYS = { offerId: 'offers', companyId: 'companies', buyerId: 'buyers', callSourceId: 'callSources', parentScenarioId: 'scenarios' };
+function links(input, existing, keys) {
+  const result = {};
+  for (const key of keys) {
+    const value = input[key] === undefined ? existing?.[key] : input[key];
+    if (value !== undefined && value !== null && value !== '') result[key] = id(value);
+  }
+  return result;
+}
+function scenarioLinks(input, existing) {
+  const result = links(input, existing, Object.keys(LINK_KEYS));
+  const values = input.objectionIds === undefined ? existing?.objectionIds : input.objectionIds;
+  if (values !== undefined) {
+    if (!Array.isArray(values) || values.length > 12) fail(400, 'ACADEMY_INVALID_INPUT', 'Choose up to 12 saved objections.');
+    result.objectionIds = [...new Set(values.map(id))];
+  }
+  return result;
+}
+function validateLinks(library, record, kind) {
+  for (const [key, collection] of Object.entries(LINK_KEYS)) {
+    if (record[key] && (!library[collection].some(item => item.id === record[key]) || (kind === 'scenarios' && key === 'parentScenarioId' && record.id === record[key]))) fail(404, 'ACADEMY_ITEM_NOT_FOUND', 'Choose a linked item from this workspace.');
+  }
+  if (kind === 'scenarios' && record.parentScenarioId) {
+    const visited = new Set([record.id]); let next = record.parentScenarioId;
+    while (next) { if (visited.has(next)) fail(400, 'ACADEMY_INVALID_INPUT', 'A scenario variation cannot create a circular baseline.'); visited.add(next); next = library.scenarios.find(item => item.id === next)?.parentScenarioId; }
+  }
+  for (const linked of record.objectionIds || []) if (!library.objections.some(item => item.id === linked)) fail(404, 'ACADEMY_ITEM_NOT_FOUND', 'Choose saved objections from this workspace.');
+  if (record.sourceQuote && record.callSourceId) {
+    const source = library.callSources.find(item => item.id === record.callSourceId);
+    if (!source?.transcript.includes(record.sourceQuote)) fail(400, 'ACADEMY_INVALID_SOURCE_QUOTE', 'An objection source quote must appear exactly in the selected call transcript.');
+  }
+  if (record.sourceQuote && !record.callSourceId) fail(400, 'ACADEMY_INVALID_SOURCE_QUOTE', 'A source quote needs its saved call transcript.');
+}
+function fields(input, existing, specification) {
+  const result = {};
+  for (const [key, max] of Object.entries(specification)) result[key] = text(input[key], key.replace(/[A-Z]/g, m => ` ${m.toLowerCase()}`), max, { fallback: existing?.[key] || '' });
+  return result;
+}
+function storedAnalysis(value, kind) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  // Validation is shared between the AI boundary and normalization. Never carry arbitrary model fields.
+  try { return kind === 'offer' ? validateOfferAnalysis(value) : validateCallAnalysis(value); } catch { return null; }
+}
+function offerRecord(input, existing, at, stored = false) {
+  object(input, 'The offer');
+  return { ...base(existing, at), title: text(input.title, 'Offer name', 120, { required: true, fallback: existing?.title }), ...fields(input, existing, { audience: 600, problem: 1000, promise: 1000, deliverables: 1500, pricing: 600, differentiator: 1000, proof: 1500, cta: 400, notes: 2000 }), ...(existing?.analysis ? { analysis: storedAnalysis(existing.analysis, 'offer') } : {}), ...(stored && input.analysis ? { analysis: storedAnalysis(input.analysis, 'offer') } : {}) };
+}
+function companyRecord(input, existing, at) {
+  object(input, 'The fictional company');
+  if (input.fictional === false) fail(400, 'ACADEMY_FICTIONAL_PROFILE_REQUIRED', 'Use a fictional company profile and keep real customer identifiers out of the demo.');
+  return { ...base(existing, at), name: text(input.name, 'Company name', 120, { required: true, fallback: existing?.name }), ...fields(input, existing, { industry: 120, size: 120, description: 2000 }), fictional: true };
+}
+function buyerRecord(input, existing, at) {
+  object(input, 'The fictional buyer');
+  if (input.fictional === false) fail(400, 'ACADEMY_FICTIONAL_PROFILE_REQUIRED', 'Use a fictional buyer profile and keep real customer identifiers out of the demo.');
+  return { ...base(existing, at), name: text(input.name, 'Buyer name', 120, { required: true, fallback: existing?.name }), ...fields(input, existing, { role: 120, priorities: 1500, personality: 1000, objections: 1500 }), ...links(input, existing, ['companyId']), fictional: true };
+}
+function callRecord(input, existing, at, stored = false) {
+  object(input, 'The call source');
+  const permissionConfirmed = boolean(input.permissionConfirmed, existing?.permissionConfirmed ?? false, 'Call permission');
+  if (!permissionConfirmed) fail(400, 'ACADEMY_PERMISSION_REQUIRED', 'Confirm that you have permission to use this call and have removed customer names, contact details, and other sensitive information.');
+  return { ...base(existing, at), title: text(input.title, 'Call title', 120, { required: true, fallback: existing?.title }), transcript: text(input.transcript, 'Call transcript', 20000, { required: true, fallback: existing?.transcript }), sourceType: option(input.sourceType, ['transcript', 'audio_transcript'], existing?.sourceType || 'transcript', 'call source'), permissionConfirmed: true, ...links(input, existing, ['offerId', 'buyerId', 'companyId']), ...(existing?.analysis ? { analysis: storedAnalysis(existing.analysis, 'call') } : {}), ...(stored && input.analysis ? { analysis: storedAnalysis(input.analysis, 'call') } : {}) };
+}
+function objectionRecord(input, existing, at) {
+  object(input, 'The objection');
+  const raw = input.responses === undefined ? existing?.responses || [] : input.responses;
+  if (!Array.isArray(raw) || raw.length > 8) fail(400, 'ACADEMY_INVALID_INPUT', 'Save up to eight response approaches for an objection.');
+  const responses = raw.map((entry, index) => { object(entry, 'Response approach'); return { label: text(entry.label, 'Response label', 80, { fallback: `Approach ${index + 1}`, required: true }), text: text(entry.text, 'Response approach', 1500, { required: true }) }; });
+  return { ...base(existing, at), title: text(input.title, 'Objection title', 120, { required: true, fallback: existing?.title }), statement: text(input.statement, 'Buyer objection', 1000, { required: true, fallback: existing?.statement }), category: text(input.category, 'Objection category', 80, { fallback: existing?.category || 'General' }), responses, ...links(input, existing, ['offerId', 'buyerId', 'callSourceId']), sourceQuote: text(input.sourceQuote, 'Exact source quote', 1500, { fallback: existing?.sourceQuote || '' }) };
+}
+const EXTRA_PARSERS = { offers: offerRecord, companies: companyRecord, buyers: buyerRecord, callSources: callRecord, objections: objectionRecord };
+export function saveLibraryItem(state, key, input, now) {
+  if (key === 'scenarios') return saveScenario(state, input, now);
+  if (key === 'references') return saveReference(state, input, now);
+  if (!Object.hasOwn(EXTRA_PARSERS, key)) fail(404, 'ACADEMY_NOT_FOUND', 'Choose a supported workspace collection.');
+  object(input, 'The saved record');
+  const library = libraryOf(state), at = clock(now), parser = EXTRA_PARSERS[key];
+  let previous = existingRecord(library[key], input, 'item');
+  // Client-supplied analyses and privilege markers never enter stored records.
+  const clean = { ...input }; delete clean.analysis; delete clean.__trustedAnalysis;
+  let record = parser(clean, previous, at);
+  validateLinks(library, record, key);
+  if (!previous) { previous = library[key].find(item => sameContent(item, record)); if (previous) record = parser(clean, previous, at); }
+  // An edited offer/transcript invalidates its old AI analysis.
+  if (previous?.analysis && (key === 'offers' || key === 'callSources')) {
+    const before = { ...previous }, after = { ...record }; delete before.analysis; delete after.analysis;
+    if (!sameContent(before, after)) delete record.analysis;
+  }
+  return saved(state, { ...library, [key]: replace(library[key], record, LIMITS[key]) }, record);
+}
+export function deleteLibraryItem(state, key, selectedId) {
+  if (!['scenarios', 'references', ...Object.keys(EXTRA_PARSERS)].includes(key)) fail(404, 'ACADEMY_NOT_FOUND', 'Choose a supported workspace collection.');
+  const outcome = without(state, key, selectedId), result = outcome.state.academyLibrary;
+  // Removing a source removes dangling provenance/links, never silently copies its transcript.
+  for (const collection of ['scenarios', 'buyers', 'callSources', 'objections']) for (const item of result[collection]) {
+    for (const [field, target] of Object.entries(LINK_KEYS)) if (target === key && item[field] === selectedId) { delete item[field]; if (field === 'callSourceId') item.sourceQuote = ''; }
+    if (key === 'objections' && item.objectionIds) item.objectionIds = item.objectionIds.filter(value => value !== selectedId);
+  }
+  return outcome;
+}
+export const saveOffer = (state, input, now) => saveLibraryItem(state, 'offers', input, now);
+export const deleteOffer = (state, id) => deleteLibraryItem(state, 'offers', id);
+export const saveCompany = (state, input, now) => saveLibraryItem(state, 'companies', input, now);
+export const deleteCompany = (state, id) => deleteLibraryItem(state, 'companies', id);
+export const saveBuyer = (state, input, now) => saveLibraryItem(state, 'buyers', input, now);
+export const deleteBuyer = (state, id) => deleteLibraryItem(state, 'buyers', id);
+export const saveCallSource = (state, input, now) => saveLibraryItem(state, 'callSources', input, now);
+export const deleteCallSource = (state, id) => deleteLibraryItem(state, 'callSources', id);
+export const saveObjection = (state, input, now) => saveLibraryItem(state, 'objections', input, now);
+export const deleteObjection = (state, id) => deleteLibraryItem(state, 'objections', id);
+export function getLibraryItem(state, key, selectedId) {
+  const library = libraryOf(state);
+  if (!Object.hasOwn(library, key) || !Array.isArray(library[key])) fail(404, 'ACADEMY_NOT_FOUND', 'Choose a supported workspace collection.');
+  const record = library[key].find(item => item.id === id(selectedId));
+  if (!record) fail(404, 'ACADEMY_ITEM_NOT_FOUND', 'This item was not found in this workspace.');
+  return clone(record);
+}
+function stringList(value, label, maxItems = 8, maxChars = 1000) {
+  if (!Array.isArray(value) || value.length > maxItems) fail(400, 'ACADEMY_INVALID_ANALYSIS', `Use up to ${maxItems} ${label}.`);
+  return value.map(item => text(item, label, maxChars, { required: true }));
+}
+export function validateOfferAnalysis(value) {
+  object(value, 'Offer review');
+  return { summary: text(value.summary, 'Offer review summary', 1500, { required: true }), strengths: stringList(value.strengths, 'offer strengths'), gaps: stringList(value.gaps, 'offer gaps'), suggestedPositioning: text(value.suggestedPositioning, 'Suggested positioning', 1500, { required: true }), questions: stringList(value.questions, 'validation questions'), experiment: text(value.experiment, 'Suggested experiment', 1000, { required: true }), draft: true };
+}
+export function validateCallAnalysis(value, transcript) {
+  object(value, 'Call analysis');
+  if (!Array.isArray(value.objections) || value.objections.length > 8 || !Array.isArray(value.scenarios) || value.scenarios.length > 4) fail(400, 'ACADEMY_INVALID_ANALYSIS', 'Use up to eight extracted objections and four scenario suggestions.');
+  const objections = value.objections.map(item => {
+    object(item, 'Extracted objection');
+    const quote = text(item.quote, 'Exact objection quote', 1500, { required: true });
+    if (typeof transcript === 'string' && !transcript.includes(quote)) fail(400, 'ACADEMY_INVALID_SOURCE_QUOTE', 'An extracted objection must quote the supplied call exactly.');
+    return { title: text(item.title, 'Objection title', 120, { required: true }), statement: text(item.statement, 'Objection statement', 1000, { required: true }), category: text(item.category, 'Objection category', 80, { required: true }), quote, responses: (Array.isArray(item.responses) ? item.responses : []).slice(0, 4).map((response, index) => { object(response, 'Response approach'); return { label: text(response.label, 'Response label', 80, { fallback: `Approach ${index + 1}`, required: true }), text: text(response.text, 'Response approach', 1500, { required: true }) }; }) };
+  });
+  return { summary: text(value.summary, 'Call analysis summary', 1500, { required: true }), observations: stringList(value.observations, 'observations'), objections, scenarios: value.scenarios.map(item => { object(item, 'Scenario suggestion'); return { title: text(item.title, 'Scenario title', 120, { required: true }), focusSkill: option(item.focusSkill, [...SKILLS], 'objections', 'focus skill'), situation: text(item.situation, 'Scenario situation', 1200, { required: true }), objective: text(item.objective, 'Scenario objective', 400, { required: true }) }; }), draft: true };
+}
+export function storeLibraryAnalysis(state, key, selectedId, analysis, now) {
+  if (!['offers', 'callSources'].includes(key)) fail(400, 'ACADEMY_INVALID_ANALYSIS', 'This item does not support analysis.');
+  const library = libraryOf(state), record = getLibraryItem(state, key, selectedId);
+  record.analysis = key === 'offers' ? validateOfferAnalysis(analysis) : validateCallAnalysis(analysis, record.transcript);
+  record.updatedAt = clock(now);
+  return saved(state, { ...library, [key]: replace(library[key], record, LIMITS[key]) }, record.analysis);
+}
+export function objectionForPractice(state, selectedId, input = {}) {
+  const library = libraryOf(state), objection = getLibraryItem(state, 'objections', selectedId);
+  const offer = library.offers.find(item => item.id === objection.offerId), buyer = library.buyers.find(item => item.id === objection.buyerId);
+  const approach = input.responseIndex === undefined ? null : input.responseIndex;
+  if (approach !== null && (!Number.isInteger(approach) || approach < 0 || approach >= objection.responses.length)) fail(400, 'ACADEMY_INVALID_INPUT', 'Choose one saved response approach.');
+  const context = input.context === undefined ? {} : object(input.context, 'Objection practice context');
+  const selected = approach === null ? null : objection.responses[approach];
+  return { ...(buyer ? { buyerProfile: { name: buyer.name, role: buyer.role, companyName: library.companies.find(item => item.id === buyer.companyId)?.name || '', fictional: true } } : {}), market: option(input.market, ['b2b', 'b2c'], 'b2b', 'market'), callType: 'discovery', exercise: 'objection', focusSkill: 'objections', objectionText: objection.statement, savedObjectionId: objection.id, scenarioTitle: objection.title, ...(selected ? { responseApproach: { label: selected.label, text: selected.text } } : {}), context: { offer: text(context.offer, 'Offer', 600, { required: true, fallback: offer ? `${offer.title}. ${offer.promise}`.slice(0, 600) : 'A fictional service matching the saved objection' }), buyer: text(context.buyer, 'Buyer', 400, { required: true, fallback: buyer ? `${buyer.name}, ${buyer.role}`.slice(0, 400) : 'A fictional buyer raising the saved objection' }), objective: text(context.objective, 'Practice objective', 400, { required: true, fallback: 'Explore the concern and try a relevant response without pressuring the buyer.' }) }, buyerSettings: { attitude: 'skeptical', difficulty: 'intermediate', background: [buyer?.priorities, buyer?.personality, buyer?.objections].filter(Boolean).join('\n').slice(0, 1200) } };
 }

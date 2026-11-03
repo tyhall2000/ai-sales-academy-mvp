@@ -137,3 +137,84 @@ body.task-navigation { --nav-width:218px; --header-height:70px; }
   .context-navigation { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 17px; overflow:visible; padding-bottom:9px; }
   .context-navigation a { min-width:0; white-space:normal; padding:12px 1px 9px; font-size:12px; }
 }
+/* Neutral application chrome, independent of practice content. */
+body.task-navigation { --bg:#141619; --surface:#1b1d21; --raised:#23262b; --line:#34383f; --line-soft:#2c3036; --ink:#e6e8ed; --muted:#989fa9; --dim:#747c88; --accent:#82b3fa; --cyan:#92bbf4; --sky:#92bbf4; --nav-width:224px; --header-height:70px; background:var(--bg); }
+.task-navigation #app-navigation { background:#101215; border-right-color:#2c3037; padding:31px 15px 24px; }
+.navigation-brand { color:#e0e3e8; font-size:13px; letter-spacing:-.1px; }
+.navigation-brand svg { fill:#d5dbe5; height:30px; width:30px; }
+.navigation-label { color:#666e7b; font-size:10px; letter-spacing:.7px; margin:47px 0 16px; }
+.primary-navigation { gap:5px; }
+.primary-nav-link { color:#949ca8; border-radius:6px; min-height:44px; padding:10px 13px; font-size:13px; }
+.primary-nav-link svg { height:18px; width:18px; }
+.primary-nav-link:hover { background:#20242a; color:#d3dbe7; }
+.primary-nav-link.selected { background:#252b35; color:#a8c9fa; border-color:#333f51; }
+.navigation-settings,.navigation-bottom > a { color:#818c9c; }
+.navigation-version { color:#566171; }
+.task-navigation .topbar { background:#15171a; border-bottom-color:#30343a; }
+.task-navigation .topbar-brand { color:#c8ced7; font-size:10px; letter-spacing:.45px; }
+.task-navigation .topbar-brand strong>span { color:#8c9bad; }
+.task-navigation .studio-label { color:#768598; font-size:11px; }
+.task-navigation .topbar-divider { background:#333b46; }
+.task-navigation .connection-pill { background:#20242b; border-color:#3a414d; color:#9faec2; border-radius:6px; }
+.task-navigation .account-avatar { background:#313b4b; color:#b1c7e4; }
+.task-navigation .account-toggle { background:#20242b; border-color:#363d49; color:#bdc8d7; }
+.task-navigation main { max-width:1600px; padding:26px 38px 30px; }
+.task-navigation .breadcrumb { margin-bottom:13px; }
+.task-navigation .breadcrumb-index,.task-navigation .breadcrumb strong { color:#79869a; font-size:10px; }
+.context-navigation { position:static; min-height:46px; gap:25px; margin-bottom:33px; padding-bottom:0; background:transparent; border-bottom-color:#30363f; }
+.context-navigation a { color:#8593a6; font-size:12px; padding-bottom:14px; }
+.context-navigation a[aria-current=page] { color:#b2caf0; border-color:#81acf0; }
+.task-navigation .page-heading h1 { font-size:clamp(28px,3vw,37px); font-weight:600; letter-spacing:-1.2px; line-height:1.25; }
+.task-navigation .page-heading .eyebrow { color:#7e899a; font-size:10px; letter-spacing:.35px; margin-bottom:10px; }
+.task-navigation .page-heading .lead { color:#8e98a6; font-size:13px; line-height:1.85; margin-top:12px; max-width:700px; }
+.task-navigation .page-heading { margin-bottom:25px; }
+.task-navigation .button { border-radius:6px; font-weight:500; }
+.task-navigation .button-primary { background:#8ab5f5; border-color:#8ab5f5; color:#14243b; box-shadow:none; }
+.task-navigation .button-primary:hover { background:#a4c7fb; }
+.task-navigation .button-secondary { color:#abb8cc; background:#242a33; border-color:#3c4655; }
+.task-navigation .text-button { color:#9fbee8; }
+.task-navigation .panel { box-shadow:none; border-color:#343b45; background:#1b1e23; }
+.task-navigation .eyebrow { color:#8290a4; }
+.task-navigation .inline-error { color:#e3b8b6; background:#302427; border-color:#63474c; }
+.task-navigation .al-card,.task-navigation .teams-card { background:#1b1d21; border-color:#343940; }
+.task-navigation .teams-scope { color:#808d9f; }
+.task-navigation .teams-tabs { border-color:#353e4b; }
+.task-navigation .teams-tabs button { color:#8f9fb6; }
+.task-navigation .teams-tabs button[aria-selected=true] { color:#a3c0ed; border-color:#7b9ece; }
+.task-navigation .teams-card h2,.task-navigation .teams-card h3,.task-navigation .teams-card h4 { color:#cdd9ea; }
+.task-navigation .teams-note,.task-navigation .teams-scope,.task-navigation .teams-record > p { color:#8d9cb0; }
+.task-navigation .teams-choice { border-color:#374251; color:#9aaac2; }
+.task-navigation .teams-choice.selected { background:#273142; border-color:#4d668a; }
+.task-navigation .teams-record,.task-navigation .teams-invite,.task-navigation .teams-boundary { border-color:#354050; }
+.task-navigation .teams-card input,.task-navigation .teams-card textarea,.task-navigation .teams-card select { background:#15191f; border-color:#3a4658; color:#c5d2e4; border-radius:6px; }
+.task-navigation .workspace-footer { margin-top:45px; color:#627084; font-size:9px; }
+.task-navigation .workspace-footer i { color:#7b8da6; }
+.task-navigation .today-next { background:#1e232c; }
+.task-navigation .today-next,.task-navigation .today-focus { border-color:#394658; }
+.task-navigation .today-next h2 { font-size:27px; color:#cfdaea; }
+.task-navigation .today-next > p:not(.eyebrow),.task-navigation .today-small { color:#8da0b8; }
+.task-navigation .scenario-panel { border-radius:9px; }
+.task-navigation .scenario-panel::before { display:none; }
+.task-navigation input,.task-navigation textarea,.task-navigation select { background:#15191f; border-color:#3b4655; color:#c8d3e3; }
+.task-navigation .field label { color:#a4b3c8; }
+.task-navigation .field-hint,.task-navigation .fine-print { color:#7e8ea4; }
+.task-navigation .call-studio { background:#161a20; border-color:#3b4656; }
+.task-navigation .studio-stage,.task-navigation .studio-main,.task-navigation .studio-caller,.task-navigation .call-canvas { background:#191d24; }
+.task-navigation .review-tab,.task-navigation .tool-tab { color:#8ca0bb; }
+.task-navigation .review-tab[aria-selected=true],.task-navigation .tool-tab.active { color:#acc9ef; border-color:#5e7da7; background:#222d3d; }
+.task-navigation #al-refresh { color:#899bb6; background:transparent; border-color:#354255; }
+.task-navigation .busy-card,.task-navigation dialog { background:#1b2029; border-color:#44526a; }
+body[data-workspace-role=team_learner] #new-practice,body[data-workspace-role=team_learner] [data-action=new-practice] { display:none; }
+@media(max-width:900px) { .task-navigation main { padding:23px 25px 30px; } .task-navigation #app-navigation { width:250px; } .navigation-menu { color:#a6b7d0; } .task-navigation .page-heading h1 { font-size:32px; } }
+@media(max-width:680px) { .task-navigation main { padding:20px; } .task-navigation .page-heading h1 { font-size:29px; } .context-navigation { display:flex; gap:22px; overflow-x:auto; margin-bottom:26px; } .context-navigation a { white-space:nowrap; } .task-navigation .topbar { padding-inline:17px; } }
+/* Keep the work visible without a screenful of introduction. */
+.task-navigation main { padding-top:18px; }
+.task-navigation .breadcrumb { margin-bottom:8px; }
+.context-navigation { min-height:40px; margin-bottom:22px; }
+.context-navigation a { padding-top:9px; padding-bottom:11px; }
+.task-navigation .page-heading { margin-bottom:17px; }
+.task-navigation .page-heading .eyebrow { margin-bottom:6px; }
+.task-navigation .page-heading .lead { margin-top:8px; }
+.ws-scope { margin-bottom:19px; }
+.ws-toolbar { margin-bottom:18px; }
+.ws-saved-moments { margin-top:25px; }

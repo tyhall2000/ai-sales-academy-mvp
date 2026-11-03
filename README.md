@@ -1,12 +1,14 @@
 # AI Sales Academy prototype
 
-A coded practice studio for sales conversations, available as a hosted demo and a local app. It brings together a learning cycle, focused objection practice, working sales documents, continuous simulated voice calls, and a manager-style playbook. The turquoise/aqua palette and existing phone layout are preserved. Use fictional business and prospect information for demonstrations.
+A coded sales-practice workspace with saved offers, fictional buyers/companies, reusable scenarios, an interactive Objection map, continuous voice calls, and transcript-linked feedback. The main workspace uses neutral colors with blue accents and keeps the existing phone-call studio. Use fictional or redacted business information in the demonstration.
 
-**Feature expansion — 2 November 2026:** The working app now includes a learner diagnostic, eight original draft B2B/B2C courses with 16 lessons and quizzes, saved and AI-generated scenarios, automatic or manual practice difficulty, scheduled skill reviews, permissioned reference notes, feedback bookmarks, and private confidence/outcome tracking. Shared teams add owner approval, manager/learner roles, versioned assignments, and explicit sharing or withdrawal of assigned results. Personal call history is not exposed to team managers. Navigation is organized into **Today, Practice, Learn, Review, Workspace, and Teams**, with only the current section’s options shown. The phone-call layout remains intact. Consult [feature coverage](FEATURE%20COVERAGE.md) for prototype limits and [verification](VERIFICATION.md) for release status.
+**Saved-workspace update — 3 November 2026:** Courses, lessons, quizzes, and course-completion navigation are removed. Solo users can save their own offers and practice profiles. Team owners/managers can build a shared company library from permissioned call excerpts and publish reusable practice for learners. Learner-only team members practice authorized scenarios; authoring restrictions are checked on the server. These capabilities currently derive from membership roles, **not paid subscription billing**. The product now opens on saved scenarios rather than a fresh conversation form. New scenarios, variants, and calls require explicit actions. Navigation separates **Practice, Objection map, Offers, Library, Review, and Team**.
 
-Practice scores use a transparent four-skill prototype rubric, not a prediction of sales or revenue. A numeric score appears only when all four skills have usable call evidence; knowledge quizzes and self-reported business results never increase it. Lessons and coaching still need qualified human review. No paid services or new dependencies were added for this release.
+Save an offer and ask for a draft review of its clarity, missing evidence, and positioning. Import a redacted transcript or an audio excerpt up to 3 MiB; shorter excerpts around five minutes work best. Audio is sent to Google for transcription and is not stored by the Academy. Review/redact the resulting text (maximum 20,000 characters) and confirm permission before saving. AI call analysis supplies exact-quote objections, response approaches, and fictional scenario ideas for review and explicit saving. Free-tier Google inputs may be used to improve its products.
 
-**Design and security update — 2 November 2026:** The public site, studio setup, and login use a quieter navy/aqua layout with direct product copy and a clearly labeled buyer-brief example. The phone-call layout is preserved. The release fixes malformed live-call messages and event/buffer exhaustion, closes unused browser OAuth token-export routes, bounds provider responses, rejects credential-bearing redirects, and updates the vulnerable dependency chain. Live account-isolation, login/logout, AI-draft, and voice-save checks passed using disposable records. See [the verification record](VERIFICATION.md) for tested boundaries and remaining limits. This focused review is not a security certification; keep confidential customer information out of the free-tier demonstration.
+Practice feedback uses four observed conversation skills. Numeric scores require evidence for all four, remain uncalibrated, and do not predict sales or revenue. The Academy is a practice product, not a course provider or source of professional sales certification. Prior course records remain inert private legacy data, not an offered feature. Consult [feature coverage](FEATURE%20COVERAGE.md) for scope and [verification](VERIFICATION.md) for the current release's actual checks. No paid services or new dependencies were added for this update.
+
+The earlier security patches remain: constrained live-call messages/buffers, closed browser OAuth-token export routes, bounded provider responses, rejected credential-bearing redirects, authenticated workspace isolation, and server-only secrets. These address specific risks and are not a security certification.
 
 **Database migration complete — 20 October 2026:** Supabase Free is live at [ai-sales-academy-mvp.vercel.app](https://ai-sales-academy-mvp.vercel.app), with matching copy counts/fingerprints across all 14 Academy tables and successful production account, saved-profile, persistence, and voice checks. The existing Google-signed-in profile and saved practices remained available. The retained Neon source is archived with new connections disabled and is disconnected from Vercel. Better Auth, Google credentials, and signing secrets are unchanged. Email delivery still awaits a verified sender, and the owner remains unassigned. The local Mac workspace is separate and was not copied.
 
@@ -32,17 +34,17 @@ A fresh source copy requires **Node.js 24**. Run `npm ci` in this folder to inst
 
 The localhost address works only on the Mac running the app. Share the hosted HTTPS link for browser demos. Local and hosted histories are separate; this deployment does not upload the Mac's existing learner data.
 
-## A straightforward demonstration for tonight
+## A straightforward demonstration
 
-1. Open **Practice**, choose **Agency**, **SaaS**, or **Consumer**, and review the fictional offer, buyer, and objective. A consumer preset is an information follow-up, not an unsolicited cold call.
-2. Choose **Cold call** for an unexpected introduction or **Discovery call** for a scheduled conversation. Set **Buyer attitude** and **Practice difficulty**; add optional buyer background, then review the buyer brief.
-3. Choose **Open call studio**, then **Check microphone & speakers**. Run the microphone and speaker checks described below, close the dialog, and choose **Call buyer**. Allow microphone access when prompted. The AI buyer answers with native Google audio.
-4. Speak naturally. The microphone stays open, Google detects turns automatically, and you can interrupt the buyer. There is no Record/Finish/Send step for each spoken reply.
-5. After at least two meaningful learner replies, choose **Hang up & review**. The app saves completed conversation turns and requests transcript-supported feedback.
-6. In the review screen, select a **Coaching** excerpt to highlight its exact transcript turn. Open **Objections** to connect a buyer concern, your response, and coaching. Open the focused lesson or next challenge when time allows.
-7. Show one focused exercise in **Objections**, one generated working document in **Toolkit**, and one playbook-guided assignment in **Manager** if those are useful to the audience.
+1. Open **Offers** and save a fictional offer. Ask for a draft refinement review; distinguish supplied proof from claims that still need validation.
+2. In **Library**, save a fictional company and buyer. Optionally import a redacted, permissioned call excerpt, review its transcript, and analyze it. Save useful extracted objections or scenario suggestions explicitly.
+3. Open **Practice → Saved scenarios**. Save a baseline using the offer/buyer, then reopen it and choose voice or text practice. The baseline stays reusable; returning to Practice does not automatically start another conversation.
+4. In the voice studio, choose **Check microphone & speakers**, confirm the actual devices, then **Call buyer**. Speak naturally, pause for responses, and interrupt when appropriate. No per-turn recording buttons are required.
+5. After at least two meaningful learner replies, choose **Hang up & review**. Follow coaching and objection quotes to their exact transcript turns. Save a useful moment for later.
+6. Open the **Objection map** and select a saved response approach. Try it in text or out loud in a back-and-forth simulated conversation; the suggested words are hypotheses to test, not guaranteed rebuttals.
+7. Create an explicit focused variation if useful. The saved child retains its baseline link. For a team, an owner/manager publishes the saved scenario/objection; a learner opens the authorized assignment instead of authoring a separate scenario.
 
-Each live call is capped at **four minutes hosted** or **five minutes locally**. Text practice remains available if the device cannot support voice; AI text still depends on the connection and available quota. The labeled sample walkthrough works without a live AI request. Test the actual microphone and speakers before demonstrating live voice.
+Hosted live calls cap at four minutes and local calls at five. Text AI also depends on connection/quota. The clearly labeled sample walkthrough requires no live AI and never counts as personal progress. Actual microphone, speaker, echo conditions, and perceived conversation quality require a human check on the demonstration device.
 
 ## Buyer brief and practice settings
 
@@ -68,19 +70,15 @@ The **Objections** tab connects each identified buyer concern to the learner's r
 
 This is transcript review, not audio replay: raw call recordings are not stored. Check AI feedback against the quoted conversation before relying on it.
 
-## The learning cycle
+## Continuing practice
 
-The baseline gathers evidence across opening, discovery, objection handling, and a clear next step. It leads to a provisional skill profile, a targeted original draft lesson, a different practice situation, an unfamiliar-buyer reassessment, and mixed review. Later stages can show a challenge brief instead of repeating the same lesson.
+The baseline gathers evidence across opening, discovery, objection handling, and a clear next step. Saved feedback recommends focused practice and retained-strength review. A deliberate variation action creates a separate relevant situation; it does not replace the baseline or publish company material without admin control. Personal calls may adapt difficulty, while team practice keeps the authorized company baseline and buyer settings.
 
-History saves completed feedback and unfinished conversations in the current workspace: Supabase PostgreSQL for signed-in accounts, or this Mac for the local app. The copied profile and saved history passed live release checks. Practice counts and skill signals come from saved live sessions. The app does not invent revenue results or numeric competence grades. Unsent text replies can survive movement between views within the current browser session; they are not promised to survive a reload.
+Supabase PostgreSQL stores signed-in profiles, saved libraries, calls, and progress; the local app saves to this Mac. Counts and skill signals derive from actual saved live sessions, not imported customer conversations or fabricated revenue. Unsent reply drafts can survive switching views in the current browser session; they are not guaranteed across reloads. The sample walkthrough is illustrative and never increases progress.
 
-The **sample walkthrough** is a fixed, clearly labeled illustration. It needs no API key, is not live AI, and never counts as the learner's personal progress.
+## Objection map
 
-## Objection Lab
-
-Choose **Price**, **Timing**, **Existing provider**, or **Trust**, or enter a concern of your own. Review the offer, fictional buyer, and useful next step. Choose the buyer attitude, practice difficulty, and optional background. Select **Simulate this as a live call** if desired, start the exercise, then choose **Call buyer** in the call studio. **Check microphone & speakers** is available there too.
-
-The buyer begins with the selected objection. Respond to the concern, ask a clarifying question, and continue for at least two learner replies before requesting feedback. An objection exercise starts in the middle of a conversation, so an opening may legitimately be unobserved. Respectful disagreement or a buyer declining is not automatically poor performance.
+Save a buyer concern, category, and several response approaches, optionally linked to an offer, fictional buyer, and exact call-source quote. Select an approach and choose text practice or **Try out loud**. The existing voice studio runs a continuous buyer conversation, not a read-a-line recording exercise. The buyer starts from the concern and reacts to actual replies. An opening can legitimately remain unobserved because an objection drill begins mid-conversation. A respectful decline is not automatically poor performance.
 
 ## Sales Toolkit
 
@@ -94,15 +92,13 @@ Generated material appears beside or below the form. Open **Edit before using or
 
 Review facts, claims, company policy, and suitability before using a generated draft with customers. These documents are working materials, not validated expert training.
 
-## Manager workspace
+## Team authoring and publishing
 
-This is a **manager-style sandbox within the current workspace**, not separate manager and learner accounts. Each hosted account has its own workspace; anyone signed in to the same account shares that account’s playbook, assignments, and history. Sign out before another person uses the device. The local app has one shared workspace for everyone using that Mac's server.
+A signed-in team owner/manager can save shared offers, fictional companies/buyers, permissioned call transcripts, objections, and reusable scenarios in the team's private library. AI review produces drafts outside the database transaction; saving rechecks role and library revision. Publish a saved scenario or objection as an assignment for a learner or the team. Repeated publication reuses matching assigned practice instead of duplicating the baseline.
 
-Save a workspace name, an original or permissioned draft playbook, and observable coaching guidance. New practice sessions use the saved guidance; existing sessions keep the context they started with.
+Active learner-only members cannot author personal or shared practice material or switch a browser plan field to gain author access. They can practice authorized assignments, request adaptive focus within the company baseline, review private calls, and choose whether to share results. Owners approve membership and manage roles; manager privileges do not grant global platform administration. These are prototype membership capabilities, not paid-plan enrollment or checkout.
 
-Create an assignment with a title, one of the four focus skills, an offer, a fictional buyer, an objective, and the buyer attitude, difficulty, and optional background. Start it from the saved assignment card. Completion is connected to a saved practice session that receives valid feedback. Editing an assignment changes the saved assignment; it does not rewrite an earlier call's transcript.
-
-The summary counts real saved assignments, linked completions, and completed practice calls. It is not an enterprise permissions system, employee ranking, or employment-decision tool.
+Sharing is explicit: summary-only shares contain skill statuses; full sharing can include that selected transcript/coaching. Unrelated personal history and financial notes stay private. Learners can withdraw a share. Role removal, archived assignments, and assignment version changes block further use; past private calls remain readable. The older **Personal playbook** is a private workspace tool, separate from shared team permissions. Local unauthenticated use has one workspace and no hosted team identity.
 
 ## Live simulated calls
 

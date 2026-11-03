@@ -26,7 +26,7 @@ test('saved scenarios preserve B2B/B2C call context immutably and launch in the 
   assert.equal(saved.result.market, 'b2c');
   assert.equal(saved.result.createdAt, NOW);
   const practice = scenarioForPractice(saved.state, saved.result.id);
-  assert.deepEqual(practice, { savedScenarioId: saved.result.id, market: 'b2c', callType: 'discovery', focusSkill: 'discovery', context: scenario().context, buyerSettings: scenario().buyerSettings });
+  assert.deepEqual(practice, { savedScenarioId: saved.result.id, scenarioTitle: saved.result.title, market: 'b2c', callType: 'discovery', focusSkill: 'discovery', context: scenario().context, buyerSettings: scenario().buyerSettings });
   practice.context.offer = 'Changed copy'; saved.result.buyerSettings.background = 'Changed result';
   assert.equal(saved.state.academyLibrary.scenarios[0].context.offer, scenario().context.offer);
   assert.equal(saved.state.academyLibrary.scenarios[0].buyerSettings.background, scenario().buyerSettings.background);

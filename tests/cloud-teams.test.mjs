@@ -43,6 +43,7 @@ function memoryPool() {
       case 'create': { const item = { id: a, owner_id: b, name: c, playbook: '', created_at: now(), updated_at: now() }; data.teams.set(a, item); return row(item); }
       case 'create-owner': seedMember(a, b, 'manager', 'active'); return rows([]);
       case 'update': { const item = data.teams.get(a); Object.assign(item, { name: b, playbook: c, updated_at: now() }); return row(item); }
+      case 'replace-library': { const item = data.teams.get(a); item.training_library = JSON.parse(b); item.library_revision = (item.library_revision || 0) + 1; return row({ library_revision: item.library_revision }); }
       case 'list': return rows([...data.teams.values()].flatMap(t => { const m = data.members.get(key(t.id, a)); return t.owner_id === a || ['active', 'pending'].includes(m?.status) ? [{ ...t, role: t.owner_id === a ? 'owner' : m.role, status: t.owner_id === a ? 'active' : m.status }] : []; }));
       case 'roster': return rows([...data.members.values()].filter(m => m.team_id === a && (b || m.status === 'active')).map(m => ({ ...m, ...data.users.get(m.user_id), user_id: m.user_id, email_verified: data.users.get(m.user_id)?.emailVerified })));
       case 'assignments': return rows([...data.assignments.values()].filter(x => x.team_id === a && (b || !x.assignee_id || x.assignee_id === c)));
@@ -61,6 +62,7 @@ function memoryPool() {
       case 'assignee': { const member = data.members.get(key(a, b)); return row(member?.status === 'active' ? { user_id: b } : null); }
       case 'assignment': { const item = data.assignments.get(b); return row(item?.team_id === a ? item : null); }
       case 'assignment-count': return row({ count: [...data.assignments.values()].filter(x => x.team_id === a && !x.archived).length });
+      case 'reusable-assignment': return row([...data.assignments.values()].find(x => x.team_id === a && x.assignee_id === b && !x.archived && JSON.stringify(x.snapshot) === c));
       case 'create-assignment': { const item = { id: a, team_id: b, assignee_id: c, created_by: d, snapshot: JSON.parse(e), version: 1, archived: false, created_at: now(), updated_at: now() }; data.assignments.set(a, item); return row(item); }
       case 'update-assignment': { const item = data.assignments.get(b); Object.assign(item, { snapshot: JSON.parse(c), assignee_id: d, version: item.version + e, updated_at: now() }); return row(item); }
       case 'archive-assignment': { const item = data.assignments.get(b); if (!item.archived) { item.archived = true; item.version++; } return rows([]); }
@@ -76,7 +78,7 @@ function memoryPool() {
 const assignmentInput = (extra = {}) => ({ title: 'Fictional discovery practice', assigneeId: null, focusSkill: 'discovery', market: 'b2b', callType: 'cold', scenarioContext: { offer: 'Fictional scheduling software.', buyer: 'Fictional operations manager.', objective: 'Understand the scheduling process.' }, buyerSettings: { attitude: 'skeptical', difficulty: 'advanced', background: 'The buyer has an existing spreadsheet.' }, ...extra });
 function completedSession(practice, extra = {}) {
   return { id: randomUUID(), mode: 'live', status: 'complete', context: structuredClone(practice.context), buyerSettings: structuredClone(practice.buyerSettings), focusSkill: practice.focusSkill, callType: practice.callType, market: practice.market,
-    teamAssignment: structuredClone(practice.teamAssignment), teamAssignmentSnapshot: structuredClone(practice.teamAssignmentSnapshot),
+    teamAssignment: structuredClone(practice.teamAssignment), teamAssignmentSnapshot: structuredClone(practice.teamAssignmentSnapshot), ...(practice.responseApproach ? { responseApproach: structuredClone(practice.responseApproach) } : {}),
     transcript: [{ id: 'buyer-turn', role: 'buyer', text: 'Private buyer concern about scheduling.' }, { id: 'learner-turn', role: 'learner', text: 'How do you handle schedule changes today?' }, { id: 'learner-next', role: 'learner', text: 'Who is involved when a schedule changes?' }],
     assessment: { summary: 'Private original coaching summary.', nextAction: 'Private next-step coaching.', prioritySkillId: 'discovery', transcriptionConcern: false, skills: ['opening', 'discovery', 'objections', 'next_step'].map(skillId => ({ skillId, status: 'not_observed', rationale: 'Private rationale.', evidence: [] })), objections: [] }, ...extra };
 }
@@ -274,9 +276,22 @@ test('optional PostgreSQL teams smoke verifies real pending/approval, consent, v
   try {
     for (const u of users) await pool.query('INSERT INTO public.academy_auth_user(id,name,email,"emailVerified","createdAt","updatedAt") VALUES($1,$2,$3,false,clock_timestamp(),clock_timestamp())', [u.id, u.name, u.email]);
     const created = await teams.create(users[0], { name: `Synthetic team ${tag}` });
+    const library = await teams.library(users[0], created.team.id);
+    assert.equal(library.revision, 0);
+    const savedLibrary = await teams.replaceLibrary(users[0], created.team.id, { revision: library.revision, library: library.library, operations: [] });
+    assert.equal(savedLibrary.revision, 1);
+    await rejects(() => teams.replaceLibrary(users[0], created.team.id, { revision: 0, library: library.library }), 409, 'TEAM_LIBRARY_CHANGED');
     const token = await teams.invite(users[0], created.team.id), joined = await teams.join(users[1], { token: token.token });
     assert.equal(joined.membership.status, 'pending'); assert.equal(joined.team.playbook, undefined);
     await teams.member(users[0], created.team.id, users[1].id, { status: 'active' });
+    await rejects(() => teams.library(users[1], created.team.id), 403, 'TEAM_ROLE_REQUIRED');
+    const drillInput = assignmentInput({ assigneeId: users[1].id, focusSkill: 'objections', callType: 'discovery', exercise: 'objection', objectionText: 'Our fictional team already has a spreadsheet.', buyerProfile: { name: 'Jordan Lee', role: 'Operations manager', companyName: 'Cedar Repairs', fictional: true }, responseApproach: { label: 'Clarify the current workflow', text: 'How does the spreadsheet handle a request that needs a second follow-up?' }, reuseExisting: true });
+    const drill = (await teams.saveAssignment(users[0], created.team.id, drillInput)).assignment;
+    assert.equal((await teams.saveAssignment(users[0], created.team.id, drillInput)).assignment.id, drill.id);
+    const drillPractice = await teams.assignmentForPractice(users[1], created.team.id, drill.id);
+    assert.equal(drillPractice.practice.exercise, 'objection'); assert.equal(drillPractice.practice.buyerProfile.name, 'Jordan Lee'); assert.deepEqual(drillPractice.practice.responseApproach, drillInput.responseApproach);
+    const drillSession = completedSession(drillPractice.practice, { exercise: 'objection', objectionText: drillPractice.practice.objectionText });
+    assert.equal((await teams.submit(users[1], created.team.id, drill.id, { session: drillSession, shareTranscript: false })).submission.shareTranscript, false);
     const assignment = (await teams.saveAssignment(users[0], created.team.id, assignmentInput({ assigneeId: users[1].id }))).assignment;
     const launch = await teams.assignmentForPractice(users[1], created.team.id, assignment.id), session = completedSession(launch.practice);
     const shared = (await teams.submit(users[1], created.team.id, assignment.id, { session, shareTranscript: false })).submission;
@@ -292,4 +307,76 @@ test('optional PostgreSQL teams smoke verifies real pending/approval, consent, v
     assert.equal(remainder.rows[0].count, 0);
     await pool.end();
   }
+});
+
+test('published objection assignments keep the saved buyer and reuse their baseline without creating duplicate conversations', async () => {
+  const { pool, teams } = await prepared();
+  const input = assignmentInput({ focusSkill: 'objections', callType: 'discovery', exercise: 'objection', objectionText: 'Our team already has a provider.', buyerProfile: { name: 'Jordan Lee', role: 'Operations manager', companyName: 'Cedar Repairs', fictional: true }, reuseExisting: true });
+  const first = (await teams.saveAssignment(OWNER, 'team-a', input)).assignment;
+  const second = (await teams.saveAssignment(OWNER, 'team-a', input)).assignment;
+  assert.equal(first.id, second.id); assert.equal(pool.data.assignments.size, 1);
+  assert.equal(first.exercise, 'objection'); assert.equal(first.buyerProfile.companyName, 'Cedar Repairs');
+  const practice = (await teams.assignmentForPractice(LEARNER, 'team-a', first.id)).practice;
+  assert.equal(practice.objectionText, input.objectionText); assert.equal(practice.exercise, 'objection');
+  const call = completedSession(practice, { exercise: 'objection', objectionText: input.objectionText });
+  assert.equal((await teams.submit(LEARNER, 'team-a', first.id, { session: call, shareTranscript: false })).submission.assignmentVersion, 1);
+  await rejects(() => teams.submit(LEARNER, 'team-a', first.id, { session: completedSession(practice), shareTranscript: false }), 409, 'TEAM_ASSIGNMENT_CHANGED');
+  await rejects(() => teams.saveAssignment(LEARNER, 'team-a', input), 403);
+});
+
+test('shared source libraries are admin-only, revision-checked, and absent from learner-visible team detail', async () => {
+  const { pool, teams } = await prepared();
+  const empty = await teams.library(OWNER, 'team-a');
+  assert.equal(empty.revision, 0); assert.deepEqual(empty.operations, []);
+  const input = { ...empty.library, references: [{ id: 'private-source', title: 'Restricted source', notes: 'PRIVATE_RAW_CALL_SOURCE_MARKER', sourceURL: '', tags: [], sourceType: 'own_playbook', permissionConfirmed: true, approvedForPractice: true, reviewStatus: 'unreviewed', createdAt: now(), updatedAt: now() }] };
+  const written = await teams.replaceLibrary(MANAGER, 'team-a', { revision: 0, library: input, operations: [{ id: 'generation-1', signature: 'bounded-private-input', resultId: 'scenario-1' }] });
+  assert.equal(written.revision, 1);
+  assert.equal((await teams.library(OWNER, 'team-a')).library.references[0].notes, 'PRIVATE_RAW_CALL_SOURCE_MARKER');
+  assert.equal(pool.data.teams.get('team-a').library_revision, 1);
+  await rejects(() => teams.library(LEARNER, 'team-a'), 403, 'TEAM_ROLE_REQUIRED');
+  await rejects(() => teams.replaceLibrary(LEARNER, 'team-a', { revision: 1, library: input }), 403, 'TEAM_ROLE_REQUIRED');
+  await rejects(() => teams.library(OUTSIDE, 'team-a'), 404);
+  await rejects(() => teams.replaceLibrary(MANAGER, 'team-a', { revision: 0, library: input }), 409, 'TEAM_LIBRARY_CHANGED');
+  assert(!JSON.stringify(await teams.detail(LEARNER, 'team-a')).includes('PRIVATE_RAW_CALL_SOURCE_MARKER'));
+  await teams.member(OWNER, 'team-a', MANAGER.id, { status: 'removed' });
+  await rejects(() => teams.replaceLibrary(MANAGER, 'team-a', { revision: 1, library: input }), 404);
+});
+
+test('shared library storage limits measure UTF-8 bytes before publishing a response that could strand a team', async () => {
+  const { pool, teams } = await prepared(), initial = await teams.library(OWNER, 'team-a');
+  const library = { ...initial.library, callSources: Array.from({ length: 50 }, (_, index) => ({ id: `call-${index}`, title: `Redacted source ${index}`, transcript: '漢'.repeat(20000), permissionConfirmed: true, sourceType: 'transcript', createdAt: now(), updatedAt: now() })) };
+  assert(JSON.stringify(library).length < 2_000_000); assert(Buffer.byteLength(JSON.stringify(library), 'utf8') > 2_000_000);
+  await rejects(() => teams.replaceLibrary(OWNER, 'team-a', { revision: 0, library }), 409, 'TEAM_LIBRARY_LIMIT');
+  assert.equal(pool.data.teams.get('team-a').training_library, undefined);
+});
+
+test('an adaptive result may differ only in its trusted practice focus while keeping the published assignment intact', async () => {
+  const { teams } = await prepared(), saved = (await teams.saveAssignment(OWNER, 'team-a', assignmentInput())).assignment;
+  const baseline = (await teams.assignmentForPractice(LEARNER, 'team-a', saved.id)).practice;
+  const session = completedSession(baseline, { focusSkill: 'opening', teamAdaptation: { baseFocusSkill: 'discovery', focusSkill: 'opening' } });
+  assert.equal((await teams.submit(LEARNER, 'team-a', saved.id, { session, shareTranscript: false })).submission.assignmentVersion, 1);
+  for (const changed of [
+    { teamAdaptation: { baseFocusSkill: 'objections', focusSkill: 'opening' } },
+    { teamAdaptation: { baseFocusSkill: 'discovery', focusSkill: 'next_step' } },
+    { teamAdaptation: { baseFocusSkill: 'discovery', focusSkill: 'opening', override: true } },
+    { buyerSettings: { ...session.buyerSettings, difficulty: 'beginner' } },
+    { context: { ...session.context, offer: 'A different offer' } },
+  ]) await rejects(() => teams.submit(LEARNER, 'team-a', saved.id, { session: { ...session, ...changed }, shareTranscript: false }), 409, 'TEAM_ASSIGNMENT_CHANGED');
+  assert.equal((await teams.assignmentForPractice(LEARNER, 'team-a', saved.id)).practice.focusSkill, 'discovery');
+});
+
+test('published response approaches are bounded, visible in the approved drill, and cannot change in a submitted call', async () => {
+  const { teams } = await prepared();
+  const input = assignmentInput({ focusSkill: 'objections', callType: 'discovery', exercise: 'objection', objectionText: 'We already have a provider.', responseApproach: { label: 'Explore the remaining gap', text: 'Is there anything you still wish worked better, or are your current needs covered?', privateSource: 'DO_NOT_PUBLISH_PRIVATE_SOURCE' } });
+  const saved = (await teams.saveAssignment(OWNER, 'team-a', input)).assignment;
+  assert.deepEqual(saved.responseApproach, { label: input.responseApproach.label, text: input.responseApproach.text });
+  const detail = await teams.detail(LEARNER, 'team-a');
+  assert.equal(detail.assignments[0].responseApproach.text, input.responseApproach.text);
+  assert(!JSON.stringify(detail).includes('DO_NOT_PUBLISH_PRIVATE_SOURCE'));
+  const practice = (await teams.assignmentForPractice(LEARNER, 'team-a', saved.id)).practice;
+  const session = completedSession(practice, { exercise: 'objection', objectionText: practice.objectionText });
+  assert.equal((await teams.submit(LEARNER, 'team-a', saved.id, { session, shareTranscript: false })).submission.assignmentVersion, 1);
+  await rejects(() => teams.submit(LEARNER, 'team-a', saved.id, { session: { ...session, responseApproach: { ...session.responseApproach, text: 'A forged unapproved response' } }, shareTranscript: false }), 409, 'TEAM_ASSIGNMENT_CHANGED');
+  for (const responseApproach of [{ label: 'x'.repeat(81), text: 'Bounded text' }, { label: 'Bounded label', text: 'x'.repeat(1501) }]) await rejects(() => teams.saveAssignment(OWNER, 'team-a', { ...input, responseApproach }), 400);
+  await rejects(() => teams.saveAssignment(LEARNER, 'team-a', input), 403);
 });

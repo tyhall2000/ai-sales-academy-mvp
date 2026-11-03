@@ -1,6 +1,26 @@
 # Prototype verification
 
-**Latest feature expansion — 2 November 2026:** Learning, scenario/reference libraries, progress, shared teams, and task-based navigation have passed local and native Supabase checks. The newest hosted release is live and passed its post-publication checks. The dated feature record at the end separates this evidence from earlier release and migration checks.
+## Saved-workspace product change — 3 November 2026
+
+**Current implementation; final release verification pending:** Courses, lessons, quizzes, and course-completion UI/API actions are removed. Private legacy course state is retained without exposing a course offering. The new product centers saved offers, fictional companies and buyers, permission-confirmed call sources, an Objection map with several response approaches and voice/text simulation, explicit saved scenario variations, and company-admin publishing to team learners. Neutral surfaces and blue accents replace the dominant-blue workspace. Existing Google sign-in, account isolation, private call history, and progress remain part of the regression boundary.
+
+**Focused checks completed:** Personal library/API checks passed for source normalization, persistence/restart, linked fictional identity in actual call creation, no course content/actions, exact source quotes, malformed analysis rejection, reviews invalidated after source edits, explicit child/baseline links, retry idempotency, source-scoped model requests, permission gates, and a 2,000,000-byte UTF-8 aggregate library limit that rejects writes before mutation rather than truncating existing items. Server-authoring policy checks reject forged browser plan/role claims and recheck permission before replaying personal call retries. Final full-suite counts and any subsequently completed browser/native/hosted checks must be entered below by the release verifier; earlier counts are historical.
+
+**Roles and billing:** Membership-derived prototype access distinguishes solo authors, team owner/managers, and learner-only members. It is enforced server-side. Commercial paid-plan provisioning, subscriptions, checkout, and seat billing do not exist. Team roles never grant global platform ownership. Shared library saves use current role checks and revision protection; published assigned practice keeps company-controlled baseline settings and supports permitted adaptive focus.
+
+**Imported-call boundary:** Audio input is limited to 3 MiB and sent to Google transiently; the Academy does not save raw uploaded audio. Five minutes or less is recommended; a supplied duration is checked, not independently proven for every media format. Text transcripts cap at 20,000 characters. The UI requires permission/redaction confirmation and a reviewed transcript before save/analysis. Free Google inputs may be used to improve its products; no confidential customer data should be used in the demo. Imported calls provide source material, not scored learner practice. Extracted objections must quote the selected transcript exactly, and derived items require explicit save. Physical microphone/speaker performance and human conversation quality remain separate tests.
+
+**Prepared hosted verifier:** Ignored private `work/verify-saved-workspace-hosted.private.mjs` uses two fresh UUID-tagged disposable accounts and exact guarded cleanup. Without `--provider` it checks persistence/roles/isolation; with `--provider` it allows at most six fictional requests (offer review, call analysis, scenario variant, two buyer replies, one assessment), no retries. The script was syntax-checked but preparation alone is not evidence that the hosted checks passed. Runtime secrets are read only for exact synthetic cleanup and are not printed or written to results.
+
+### Final release checks
+
+Pending the root release verifier's actual run. Record new full-suite counts, native schema/privacy results, browser flows, hosted provider/account tests, cleanup confirmation, deployed commit, and any material remaining limit here. Do not inherit the 2 November release status as proof of this change.
+
+---
+
+The records below are historical. Course and quiz descriptions document prior behavior and are superseded by the 3 November product direction; they are not current feature claims.
+
+**Historical feature expansion — 2 November 2026 (course product superseded):** Learning, scenario/reference libraries, progress, shared teams, and task-based navigation have passed local and native Supabase checks. The newest hosted release is live and passed its post-publication checks. The dated feature record at the end separates this evidence from earlier release and migration checks.
 
 **Migration complete — 20 October 2026:** Supabase Free is live and verified at https://ai-sales-academy-mvp.vercel.app. Copy integrity, existing Google profile preservation, hosted account/isolation/history checks, and voice release checks passed. The Neon archive remains locked against new database connections. Email delivery still awaits a verified sender, the owner is unassigned, and human microphone/speaker testing remains a separate limitation. The 19 October checks below are historical evidence; the dated migration record at the end contains the new release and recovery evidence.
 

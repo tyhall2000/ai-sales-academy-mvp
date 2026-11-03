@@ -3,9 +3,9 @@
 const $ = (selector, parent = document) => parent.querySelector(selector);
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const state = { csrfToken: '', settings: {}, skills: [], lessons: [], scenarios: [], profile: null, sessions: [], nextExercise: null, studioNextExercise: null, session: null, activeSession: null, drafts: new Map(), view: 'setup', sending: false, booted: false, hosted: false, account: null, accountAccess: null, connectionChecked: false, pendingStart: null, pendingMessage: null, pendingAssessment: null, pendingRetry: null };
+const state = { csrfToken: '', settings: {}, skills: [], lessons: [], scenarios: [], profile: null, sessions: [], nextExercise: null, studioNextExercise: null, session: null, activeSession: null, drafts: new Map(), view: 'setup', sending: false, booted: false, hosted: false, account: null, accountAccess: null, workspaceAccess: null, connectionChecked: false, pendingStart: null, pendingMessage: null, pendingAssessment: null, pendingRetry: null };
 const statusLabels = { not_observed: 'Not observed', needs_practice: 'Needs practice', developing: 'Developing', demonstrated: 'Demonstrated' };
-const viewNames = { setup: 'Your next conversation', session: 'Practice conversation', feedback: 'Your call feedback', plan: 'Your learning plan', history: 'Your practice history' };
+const viewNames = { setup: 'Your next conversation', session: 'Practice conversation', feedback: 'Your call feedback', plan: 'Your practice focus', history: 'Your practice history' };
 const requestId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 let recognition = null;
 let speechDraft = '';
@@ -181,7 +181,7 @@ function configureHostedCopy() {
   text('#settings-title', 'Your demo AI connection.');
   text('#settings-dialog .dialog-description', 'The demo owner manages the AI connection on the server. The API key is never sent to this browser or included in your call history.');
   text('#reset-title', account ? 'Clear your practice history?' : 'Clear this demo’s practice history?');
-  text('#reset-dialog .dialog-description', `This clears ${account ? 'your' : 'this demo’s'} conversations, assessments, transcript bookmarks, and call-derived progress. Your course progress, saved scenarios, reference notes, and documents stay saved. Results already shared with a team must be withdrawn from Teams separately.`);
+  text('#reset-dialog .dialog-description', `This clears ${account ? 'your' : 'this demo’s'} conversations, assessments, transcript bookmarks, and call-derived progress. Your saved offers, buyers, companies, scenarios, call sources, and documents stay saved. Results already shared with a team must be withdrawn from Teams separately.`);
   text('#reset-dialog [data-action=confirm-reset]', 'Clear my practice history');
 }
 
@@ -305,6 +305,7 @@ async function bootstrap() {
     state.hosted = result.hosted === true || result.settings?.adminManaged === true;
     state.account = result.account || null;
     state.accountAccess = result.accountAccess || null;
+    state.workspaceAccess = result.workspaceAccess || null;
     settingsChanged(result.settings);
     renderAccount();
     configureHostedCopy();
@@ -410,12 +411,13 @@ function renderBuyerBrief(session) {
   const attitude = attitudeLabels[options.attitude] || attitudeLabels.neutral;
   const difficulty = difficultyLabels[options.difficulty] || difficultyLabels.intermediate;
   $('#brief-settings').innerHTML = `<span class="brief-chip">${escapeHTML(attitude)}</span><span class="brief-chip">${escapeHTML(difficulty)}</span>`;
-  const background = options.background || '';
+  const background = [options.background, session.responseApproach ? `${session.responseApproach.label}: ${session.responseApproach.text}` : ''].filter(Boolean).join('\n\n');
   $('#brief-background').textContent = background;
   $('#brief-background').hidden = !background;
   $('#brief-background-label').hidden = !background;
   const approach = { friendly: 'Build on their openness. Ask questions before assuming fit.', neutral: 'Earn their attention with a relevant question and a clear reason for calling.', skeptical: 'Acknowledge their caution. Clarify the concern and offer only supportable evidence.' }[options.attitude] || 'Earn their attention with a relevant question and a clear reason for calling.';
   $('#brief-approach').textContent = `${approach} ${options.difficulty === 'advanced' ? 'Expect layered concerns and requests for specifics.' : options.difficulty === 'beginner' ? 'You have more room to explore and recover.' : 'Expect practical questions and realistic resistance.'}`;
+  if (session.teamAdaptation) $('#brief-approach').textContent += ` Personal focus: ${skillName(session.teamAdaptation.focusSkill)}. Your team’s scenario settings stay in place.`;
   if (session.difficultyRecommendation?.source === 'automatic') $('#brief-approach').textContent += ` Automatic level: ${session.difficultyRecommendation.reason}`;
 }
 
@@ -437,8 +439,8 @@ function renderSession() {
     review: ['MIXED PRACTICE', 'Keep the useful skills in play.', 'Revisit your focus while strengthening what is already working.']
   }[stage] || ['PRACTICE', 'Let’s work through a call.', 'Respond as you would in a real conversation.'];
   $('#session-eyebrow').textContent = sample ? 'SAMPLE WALKTHROUGH · NOT YOUR PERFORMANCE' : stageCopy[0];
-  $('#session-title').textContent = sample ? 'See a sample practice call.' : stageCopy[1];
-  $('#session-subtitle').textContent = sample ? 'A fixed, fictional conversation. No personal skills are recorded.' : `${stageCopy[2]}${stage !== 'baseline' ? ' Give at least two replies before reviewing.' : ''}`;
+  $('#session-title').textContent = sample ? 'See a sample practice call.' : session.scenarioTitle || (session.exercise === 'objection' ? 'Objection practice' : 'Practice call');
+  $('#session-subtitle').textContent = sample ? 'A fixed, fictional conversation. No personal skills are recorded.' : `${session.teamAdaptation ? 'Personalized practice from your team’s saved scenario. ' : ''}${session.focusSkill ? `Focus: ${skillName(session.focusSkill)}. ` : ''}Your saved offer and buyer brief are ready. Review the call after at least two replies.`;
   const buyerName = session.persona?.name || session.buyerName || scenario?.buyerName;
   $('#buyer-name').textContent = buyerName ? `${buyerName} · AI buyer` : 'Your AI buyer';
   $('#buyer-tagline').textContent = session.persona?.role || session.buyerRole || scenario?.buyerRole || 'A simulated prospect · practice conversation';
@@ -453,7 +455,7 @@ function renderSession() {
   const enoughEvidence = (session.transcript || []).filter(turn => turn.role === 'learner').length >= 2;
   $('#end-session').disabled = !sample && session.status !== 'complete' && !enoughEvidence;
   $('#end-session').title = !enoughEvidence && !sample ? 'Have at least two replies with the buyer before reviewing your call.' : '';
-  $('#leave-session').textContent = sample ? 'Back to my practice' : 'Return to setup';
+  $('#leave-session').textContent = 'Back to saved scenarios';
   fieldError('#conversation-error', '');
   $('#message-input').value = state.drafts.get(session.id) || '';
   renderCallState();
@@ -558,7 +560,7 @@ function renderFeedback() {
   const previous = parent?.assessment?.skills?.find(item => item.skillId === session.focusSkill);
   const current = assessment.skills?.find(item => item.skillId === session.focusSkill);
   const comparison = previous && current && !isSample && !assessment.transcriptionConcern ? `<div class="result-ribbon"><strong>${escapeHTML(skillName(session.focusSkill))}</strong><span>Previous attempt: ${escapeHTML(statusLabels[previous.status])} → This call: ${escapeHTML(statusLabels[current.status])}</span></div>` : '';
-  $('#feedback-content').innerHTML = `${sampleBanner()}${learningLoop(session, state.nextExercise)}${reassessment && !isSample && !assessment.transcriptionConcern ? '<div class="result-ribbon"><strong>New-buyer reassessment complete.</strong><span>Review what carried over into this situation.</span></div>' : ''}${comparison}<div class="feedback-summary"><div><p class="eyebrow">${focus ? 'YOUR NEXT PRACTICE FOCUS' : 'KEEP BUILDING EVIDENCE'}</p><h2>${escapeHTML(focus ? skillName(focus) : 'A more complete conversation')}</h2><p>${escapeHTML(assessment.summary || assessment.nextAction || 'Review the specific observations below, then try a new situation.')}</p></div><button class="button" data-action="show-plan">${state.nextExercise?.lessonId ? 'See my focused lesson' : 'See my next challenge'} <span aria-hidden="true">↗</span></button></div><div class="skill-grid">${skillCards(assessment)}</div>${assessment.transcriptionConcern ? `<div class="result-ribbon warning">Some words may need checking. Retry the conversation before drawing conclusions.</div>` : ''}<p class="feedback-footnote">Feedback describes this call. Your practice profile keeps earlier strengths. “Not observed” means there was not enough evidence, not that you lack the skill.</p><div class="feedback-actions"><button class="text-button" data-action="history">View practice history</button><button class="button button-secondary" data-action="new-practice">Start a different baseline <span aria-hidden="true">+</span></button></div><details class="panel assessment-transcript"><summary>Read the conversation behind this feedback</summary><div class="transcript">${transcriptHTML(session.transcript)}</div></details>`;
+  $('#feedback-content').innerHTML = `${sampleBanner()}${learningLoop(session, state.nextExercise)}${reassessment && !isSample && !assessment.transcriptionConcern ? '<div class="result-ribbon"><strong>New-buyer reassessment complete.</strong><span>Review what carried over into this situation.</span></div>' : ''}${comparison}<div class="feedback-summary"><div><p class="eyebrow">${focus ? 'YOUR NEXT PRACTICE FOCUS' : 'KEEP BUILDING EVIDENCE'}</p><h2>${escapeHTML(focus ? skillName(focus) : 'A more complete conversation')}</h2><p>${escapeHTML(assessment.summary || assessment.nextAction || 'Review the specific observations below, then try a new situation.')}</p></div><button class="button" data-action="show-plan">Review my practice focus <span aria-hidden="true">↗</span></button></div><div class="skill-grid">${skillCards(assessment)}</div>${assessment.transcriptionConcern ? `<div class="result-ribbon warning">Some words may need checking. Retry the conversation before drawing conclusions.</div>` : ''}<p class="feedback-footnote">Feedback describes this call. Your practice profile keeps earlier strengths. “Not observed” means there was not enough evidence, not that you lack the skill.</p><div class="feedback-actions"><button class="text-button" data-action="history">View practice history</button><button class="button button-secondary" data-action="new-practice">Choose another saved scenario <span aria-hidden="true">→</span></button></div><details class="panel assessment-transcript"><summary>Read the conversation behind this feedback</summary><div class="transcript">${transcriptHTML(session.transcript)}</div></details>`;
   window.AcademyFeatures?.onFeedback?.();
 }
 
@@ -577,29 +579,16 @@ async function openPlan({ fromFeedback = false } = {}) {
 }
 
 function renderPlan() {
-  const session = state.session;
-  if (!session?.assessment) {
-    $('#plan-content').innerHTML = '<div class="panel empty-state"><div class="empty-illustration" aria-hidden="true">↗</div><h2>Your first call sets the direction.</h2><p>Practice a short conversation first. Your feedback will guide the lesson and next situation.</p><button class="button button-primary" data-action="new-practice">Set up my practice <span aria-hidden="true">↗</span></button></div>';
+  const session = state.session, assessment = session?.assessment;
+  if (!assessment) {
+    $('#plan-content').innerHTML = '<div class="panel empty-state"><h2>Start with a saved scenario.</h2><p>After your call, this space connects your feedback to the next attempt.</p><button class="button button-primary" data-action="new-practice">Open scenario library</button></div>';
     return;
   }
-  const next = state.nextExercise || {};
-  const focus = next.focusSkillId || session.focusSkill || session.assessment.prioritySkillId;
-  if (session.assessment.transcriptionConcern === true) {
-    $('#plan-content').innerHTML = `${sampleBanner()}<div class="panel empty-state"><div class="empty-illustration" aria-hidden="true">↻</div><h2>Check the words before the feedback.</h2><p>The transcript may not reflect what was intended. No lower skill judgment was saved. Retry this situation, and review any dictated words before sending.</p><button class="button button-primary" data-action="retry-session">Try this call again <span aria-hidden="true">↗</span></button></div>`;
-    return;
-  }
-  const lesson = next.lessonId ? state.lessons.find(item => item.id === next.lessonId) : null;
-  const nextBuyer = state.scenarios.find(item => item.id === next.scenarioId);
-  const nextStage = ['practice', 'reassessment', 'review'].includes(next.stage) ? next.stage : session.stage === 'baseline' ? 'practice' : session.stage === 'practice' ? 'reassessment' : session.stage === 'reassessment' ? 'review' : 'practice';
-  const body = lesson?.body || (next.stage === 'reassessment' ? 'Take the discovery, listening, or objection skills you just practiced into a different situation. Respond to what this buyer actually says. The next call tests transfer, rather than recall of a script.' : 'Bring the whole conversation together. Revisit your current focus while continuing to use the skills you have already shown. Each varied attempt adds evidence to your practice profile.');
-  const bodyParagraphs = Array.isArray(body) ? body : String(body).split(/\n\s*\n/).filter(Boolean);
-  const nextCopy = {
-    practice: ['A fresh situation.<br>A specific focus.', 'Try the lesson with a different buyer response. Keep the skills that are already working in play.', 'Try a new situation'],
-    reassessment: ['Make the skill<br>your own.', 'Use the same skill with an unfamiliar buyer. This checks whether your approach carries over, rather than whether you can repeat a script.', 'Start reassessment'],
-    review: ['Keep growing.<br>Keep the strengths.', 'Revisit your development area in mixed practice. A brief conversation is only one piece of evidence; repeated, varied attempts matter.', 'Start mixed practice']
-  }[nextStage];
-  const strength = (session.mode === 'walkthrough' ? session.assessment.skills || [] : state.profile?.skills || []).find(item => item.status === 'demonstrated' && item.skillId !== focus);
-  $('#plan-content').innerHTML = `${sampleBanner()}${learningLoop(session, next)}<div class="plan-layout"><article class="panel lesson-card"><p class="eyebrow">${escapeHTML(skillName(focus))} · ${lesson ? 'FOCUSED LESSON' : 'NEXT CHALLENGE'}</p><h2>${escapeHTML(lesson?.title || (next.stage === 'reassessment' ? 'Show it in a new situation.' : 'Keep the whole conversation strong.'))}</h2>${bodyParagraphs.map(text => `<p class="lesson-body-paragraph">${escapeHTML(text)}</p>`).join('')}${lesson?.example ? `<div class="lesson-example"><p class="eyebrow">AN EXAMPLE, NOT A SCRIPT</p><p>${escapeHTML(lesson.example)}</p></div>` : ''}${lesson?.exercise ? `<div class="lesson-example"><p class="eyebrow">TRY THIS IN YOUR NEXT CALL</p><p>${escapeHTML(lesson.exercise)}</p></div>` : ''}${lesson ? '<p class="lesson-source">Original draft lesson · sales-practitioner review pending.</p>' : '<p class="lesson-source">Practice observations are provisional. Repeated attempts build a fuller picture.</p>'}</article><aside><div class="next-scenario"><p class="eyebrow">NEXT IN YOUR LEARNING LOOP</p><h2>${nextCopy[0]}</h2><p>${nextCopy[1]}</p><div class="next-buyer-detail"><span class="eyebrow">NEXT SIMULATED BUYER</span><strong>${escapeHTML(nextBuyer?.buyerName || 'A new buyer')}</strong><span>${escapeHTML(session.mode === 'walkthrough' ? nextBuyer?.business || 'A fresh situation' : 'A new situation using your buyer brief')}</span></div><button class="button" data-action="retry-session">${nextCopy[2]} <span aria-hidden="true">↗</span></button><p class="fine-print">${session.mode === 'walkthrough' ? 'Continues the fixed sample. Does not record personal progress.' : 'Uses your current offer and call objective.'}</p></div><div class="strength-note"><h3>${strength ? `Keep using: ${escapeHTML(skillName(strength.skillId))}` : 'Keep the whole conversation in view.'}</h3><p>${strength ? 'Your next situation still gives you room to use this strength. Targeted practice should not turn into memorizing one line.' : 'A targeted focus helps you improve one thing without forgetting the rest of the call.'}</p></div></aside></div><p class="replay-note">${escapeHTML(next.reason || session.assessment.nextAction || '')}</p>`;
+  const focus = state.nextExercise?.focusSkillId || assessment.prioritySkillId || session.focusSkill;
+  const observation = (assessment.skills || []).find(item => item.skillId === focus);
+  const strength = (assessment.skills || []).find(item => item.skillId !== focus && item.status === 'demonstrated');
+  const uncertain = assessment.transcriptionConcern === true;
+  $('#plan-content').innerHTML = `${sampleBanner()}<div class="plan-layout"><article class="panel lesson-card"><p class="eyebrow">YOUR NEXT PRACTICE FOCUS</p><h2>${escapeHTML(uncertain ? 'Check the transcript first.' : skillName(focus))}</h2><p>${escapeHTML(uncertain ? 'Some words may be incorrect. Review your saved transcript before drawing conclusions from this call.' : observation?.rationale || assessment.summary || 'Use the transcript to check this provisional feedback.')}</p>${!uncertain && observation?.evidence?.length ? observation.evidence.map(item => `<blockquote class="evidence">“${escapeHTML(item.quote)}”</blockquote>`).join('') : ''}<div class="lesson-example"><p class="eyebrow">TRY ON YOUR NEXT ATTEMPT</p><p>${escapeHTML(uncertain ? 'Repeat the saved scenario when the audio is clearer.' : assessment.nextAction || 'Respond to the buyer’s actual concern and check whether your answer addresses it.')}</p></div><p class="fine-print">AI feedback describes this conversation. Check it against what was actually said.</p></article><aside class="panel"><p class="eyebrow">BUILD FROM THIS SCENARIO</p><h2>Keep the context. Refine the response.</h2><p>Your next attempt reuses the saved offer and buyer brief. Team scenarios retain the settings your admin published.</p><button class="button button-primary" data-action="retry-session">Practice this scenario again</button><button class="text-button" data-action="new-practice">Open saved scenarios</button>${strength ? `<div class="strength-note"><h3>Keep using: ${escapeHTML(skillName(strength.skillId))}</h3><p>${escapeHTML(strength.rationale)}</p></div>` : ''}</aside></div>`;
 }
 
 async function retrySession() {
@@ -784,7 +773,8 @@ function newPractice() {
   state.pendingAssessment = null;
   state.pendingRetry = null;
   renderStudio();
-  showView('setup');
+  if (window.AcademyNavigation) window.AcademyNavigation.navigate('/practice/scenarios');
+  else showView('setup');
 }
 
 function setupResetDialog() {
@@ -821,7 +811,7 @@ document.addEventListener('click', async event => {
     else if (name === 'history') { renderHistory(); showView('history'); }
     else if (['objections', 'toolkit', 'manager'].includes(name)) await window.AcademyFeatures?.open?.(name);
     else if (state.activeSession) await openSession(state.activeSession.id);
-    else { renderStudio(); showView('setup'); }
+    else { renderStudio(); newPractice(); }
     return;
   }
   const sessionButton = event.target.closest('[data-session]');
@@ -853,11 +843,11 @@ $('#mic-button').addEventListener('click', toggleMicrophone);
 $('#speak-replies').addEventListener('change', event => { if (!event.target.checked) globalThis.speechSynthesis?.cancel(); });
 $('#leave-session').addEventListener('click', () => {
   rememberDraft();
-  if (state.session?.mode === 'walkthrough' || state.session?.status === 'complete') { state.session = null; showView('setup'); }
+  if (state.session?.mode === 'walkthrough' || state.session?.status === 'complete') { state.session = null; newPractice(); }
   else $('#confirm-dialog').showModal();
 });
 $('#keep-practicing').addEventListener('click', () => $('#confirm-dialog').close());
-$('#return-to-setup').addEventListener('click', () => { rememberDraft(); $('#confirm-dialog').close(); state.session = null; renderStudio(); showView('setup'); notice('Your call is saved. Resume it here whenever you’re ready.'); });
+$('#return-to-setup').addEventListener('click', () => { rememberDraft(); $('#confirm-dialog').close(); state.session = null; renderStudio(); newPractice(); notice('Your call is saved. Resume it here whenever you’re ready.'); });
 $('#message-input').addEventListener('input', rememberDraft);
 ['offer', 'buyer', 'objective'].forEach(id => $(`#${id}`).addEventListener('input', () => $$('[data-preset]').forEach(button => button.setAttribute('aria-pressed', 'false'))));
 $('#message-input').addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('#message-form').requestSubmit(); } });

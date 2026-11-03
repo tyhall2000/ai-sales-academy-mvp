@@ -102,7 +102,7 @@ async function fixture(t, options = {}) {
   const accessFor = identity => ({ allowed: !statuses.has(identity.user.id), status: statuses.get(identity.user.id) || 'active', isOwner: false, ownerAssigned: false, ownerSetupAvailable: false });
   const administration = { getAccess: async identity => { adminCalls.push('getAccess'); return accessFor(identity); }, async handle(req,res,identity) { adminCalls.push('handle'); res.writeHead(req.url === '/api/admin/access' ? 200 : 403, { 'content-type': 'application/json' }); res.end(JSON.stringify(req.url === '/api/admin/access' ? { access: accessFor(identity) } : { error: { code: 'OWNER_REQUIRED' } })); } };
   const server = createHostedServer({
-    database: trackedDatabase, authentication, administration, env, disconnectGraceMs: 5, sessionCheckMs: 10,
+    database: trackedDatabase, authentication, administration, teams: { list: async () => ({ teams: [] }) }, env, disconnectGraceMs: 5, sessionCheckMs: 10,
     liveConnector: options.liveConnector || (() => { const upstream = new FakeGoogle(); upstreams.push(upstream); return upstream; }),
     appFactory: async config => {
       factoryCalls++;

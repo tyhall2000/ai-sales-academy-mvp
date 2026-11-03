@@ -10,6 +10,8 @@ import WebSocket from 'ws';
 import { createHostedServer } from '../cloud.mjs';
 import { createAppServer } from '../server.mjs';
 import { AcademyTeamsError } from '../cloud-teams.mjs';
+import { createTeamsApi } from '../teams-api.mjs';
+import { createAcademyLibrary } from '../academy-library.mjs';
 import { SKILLS } from '../learning.mjs';
 
 const ORIGIN = 'https://teams-fixture.example';
@@ -38,7 +40,7 @@ function fakeTeams() {
   }
   const service = {
     databaseSecret: DB_SECRET,
-    async list(actor) { record('list', actor, []); return { teams: members.has(actor.id) ? [{ id: TEAM_ID, name: 'Fictional training team', role: 'learner', status: 'active' }] : [] }; },
+    async list(actor) { record('list', actor, []); return { teams: members.has(actor.id) ? [{ id: TEAM_ID, name: 'Fictional training team', role: controls.role || 'learner', status: controls.membershipStatus || 'active' }] : [] }; },
     async create(actor, input) { record('create', actor, [input]); return { team: { id: TEAM_ID, name: input.name }, membership: { role: 'owner', status: 'active' } }; },
     async join(actor, input) { record('join', actor, [input]); return { team: { id: TEAM_ID, name: 'Fictional training team' }, membership: { role: 'learner', status: 'pending' } }; },
     async detail(actor, teamId) { record('detail', actor, [teamId]); authorized(actor, teamId); return { team: { id: TEAM_ID, name: 'Fictional training team', playbook }, membership: { role: 'learner', status: 'active' }, members: [], assignments: [], submissions: [] }; },
@@ -158,11 +160,13 @@ test('local teams explain login requirements, and hosted team routes require ver
   assert.equal((await f.api('/api/teams', undefined, 'GET', null)).status, 401);
   assert.equal((await f.api('/api/teams', { name: 'Forbidden without CSRF' }, 'POST', 'a', { noCsrf: true })).status, 403);
   assert.equal((await f.api('/api/teams', undefined, 'GET', 'a', { origin: 'https://attacker.invalid' })).status, 403);
-  assert.equal(f.teams.calls.length, 0);
+  assert.equal(f.teams.calls.filter(call => call.method !== 'list').length, 0);
 });
 
 test('every team service actor is server-derived and untrusted role/user identifiers cannot grant global ownership', async t => {
   const f = await fixture(t);
+  assert.equal((await f.api('/api/teams', { ...ROLE_BODY, name: 'Cannot self-upgrade a team learner' })).status, 403);
+  f.teams.controls.role = 'owner';
   const created = await f.api('/api/teams', { ...ROLE_BODY, name: 'An explicitly requested team' });
   assert.equal(created.status, 201);
   assert.deepEqual(f.teams.calls.at(-1).args[0], { name: 'An explicitly requested team' });
@@ -170,7 +174,7 @@ test('every team service actor is server-derived and untrusted role/user identif
   assert.equal(joined.status, 200); assert.equal(joined.body.membership.role, 'learner'); assert.equal(joined.body.membership.status, 'pending');
   await f.api(`/api/teams/${TEAM_ID}`, { ...ROLE_BODY, name: 'Changed team name', playbook: 'A deliberately shared playbook.' }, 'PUT');
   assert.deepEqual(f.teams.calls.at(-1).args[1], { name: 'Changed team name', playbook: 'A deliberately shared playbook.' });
-  for (const call of f.teams.calls) assert.deepEqual(call.actor, { id: USER_A.id, name: USER_A.name, email: USER_A.email, emailVerified: true });
+  for (const call of f.teams.calls.filter(item => item.method !== 'list')) assert.deepEqual(call.actor, { id: USER_A.id, name: USER_A.name, email: USER_A.email, emailVerified: true });
   const changedProfile = await f.api('/api/academy/profile', { market: 'b2b', role: 'owner', industry: 'Fictional software', experience: 'some', goals: ['discovery'], weeklyPracticeGoal: 3 }, 'PUT');
   assert.equal(changedProfile.status, 200);
   const boot = await f.api('/api/bootstrap'); assert.equal(boot.body.accountAccess.isOwner, false);
@@ -194,7 +198,7 @@ test('assigned practice uses authorized fields only, omits private snapshots, an
   for (const hidden of ['never-send-roster@example.invalid', 'TEAM_ASSIGNMENT_SNAPSHOT_PRIVATE_MARKER', USER_A.email, USER_B.email, KEY, DB_SECRET, AUTH_SECRET]) assert(!prompt.includes(hidden), hidden);
   assert.equal(f.teams.calls.filter(call => call.method === 'submit').length, 0);
   const ordinary = await f.api('/api/sessions', { mode: 'live', requestId: 'untrusted-assignment-metadata', teamAssignment: request.teamAssignment, teamAssignmentSnapshot: request.teamAssignmentSnapshot, assessment: request.assessment, transcript: request.transcript });
-  assert.equal(ordinary.status, 201); assert.equal(ordinary.body.session.teamAssignment, undefined); assert.equal(ordinary.body.session.assessment, null);
+  assert.equal(ordinary.status, 403); assert.equal(ordinary.body.session, undefined);
   assert(!JSON.stringify(ordinary.body).includes('FORGED_'));
   const boot = await f.api('/api/bootstrap'); assert(boot.body.sessions.every(item => item.workspaceGuidance === undefined && item.teamAssignmentSnapshot === undefined));
 });
@@ -280,4 +284,103 @@ test('active assigned voice stops on membership removal and saves buffered trans
   assert.equal(saved.status, 200); assert.equal(saved.body.session.liveCall.active, false);
   assert(saved.body.session.transcript.some(turn => turn.text === 'A fictional buyer’s final saved words.'));
   assert.equal(f.teams.calls.filter(call => call.method === 'submit').length, 0);
+});
+
+function scopedTeamFixture() {
+  let role = 'owner', status = 'active', shared = { library: createAcademyLibrary(), operations: [], revision: 0 }, personal = { sessions: [], academyLibrary: createAcademyLibrary() }, providerCalls = 0, beforeProvider;
+  const assignments = [], locks = [];
+  const assertAdmin = () => { if (role !== 'owner' && role !== 'manager' || status !== 'active') throw new AcademyTeamsError(403, 'TEAM_ROLE_REQUIRED', 'Admin role required.'); };
+  const service = {
+    list: async () => ({ teams: role === null ? [] : [{ id: TEAM_ID, name: 'Controlled company', role, status }] }),
+    library: async () => { assertAdmin(); return structuredClone(shared); },
+    replaceLibrary: async (_actor, _teamId, input) => { assertAdmin(); if (input.revision !== shared.revision) throw new AcademyTeamsError(409, 'TEAM_LIBRARY_CHANGED', 'Library changed.'); shared = { library: structuredClone(input.library), operations: structuredClone(input.operations || []), revision: shared.revision + 1 }; return structuredClone(shared); },
+    saveAssignment: async (_actor, _teamId, input) => { assertAdmin(); assignments.push(structuredClone(input)); return { assignment: { id: 'published-scenario', ...input } }; },
+  };
+  const api = createTeamsApi({ getTeams: () => service, account: USER_A, getState: () => personal, setState: state => { personal = state; }, persist: async () => {}, createSession: () => { throw new Error('Shared drafts must be published first.'); }, publicSession: value => value, nextExercise: () => null, academySnapshot: () => ({}), locked: async (name, _key, run) => { locks.push(name); return run(); }, providerCall: async () => { providerCalls++; await beforeProvider?.(); return { data: { summary: 'Check the offer with an actual buyer.', strengths: ['Clear audience'], gaps: ['No verified proof'], suggestedPositioning: 'A limited proposal matching the stated task.', questions: ['What makes a change useful?'], experiment: 'Test the wording in a fictional practice.', draft: true } }; } });
+  const route = (suffix, body, method = body === undefined ? 'GET' : 'POST') => api.handle({ pathname: `/api/teams/${TEAM_ID}/library${suffix}`, method, body });
+  return { api, route, assignments, locks, setRole(value, nextStatus = 'active') { role = value; status = nextStatus; }, setBeforeProvider(value) { beforeProvider = value; }, changeRevision() { shared.revision++; }, get shared() { return shared; }, get personal() { return personal; }, get providerCalls() { return providerCalls; } };
+}
+
+test('workspace authoring roles come from fresh active membership and pending joins do not take away solo access', async () => {
+  const f = scopedTeamFixture();
+  assert.equal((await f.api.capabilities()).mode, 'team_admin');
+  f.setRole('learner');
+  assert.equal((await f.api.capabilities()).canAuthor, false);
+  await assert.rejects(f.api.authorizeAuthoring(), error => error.status === 403 && error.code === 'WORKSPACE_AUTHOR_REQUIRED');
+  await assert.rejects(f.api.authorizeSession({ id: 'old-private-call' }), error => error.status === 403);
+  f.setRole('learner', 'pending');
+  assert.equal((await f.api.capabilities()).mode, 'solo');
+  assert.equal((await f.api.authorizeAuthoring()).canAuthor, true);
+  f.setRole('manager'); assert.equal((await f.api.capabilities()).role, 'manager');
+  f.setRole(null); assert.equal((await f.api.capabilities()).mode, 'solo');
+});
+
+test('shared reusable offers and profiles stay in the selected company library and learner requests fail closed', async () => {
+  const f = scopedTeamFixture();
+  const offer = await f.route('/offers', { title: 'Company scheduling review', audience: 'A fictional repair company' });
+  assert.equal(offer.status, 200); assert.equal(offer.body.library.offers.length, 1); assert.equal(f.personal.academyLibrary.offers.length, 0);
+  const id = offer.body.result.id;
+  const edited = await f.route('/offers', { id, title: 'Updated company offer' });
+  assert.equal(edited.body.result.id, id); assert.equal(edited.body.library.offers.length, 1);
+  const reviewed = await f.route(`/offers/${id}/refine`, { requestId: 'shared-offer-review' });
+  assert.equal(reviewed.body.result.draft, true); assert.equal(f.shared.library.offers[0].analysis.draft, true);
+  assert(f.locks.some(name => name.startsWith(`team-library:${TEAM_ID}:`)));
+  const retry = await f.route(`/offers/${id}/refine`, { requestId: 'shared-offer-review' });
+  assert.equal(retry.status, 200); assert.equal(f.providerCalls, 1);
+  assert.equal((await f.route('', undefined)).body.operations, undefined);
+  f.setRole('learner');
+  await assert.rejects(f.route('', undefined), error => error.status === 403);
+  await assert.rejects(f.route('/offers', { title: 'Forged solo-plan', plan: 'solo', role: 'owner' }), error => error.status === 403);
+});
+
+test('shared AI drafts cannot commit after role removal or overwrite a concurrent admin update', async () => {
+  const f = scopedTeamFixture();
+  const created = await f.route('/offers', { title: 'A bounded test offer' });
+  const id = created.body.result.id;
+  f.setBeforeProvider(() => { f.setRole('learner'); });
+  await assert.rejects(f.route(`/offers/${id}/refine`, { requestId: 'removed-during-ai' }), error => error.status === 403);
+  assert.equal(f.shared.library.offers[0].analysis, undefined);
+  f.setRole('owner'); f.setBeforeProvider(() => f.changeRevision());
+  await assert.rejects(f.route(`/offers/${id}/refine`, { requestId: 'concurrent-during-ai' }), error => error.status === 409 && error.code === 'TEAM_LIBRARY_CHANGED');
+  assert.equal(f.shared.library.offers[0].analysis, undefined);
+});
+
+test('publishing saved objection drills preserves their selected response and fictional buyer without accepting forged context', async () => {
+  const f = scopedTeamFixture();
+  const company = (await f.route('/companies', { name: 'Fictional Cedar Repairs' })).body.result;
+  const buyer = (await f.route('/buyers', { name: 'Jordan Lee', role: 'Operations manager', companyId: company.id })).body.result;
+  const offer = (await f.route('/offers', { title: 'Follow-up service', promise: 'Make follow-up status visible.' })).body.result;
+  const objection = (await f.route('/objections', { title: 'Already have a process', statement: 'We already use a spreadsheet.', buyerId: buyer.id, offerId: offer.id, responses: [{ label: 'Clarify the current process', text: 'How does your spreadsheet handle an inquiry that needs a second follow-up?' }] })).body.result;
+  const published = await f.route(`/objections/${objection.id}/assign`, { responseIndex: 0, assigneeId: null, context: { offer: 'FORGED_OFFER' }, role: 'owner' });
+  assert.equal(published.status, 201);
+  const assignment = f.assignments.at(-1);
+  assert.equal(assignment.exercise, 'objection'); assert.equal(assignment.objectionText, objection.statement);
+  assert.equal(assignment.buyerProfile.name, 'Jordan Lee'); assert.equal(assignment.buyerProfile.companyName, 'Fictional Cedar Repairs');
+  assert.deepEqual(assignment.responseApproach, objection.responses[0]);
+  assert(!assignment.buyerSettings.background.includes('The learner is testing'));
+  assert.deepEqual(assignment.responseApproach, objection.responses[0]);
+  assert(!JSON.stringify(assignment).includes('FORGED_OFFER')); assert.equal(assignment.reuseExisting, true);
+  assert.equal((await f.route('/callSources', { title: 'Sanitized fictional call', transcript: 'Buyer: We already use a spreadsheet.', permissionConfirmed: true })).body.library.callSources.length, 1);
+});
+
+test('adaptive team practice takes focus from server-observed progress, pins retries, and never changes the admin context or difficulty', async () => {
+  let state = { sessions: [], academyOperations: [] }, focus = 'opening', version = 1;
+  const baseline = { context: { offer: 'Fictional workflow review', buyer: 'Jordan at Cedar Repairs', objective: 'Understand a relevant workflow' }, buyerSettings: { attitude: 'skeptical', difficulty: 'advanced', background: 'An approved fictional company situation.' }, focusSkill: 'discovery', market: 'b2b', callType: 'cold' };
+  const service = { assignmentForPractice: async () => ({ assignmentVersion: version, teamPlaybook: '', practice: { ...structuredClone(baseline), teamAssignment: { teamId: TEAM_ID, assignmentId: ASSIGNMENT_ID, version }, teamAssignmentSnapshot: { title: 'Approved baseline', ...structuredClone(baseline) } } }) };
+  const api = createTeamsApi({ getTeams: () => service, account: USER_A, getState: () => state, setState: value => { state = value; }, persist: async () => {}, createSession: value => ({ id: randomUUID(), ...structuredClone(value) }), publicSession: value => value, nextExercise: () => ({ focusSkill: 'discovery' }), academySnapshot: () => ({ dashboard: { recommendations: { focusSkill: focus } } }), locked: async (_name, _key, run) => run() });
+  const request = body => api.handle({ pathname: `/api/teams/${TEAM_ID}/assignments/${ASSIGNMENT_ID}/practice`, method: 'POST', body });
+  const first = await request({ requestId: 'adaptive-fixed-target', adaptiveFocus: true, focusSkill: 'next_step', buyerSettings: { difficulty: 'beginner' }, context: { offer: 'FORGED' }, teamAdaptation: { baseFocusSkill: 'opening', focusSkill: 'next_step' } });
+  assert.equal(first.body.session.focusSkill, 'opening'); assert.deepEqual(first.body.session.context, baseline.context); assert.deepEqual(first.body.session.buyerSettings, baseline.buyerSettings);
+  assert.deepEqual(first.body.session.teamAdaptation, { baseFocusSkill: 'discovery', focusSkill: 'opening' }); assert(!JSON.stringify(first.body.session).includes('FORGED'));
+  focus = 'objections';
+  const retry = await request({ requestId: 'adaptive-fixed-target', adaptiveFocus: true });
+  assert.equal(retry.status, 200); assert.equal(retry.body.session.id, first.body.session.id); assert.equal(retry.body.session.focusSkill, 'opening'); assert.equal(state.sessions.length, 1);
+  await assert.rejects(request({ requestId: 'adaptive-fixed-target', adaptiveFocus: false }), error => error.status === 409);
+  await assert.rejects(request({ requestId: 'bad-adaptive-choice', adaptiveFocus: 'true' }), error => error.status === 400);
+  version = 2; await assert.rejects(request({ requestId: 'adaptive-fixed-target', adaptiveFocus: true }), error => error.status === 409);
+  const standard = await request({ requestId: 'standard-stays-approved', adaptiveFocus: false, focusSkill: 'opening', teamAdaptation: { baseFocusSkill: 'discovery', focusSkill: 'opening' } });
+  assert.equal(standard.body.session.focusSkill, 'discovery'); assert.equal(standard.body.session.teamAdaptation, undefined);
+  baseline.exercise = 'objection'; baseline.objectionText = 'We already use a spreadsheet.'; baseline.focusSkill = 'objections';
+  const objection = await request({ requestId: 'objection-remains-on-topic', adaptiveFocus: true });
+  assert.equal(objection.body.session.focusSkill, 'objections');
 });
