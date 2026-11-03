@@ -5,6 +5,7 @@ import { createCloudDatabase } from './cloud-db.mjs';
 import { createAcademyAuth } from './cloud-auth.mjs';
 import { createAcademyAdmin } from './cloud-admin.mjs';
 import { authConfiguration } from './auth-configuration.mjs';
+import { createAcademyTeams } from './cloud-teams.mjs';
 import { allowedHostedOrigins, authorizeOrigin, readWorkspaceCookie, csrfForWorkspace } from './cloud-security.mjs';
 
 const equal = (a, b) => {
@@ -14,12 +15,13 @@ const equal = (a, b) => {
 };
 
 /** Each verified account owns one durable workspace. A database lease serializes writers. */
-export function createHostedServer({ database, authentication, administration, env = process.env, appFactory = createAppServer, liveConnector, disconnectGraceMs = 15000, sessionCheckMs = 5000 } = {}) {
+export function createHostedServer({ database, authentication, administration, teams, env = process.env, appFactory = createAppServer, liveConnector, disconnectGraceMs = 15000, sessionCheckMs = 5000 } = {}) {
   const origins = allowedHostedOrigins(env);
   const secret = env.ACADEMY_SESSION_SECRET;
   let db = database;
   let auth = authentication;
   let admin = administration;
+  let sharedTeams = teams;
   const authenticationForRequest = () => auth ??= createAcademyAuth({ env, origins });
   const administrationForRequest = () => admin ??= createAcademyAdmin({ env, sendPasswordReset: body => authenticationForRequest().requestPasswordResetForUser(body) });
   const requiresVerification = authConfiguration(env).email.verificationRequired;
@@ -61,6 +63,7 @@ export function createHostedServer({ database, authentication, administration, e
       allowedOrigins: [...origins],
       csrfToken: csrfForWorkspace(workspaceId, secret, identity.session.id),
       account: identity.user,
+      getTeams: () => sharedTeams ??= createAcademyTeams({ env }),
       accountAccess: { isOwner: access.isOwner, status: access.status, ownerSetupAvailable: access.ownerSetupAvailable },
       envKey: env.GEMINI_API_KEY || '',
       envModel: env.GEMINI_MODEL || '',
@@ -217,7 +220,7 @@ export function createHostedServer({ database, authentication, administration, e
           if (!current || current.session.id !== identity.session.id || current.user.id !== identity.user.id || !access?.allowed || (requiresVerification && current.user.emailVerified !== true)) {
             stopSessionCheck();
             await app.closeLiveCalls();
-          }
+          } else await app.authorizeLiveSessions?.();
         } catch {
           stopSessionCheck();
           await app.closeLiveCalls().catch(() => {});

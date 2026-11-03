@@ -11,6 +11,9 @@
   <link rel="stylesheet" href="/device-check.css">
   <link rel="stylesheet" href="/review.css">
   <link rel="stylesheet" href="/auth.css">
+  <link rel="stylesheet" href="/academy-learning.css">
+  <link rel="stylesheet" href="/teams.css">
+  <link rel="stylesheet" href="/navigation.css">
   <script src="/app.js" defer></script>
   <script src="/voice.js" defer></script>
   <script src="/live-call.js" defer></script>
@@ -18,37 +21,38 @@
   <script src="/call-studio.js" defer></script>
   <script src="/review.js" defer></script>
   <script src="/features.js" defer></script>
+  <script src="/academy-learning.js" defer></script>
+  <script src="/teams.js" defer></script>
+  <script src="/navigation.js" defer></script>
 </head>
 <body>
   <a href="#main" class="skip-link">Skip to content</a>
   <div id="app-startup" class="app-startup" role="status"><strong>AI SALES ACADEMY ↗</strong><p id="app-startup-message">Opening your practice studio…</p><button type="button" id="app-startup-retry" hidden>Try again</button></div>
   <noscript><p class="app-startup">Enable JavaScript to open the practice studio.</p></noscript>
   <div class="app-shell" hidden>
-    <aside class="sidebar" aria-label="Main navigation">
-      <a class="brand" href="/" aria-label="AI Sales Academy home"><svg class="brand-mark" viewBox="0 0 42 42" aria-hidden="true"><path d="M5 32 19 7h6l12 25H25l-4-10-5 10H5Z"/><path d="M25 32h12"/></svg><span class="sr-only">AI Sales Academy</span></a>
-      <div class="rail-rule" aria-hidden="true"></div>
-      <nav class="navigation">
-        <button class="nav-item active" data-nav="practice" aria-label="Practice" aria-current="page" title="Practice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="m10 8 5 3-5 3V8Z"/></svg><span>Practice</span><span class="nav-dot"></span></button>
-        <button class="nav-item" data-nav="plan" aria-label="Learning plan" title="Learning plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 7 2 2 4-4m-6 12 2 2 4-4M14 7h6M14 17h6"/></svg><span>Learn</span></button>
-        <button class="nav-item" data-nav="history" aria-label="History" title="History"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a8 8 0 1 1-1 7M4 3v5h5M12 7v5l3 2"/></svg><span>History</span></button>
-        <button class="nav-item" data-nav="objections" aria-label="Objection lab" title="Objection lab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4v5c0 5-8 9-8 9s-8-4-8-9V7l8-4Z"/><path d="M12 8v5m0 3h.01"/></svg><span>Objections</span></button>
-        <button class="nav-item" data-nav="toolkit" aria-label="Sales toolkit" title="Sales toolkit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v12H4V8Zm4 0V4h8v4M4 13h16M9 13v3h6v-3"/></svg><span>Toolkit</span></button>
-        <button class="nav-item" data-nav="manager" aria-label="Manager workspace" title="Manager workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3m2-15a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3 4v2"/></svg><span>Manager</span></button>
-      </nav>
-      <div class="rail-caption" aria-hidden="true">PRACTICE. EVOLVE. REPEAT.</div>
-      <div class="sidebar-bottom"><button class="sidebar-settings" data-action="settings" aria-label="Connection settings" title="Connection settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-1 3-3 1 1 3-1 3 3 1 1 3h4l1-3 3-1-1-3 1-3-3-1-1-3H9Z"/><circle cx="11" cy="10" r="3"/></svg><span>Settings</span></button><span class="rail-version">v0.1</span></div>
+    <aside class="sidebar app-navigation" id="app-navigation" aria-label="Main navigation">
+      <a class="navigation-brand" href="/" aria-label="AI Sales Academy home"><svg viewBox="0 0 42 42" aria-hidden="true"><path d="M5 32 19 7h6l12 25H25l-4-10-5 10H5Z"/></svg><span>AI Sales<br><strong>Academy</strong></span></a>
+      <p class="navigation-label">Your academy</p>
+      <nav class="primary-navigation" id="primary-navigation" aria-label="Academy sections"></nav>
+      <div class="navigation-bottom"><button type="button" class="navigation-settings" data-action="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-1 3-3 1 1 3-1 3 3 1 1 3h4l1-3 3-1-1-3 1-3-3-1-1-3H9Z"/><circle cx="11" cy="10" r="3"/></svg><span>AI connection</span></button><a href="/privacy">Data &amp; privacy</a><span class="navigation-version">Working prototype</span></div>
     </aside>
+    <button type="button" class="navigation-backdrop" id="navigation-backdrop" aria-label="Close navigation" hidden></button>
 
     <div class="workspace">
       <header class="topbar">
-        <div class="topbar-brand">AI SALES <strong>ACADEMY<span>↗</span></strong><span class="topbar-divider"></span><span class="studio-label">PRACTICE STUDIO</span></div>
+        <button type="button" class="navigation-menu" id="navigation-menu" aria-label="Open navigation" aria-expanded="false" aria-controls="app-navigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button><div class="topbar-brand">AI SALES <strong>ACADEMY<span>↗</span></strong><span class="topbar-divider"></span><span class="studio-label" id="navigation-group-label">Your academy</span></div>
         <div class="topbar-tools"><span class="local-label">LOCAL PROTOTYPE</span><button class="connection-pill" id="connection-button" data-action="settings"><span class="status-dot" id="status-dot"></span><span id="connection-label">Checking connection</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button><a id="online-profile" class="online-profile" href="https://ai-sales-academy-mvp.vercel.app/login" target="_blank" rel="noopener noreferrer" hidden>Online profile ↗</a><div class="account-control" id="account-control" hidden><button type="button" class="account-toggle" id="account-toggle" aria-label="Your profile" aria-expanded="false" aria-controls="account-menu"><span class="account-avatar" id="account-initial" aria-hidden="true">A</span><span class="account-toggle-name" id="account-toggle-name">Profile</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4 3 3 3-3"/></svg></button><div class="account-menu" id="account-menu" role="region" aria-label="Your profile" hidden><p class="account-menu-label">YOUR PROFILE</p><p class="account-menu-name" id="account-name"></p><p class="account-menu-email" id="account-email"></p><p class="account-menu-note">Your calls, drafts, and learning progress are saved to your account.</p><a class="online-profile" href="/" style="display:block;margin-bottom:12px">Academy website ↗</a><a class="online-profile" id="owner-dashboard-link" href="/admin" style="display:block;margin-bottom:12px" hidden>Owner dashboard ↗</a><button type="button" class="account-sign-out" id="account-sign-out"><span id="account-sign-out-label">Sign out</span><span aria-hidden="true">↗</span></button></div></div></div>
       </header>
 
       <main id="main" tabindex="-1">
-        <div class="breadcrumb"><span class="breadcrumb-index" aria-hidden="true">Practice studio</span><span>/</span><strong id="breadcrumb-current">Your next conversation</strong></div>
+        <div class="breadcrumb"><span class="breadcrumb-index" id="navigation-breadcrumb-group">Your academy</span><span id="navigation-breadcrumb-divider">/</span><strong id="breadcrumb-current">Your next conversation</strong></div>
         <div id="notice" class="notice" role="status" hidden></div>
 
+        <nav class="context-navigation" id="context-navigation" aria-label="Current section" hidden></nav>
+        <section id="today-view" class="view today-view" aria-labelledby="today-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">Your next step</p><h1 id="today-title">Choose your next session.</h1><p class="lead" id="today-description">Follow a learning step or set up a conversation.</p></div></div>
+          <div id="today-content"></div>
+        </section>
         <section id="setup-view" class="view" aria-labelledby="setup-title">
           <div class="page-heading setup-heading">
             <div><p class="eyebrow">Your practice studio</p><h1 id="setup-title">What would you like<br>to practice today?</h1><p class="lead">Set the scene, have a conversation, and review what to work on next.</p><a class="button button-secondary hero-cta" href="#scenario-form">Set up a call <span aria-hidden="true">↓</span></a></div>
@@ -82,7 +86,7 @@
               <button type="button" class="sample-link" id="explore-example"><span class="sample-icon" aria-hidden="true">▷</span><span>Explore the sample walkthrough<small>Fixed illustration · no API connection needed</small></span><span class="sample-arrow" aria-hidden="true">↗</span></button>
             </form>
 
-            <aside class="intro-panel" aria-label="How your practice works">
+            <details class="setup-guide"><summary>How practice and feedback work</summary><aside class="intro-panel" aria-label="How your practice works">
               <div class="engine-heading"><span class="eyebrow">A useful place to start</span></div>
               <div class="intro-copy"><h2>How practice<br>turns into a plan.</h2><p>Your first call gathers evidence across four sales skills. The review helps you choose what to practice next.</p></div>
               <ol class="engine-loop">
@@ -92,7 +96,7 @@
                 <li><span>04</span><div><strong>Practice a focused skill</strong><small>Try another buyer while continuing to use your strengths.</small></div></li>
               </ol>
               <div class="intro-footer"><p><strong>A note on feedback</strong><br>AI coaching can miss context. Review the evidence, and use your judgment. A skill that wasn't observed is not scored as a failure.</p></div>
-            </aside>
+            </aside></details>
           </div>
         </section>
 
@@ -127,9 +131,9 @@
           </div>
         </section>
 
-        <section id="feedback-view" class="view" aria-labelledby="feedback-title" hidden><div class="page-heading"><div><p class="eyebrow">02 / THE EVIDENCE, NOT THE GUESSWORK</p><h1 id="feedback-title">Find your next edge.</h1><p class="lead" id="feedback-intro"></p></div><span class="page-number" aria-hidden="true">02 / 04</span></div><div id="feedback-content"></div></section>
-        <section id="plan-view" class="view" aria-labelledby="plan-title" hidden><div class="page-heading"><div><p class="eyebrow">TURN INSIGHT INTO ABILITY</p><h1 id="plan-title">Your next level starts small.</h1><p class="lead">One focus. A useful lesson. A fresh situation to make it yours.</p></div><span class="page-number" aria-hidden="true">LEARN / APPLY</span></div><div id="plan-content"></div></section>
-        <section id="history-view" class="view" aria-labelledby="history-title" hidden><div class="page-heading"><div><p class="eyebrow">YOUR PRACTICE / YOUR EVIDENCE</p><h1 id="history-title">See how far you’ve come.</h1><p class="lead">The conversations, observations, and next steps behind your learning.</p></div><button class="button button-primary" id="new-practice">New practice <span aria-hidden="true">+</span></button></div><div id="history-content"></div></section>
+        <section id="feedback-view" class="view" aria-labelledby="feedback-title" hidden><div class="page-heading"><div><p class="eyebrow">Call review</p><h1 id="feedback-title">Review the conversation.</h1><p class="lead" id="feedback-intro"></p></div><span class="page-number" aria-hidden="true">02 / 04</span></div><div id="feedback-content"></div></section>
+        <section id="plan-view" class="view" aria-labelledby="plan-title" hidden><div class="page-heading"><div><p class="eyebrow">Your focused plan</p><h1 id="plan-title">Work on the next skill.</h1><p class="lead">One focus. A useful lesson. A fresh situation to make it yours.</p></div><span class="page-number" aria-hidden="true">LEARN / APPLY</span></div><div id="plan-content"></div></section>
+        <section id="history-view" class="view" aria-labelledby="history-title" hidden><div class="page-heading"><div><p class="eyebrow">Call history</p><h1 id="history-title">Your practice conversations.</h1><p class="lead">The conversations, observations, and next steps behind your learning.</p></div><button class="button button-primary" id="new-practice">New practice <span aria-hidden="true">+</span></button></div><div id="history-content"></div></section>
         <section id="objections-view" class="view" aria-labelledby="objections-title" hidden>
           <div class="page-heading"><div><p class="eyebrow">OBJECTION LAB / TURN FRICTION INTO UNDERSTANDING</p><h1 id="objections-title">Practice the hard part.</h1><p class="lead">Work through a real concern without pressure, a memorized rebuttal, or a live deal at stake.</p></div><span class="page-number" aria-hidden="true">LAB / 01</span></div>
           <div class="feature-grid">
@@ -167,7 +171,7 @@
         </section>
 
         <section id="manager-view" class="view" aria-labelledby="manager-title" hidden>
-          <div class="page-heading"><div><p class="eyebrow">MANAGER WORKSPACE / ALIGN THE PRACTICE</p><h1 id="manager-title">Give practice a direction.</h1><p class="lead">Set a working playbook and create focused assignments in this local workspace.</p></div><span class="page-number" aria-hidden="true">TEAM / CONTEXT</span></div>
+          <div class="page-heading"><div><p class="eyebrow">Personal playbook</p><h1 id="manager-title">Set your practice standards.</h1><p class="lead">Set a working playbook and create focused assignments in this local workspace.</p></div><span class="page-number" aria-hidden="true">PERSONAL / CONTEXT</span></div>
           <div class="manager-scope"><span aria-hidden="true">[ LOCAL ]</span><p>This prototype has one shared workspace. Anyone using this app on this Mac can see the playbook, assignments, and practice history.</p></div>
           <div id="manager-summary" class="manager-summary" role="status"><p class="empty-hint">Your saved workspace settings and practice summary will appear here.</p></div>
           <div class="manager-grid">
@@ -175,6 +179,20 @@
             <form id="assignment-form" class="panel feature-form"><div class="panel-heading"><div><p class="eyebrow">02 / TARGETED ASSIGNMENT</p><h2>Choose the next challenge.</h2></div></div><div class="field"><label for="assignment-title">Assignment name</label><input id="assignment-title" name="title" maxlength="140" placeholder="For example: discovery before pitching" required></div><div class="field"><label for="assignment-focus">Skill to practice</label><select id="assignment-focus" name="focusSkill"><option value="opening">Opening</option><option value="discovery">Discovery questions</option><option value="objections">Objection handling</option><option value="next_step">Clear next step</option></select></div><div class="field"><label for="assignment-offer">The offer</label><textarea id="assignment-offer" name="offer" rows="2" maxlength="600" placeholder="What the learner is selling" required></textarea></div><div class="field"><label for="assignment-buyer">The fictional buyer</label><textarea id="assignment-buyer" name="buyer" rows="2" maxlength="400" placeholder="Their role, situation, and concerns" required></textarea></div><div class="field"><label for="assignment-objective">The call objective</label><input id="assignment-objective" name="objective" maxlength="400" placeholder="A specific next step to work toward" required></div><fieldset class="buyer-settings"><legend>Assignment buyer settings</legend><div class="buyer-setting-row"><div class="field"><label for="assignment-attitude">Buyer attitude</label><select id="assignment-attitude"><option value="friendly">Friendly · open to a conversation</option><option value="neutral" selected>Neutral · open if it is relevant</option><option value="skeptical">Skeptical · wants a clear reason</option></select></div><div class="field"><label for="assignment-difficulty">Practice difficulty</label><select id="assignment-difficulty"><option value="beginner">Beginner · room to find your footing</option><option value="intermediate" selected>Intermediate · realistic resistance</option><option value="advanced">Advanced · deeper questions and concerns</option></select></div></div><div class="field"><label for="assignment-background">Buyer background <span class="optional-label">optional</span></label><textarea id="assignment-background" rows="3" maxlength="1200" placeholder="Priorities, existing approach, constraints, or a previous experience that should shape this fictional buyer."></textarea></div><p class="fine-print">These settings shape the buyer’s behavior. Feedback uses the same four core skills.</p></fieldset><div id="assignment-error" class="inline-error" role="alert" hidden></div><div class="feature-form-actions"><button type="submit" class="button button-primary" id="save-assignment">Save practice assignment <span aria-hidden="true">↗</span></button></div></form>
           </div>
           <div class="panel assignments-panel"><div class="panel-heading"><div><p class="eyebrow">READY FOR PRACTICE</p><h2>Your assignments.</h2></div></div><div id="assignment-list" class="assignment-list"><p class="empty-hint">Create a focused challenge above. Saved assignments will appear here.</p></div></div>
+        </section>
+        <section id="learning-view" class="view academy-learning" aria-labelledby="learning-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow" id="learning-eyebrow">Learn</p><h1 id="learning-title">Courses</h1><p class="lead" id="learning-description">Your profile, knowledge checks, courses, scenarios, and progress in one place.</p></div><button type="button" class="button button-secondary" id="al-refresh">Refresh saved data</button></div>
+          <p class="al-scope">Working learning content, not an accredited course. AI call feedback and knowledge checks are different forms of evidence. Use fictional business and buyer details.</p>
+          <div id="al-tabs" class="al-tabs" role="tablist" aria-label="Learning center sections"></div>
+          <p id="al-status" class="al-status" role="status" aria-live="polite"></p>
+          <p id="al-error" class="inline-error" role="alert" hidden></p>
+          <div id="al-panels"></div>
+        </section>
+        <section id="teams-view" class="view teams-view" aria-labelledby="teams-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">Shared team practice</p><h1 id="teams-title">Practice with your team.</h1><p class="lead">Create a team, assign practice, and choose which assigned results to share.</p></div><button type="button" class="button button-secondary" id="teams-refresh">Refresh teams</button></div>
+          <p class="teams-scope">Personal practice stays private. Team owners and managers can read only the assigned results you explicitly share. Team ownership does not grant site-wide administrator access.</p>
+          <p id="teams-status" class="teams-status" role="status" aria-live="polite"></p><p id="teams-error" class="inline-error" role="alert" hidden></p>
+          <div id="teams-content"></div>
         </section>
         <footer class="workspace-footer"><span>AI SALES ACADEMY <i aria-hidden="true">↗</i></span><span>Learning prototype · AI feedback can be imperfect. Review the evidence.</span><span class="footer-local">LOCAL WORKSPACE</span></footer>
       </main>

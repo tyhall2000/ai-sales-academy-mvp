@@ -1,0 +1,164 @@
+import * as learning from './academy-learning.mjs';
+import * as library from './academy-library.mjs';
+import { STARTER_SCENARIOS, scenarioGenerationRequest, referenceContext } from './academy-scenarios.mjs';
+import { ProviderError } from './provider.mjs';
+
+export class AcademyApiError extends Error {
+  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+}
+export function isAcademyError(error) {
+  return error instanceof AcademyApiError || error instanceof learning.AcademyLearningError || error instanceof library.AcademyLibraryError;
+}
+const fail = (status, code, message) => { throw new AcademyApiError(status, code, message); };
+const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+const defaultContext = market => market === 'b2c' ? STARTER_SCENARIOS[5].context : STARTER_SCENARIOS[0].context;
+const timestamp = () => new Date().toISOString();
+
+/** Account/workspace ownership and CSRF are enforced by the existing router.
+ * This API never accepts a workspace/user ID and never accesses another workspace.
+ */
+export function createAcademyApi({ getState, setState, persist, providerCall, createSession, publicSession, nextExercise, locked, isPracticeActive = () => false }) {
+  function snapshot(extra = {}) {
+    const state = getState();
+    return {
+      learning: learning.normalizeAcademyLearning(state.academyLearning),
+      library: library.librarySnapshot(state),
+      catalog: learning.learningCatalog(),
+      dashboard: learning.learningDashboard(state, state.sessions, timestamp()),
+      progress: library.progressSummary(state),
+      bookmarks: library.feedbackBookmarks(state, state.sessions),
+      starterScenarios: STARTER_SCENARIOS,
+      ...extra,
+    };
+  }
+  function references(query) {
+    return library.retrieveReferences(getState(), String(query ?? '').slice(0, 2000), { limit: 4, budget: 4000 });
+  }
+  async function commit(update) {
+    const envelope = update && typeof update === 'object' && Object.hasOwn(update, 'state') ? update : { state: update };
+    setState(envelope.state);
+    await persist();
+    return { status: 200, body: snapshot(envelope.result === undefined ? {} : { result: envelope.result }) };
+  }
+  function operationId(body) {
+    if (!validId(body.requestId)) fail(400, 'ACADEMY_REQUEST_ID_REQUIRED', 'Refresh the page and try this action again.');
+    return body.requestId;
+  }
+  function receipt(id, signature) {
+    const item = (getState().academyOperations ?? []).find(entry => entry.id === id);
+    if (item && item.signature !== signature) fail(409, 'ACADEMY_REQUEST_REUSED', 'That request already belongs to a different action. Start a new action.');
+    return item;
+  }
+  function remember(id, signature, resultId) {
+    const state = getState();
+    setState({ ...state, academyOperations: [...(state.academyOperations ?? []), { id, signature, resultId }].slice(-400) });
+  }
+  function sessionEnvelope(session) {
+    const state = getState();
+    return { session: publicSession(session), profile: state.profile, nextExercise: nextExercise(session), academy: snapshot() };
+  }
+  async function practice(body, payload, { lessonId = null } = {}) {
+    if (body.adaptiveDifficulty !== undefined && typeof body.adaptiveDifficulty !== 'boolean') fail(400, 'ACADEMY_INVALID_INPUT', 'Choose automatic difficulty or your own setting.');
+    const request = operationId(body);
+    const signature = JSON.stringify({ action: 'academy-practice', payload, lessonId, adaptiveDifficulty: body.adaptiveDifficulty !== false });
+    return locked('academy-practice', `${request}:${signature}`, async () => {
+      const prior = receipt(request, signature);
+      if (prior) {
+        const session = getState().sessions.find(item => item.id === prior.resultId);
+        if (!session) fail(409, 'ACADEMY_REQUEST_EXPIRED', 'That practice was removed. Start a new practice.');
+        return { status: 200, body: sessionEnvelope(session) };
+      }
+      if (getState().sessions.length >= 200) fail(409, 'HISTORY_LIMIT', 'This prototype holds 200 practices. Clear practice history in Settings before adding more.');
+      const session = createSession({ ...payload, mode: 'live', stage: payload.stage ?? 'practice', adaptiveDifficulty: body.adaptiveDifficulty !== false });
+      if (lessonId) session.learningLessonId = lessonId;
+      if (payload.savedScenarioId) session.savedScenarioId = payload.savedScenarioId;
+      session.creationRequestId = `academy:${request}`;
+      setState({ ...getState(), sessions: [...getState().sessions, session] });
+      remember(request, signature, session.id);
+      await persist();
+      return { status: 201, body: sessionEnvelope(session) };
+    });
+  }
+  async function generate(body) {
+    const request = operationId(body);
+    const state = getState();
+    const profile = learning.normalizeAcademyLearning(state.academyLearning).onboarding ?? {};
+    const dashboard = learning.learningDashboard(state, state.sessions, timestamp());
+    // Validation reuses the exact bounded saved-scenario input contract. The
+    // returned candidate is not persisted and does not count as generated work.
+    const { result: candidate } = library.saveScenario({ ...state, academyLibrary: { ...library.normalizeAcademyLibrary(state.academyLibrary), scenarios: [] } }, {
+      title: 'New fictional practice', market: body.market ?? profile.market ?? 'b2b',
+      callType: body.callType ?? 'cold',
+      focusSkill: body.focusSkill ?? dashboard.recommendations?.focusSkill ?? 'opening',
+      context: body.context ?? defaultContext(body.market ?? profile.market),
+      buyerSettings: body.buyerSettings ?? { attitude: 'neutral', difficulty: 'intermediate', background: '' },
+    }, timestamp());
+    const signature = JSON.stringify({ action: 'generate-scenario', market: candidate.market, callType: candidate.callType, focusSkill: candidate.focusSkill, context: candidate.context, buyerSettings: candidate.buyerSettings });
+    return locked('academy-generation', `${request}:${signature}`, async () => {
+      const prior = receipt(request, signature);
+      if (prior) {
+        const saved = library.librarySnapshot(getState()).scenarios.find(item => item.id === prior.resultId);
+        if (!saved) fail(409, 'ACADEMY_REQUEST_EXPIRED', 'That generated scenario was removed. Start a new generation.');
+        return { status: 200, body: snapshot({ result: saved }) };
+      }
+      if (library.librarySnapshot(getState()).scenarios.length >= 100) fail(409, 'ACADEMY_LIBRARY_FULL', 'Remove an old scenario before generating another. Your library supports 100 saved scenarios.');
+      const selected = references(`${candidate.context.offer} ${candidate.context.buyer} ${candidate.focusSkill}`);
+      const response = await providerCall(scenarioGenerationRequest(candidate, referenceContext(selected)));
+      const raw = response.data;
+      let saved;
+      try {
+        // The model supplies a new fictional situation, never permission to
+        // change the user's selected market, difficulty or learning target.
+        saved = library.saveScenario(getState(), { title: raw?.title, context: { offer: candidate.context.offer, buyer: raw?.context?.buyer, objective: candidate.context.objective }, market: candidate.market, callType: candidate.callType, focusSkill: candidate.focusSkill, buyerSettings: { background: raw?.buyerSettings?.background, attitude: candidate.buyerSettings.attitude, difficulty: candidate.buyerSettings.difficulty } }, timestamp());
+      } catch (error) {
+        if (error instanceof library.AcademyLibraryError) throw new ProviderError('SCENARIO_INVALID', 'The generated situation did not pass the checks. Nothing was saved. Try again.', 502);
+        throw error;
+      }
+      setState(saved.state);
+      remember(request, signature, saved.result.id);
+      await persist();
+      return { status: 201, body: snapshot({ result: saved.result }) };
+    });
+  }
+  async function handle({ pathname, method, body = {}, query = new URLSearchParams() }) {
+    if (pathname === '/api/academy' && method === 'GET') return { status: 200, body: snapshot() };
+    if (pathname === '/api/academy/references/search' && method === 'GET') {
+      const text = query.get('query') ?? '';
+      if (text.length > 1000) fail(400, 'ACADEMY_INVALID_INPUT', 'Search using 1,000 characters or less.');
+      return { status: 200, body: { references: references(text) } };
+    }
+    if (method !== 'GET' && isPracticeActive()) fail(409, 'LIVE_CALL_ACTIVE', 'Hang up the current call before changing your learning workspace.');
+    if (pathname === '/api/academy/profile' && method === 'PUT') return commit(learning.updateLearningProfile(getState(), body));
+    if (pathname === '/api/academy/diagnostic' && method === 'POST') return commit(learning.submitDiagnostic(getState(), body, timestamp()));
+    const lesson = /^\/api\/academy\/lessons\/([a-zA-Z0-9_-]+)\/(quiz|complete|practice)$/.exec(pathname);
+    if (lesson && method === 'POST') {
+      if (lesson[2] === 'quiz') return commit(learning.submitQuiz(getState(), { lessonId: lesson[1], answers: body.answers }, timestamp()));
+      if (lesson[2] === 'complete') return commit(learning.completeLesson(getState(), { lessonId: lesson[1], reflection: body.reflection }, timestamp()));
+      const catalog = learning.learningCatalog();
+      const course = catalog.courses.find(item => item.lessons.some(item => item.id === lesson[1]));
+      const target = course?.lessons.find(item => item.id === lesson[1]);
+      if (!target) fail(404, 'ACADEMY_NOT_FOUND', 'This lesson could not be found.');
+      return practice(body, { market: course.market, focusSkill: target.skillIds[0], stage: 'practice', callType: body.callType ?? 'discovery', context: body.context ?? defaultContext(course.market), buyerSettings: body.buyerSettings }, { lessonId: target.id });
+    }
+    if (pathname === '/api/academy/scenarios/generate' && method === 'POST') return generate(body);
+    if (pathname === '/api/academy/scenarios' && method === 'POST') return commit(library.saveScenario(getState(), body, timestamp()));
+    const scenario = /^\/api\/academy\/scenarios\/([a-zA-Z0-9_-]+)(?:\/(practice))?$/.exec(pathname);
+    if (scenario && scenario[2] === 'practice' && method === 'POST') return practice(body, library.scenarioForPractice(getState(), scenario[1]));
+    if (scenario && !scenario[2] && method === 'DELETE') return commit(library.deleteScenario(getState(), scenario[1]));
+    if (pathname === '/api/academy/references' && method === 'POST') return commit(library.saveReference(getState(), body, timestamp()));
+    const reference = /^\/api\/academy\/references\/([a-zA-Z0-9_-]+)$/.exec(pathname);
+    if (reference && method === 'DELETE') return commit(library.deleteReference(getState(), reference[1]));
+    if (pathname === '/api/academy/progress' && method === 'POST') return commit(library.saveProgressEntry(getState(), body, timestamp()));
+    const entry = /^\/api\/academy\/progress\/([a-zA-Z0-9_-]+)$/.exec(pathname);
+    if (entry && method === 'DELETE') return commit(library.deleteProgressEntry(getState(), entry[1]));
+    if (pathname === '/api/academy/bookmarks' && method === 'POST') {
+      if (!validId(body.sessionId)) fail(400, 'ACADEMY_INVALID_INPUT', 'Choose one of your saved calls.');
+      if (!getState().sessions.some(item => item.id === body.sessionId)) fail(404, 'ACADEMY_NOT_FOUND', 'This saved call could not be found in your workspace.');
+      return commit(library.saveFeedbackBookmark(getState(), body, getState().sessions, timestamp()));
+    }
+    const bookmark = /^\/api\/academy\/bookmarks\/([a-zA-Z0-9_-]+)$/.exec(pathname);
+    if (bookmark && method === 'DELETE') return commit(library.deleteFeedbackBookmark(getState(), bookmark[1]));
+    fail(404, 'ACADEMY_NOT_FOUND', 'This learning action could not be found.');
+  }
+  return { snapshot, handle, references };
+}

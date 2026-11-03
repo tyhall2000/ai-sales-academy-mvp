@@ -8,6 +8,11 @@ import { callGemini, DEFAULT_MODEL, SUPPORTED_MODELS, ProviderError, validateMod
 import { buildToolRequest, validateDocument, createWorkspace, workspaceGuidance, ToolValidationError } from './tools.mjs';
 import { VOICE_CONFIG, transcribeAudio, synthesizeSpeech, VoiceError } from './voice.mjs';
 import { LIVE_CONFIG, createLiveManager, LiveError, serverOrigins } from './live.mjs';
+import { createAcademyApi, isAcademyError } from './academy-api.mjs';
+import { normalizeAcademyLearning, recordAcademyCall, recommendDifficulty, callPracticeScore } from './academy-learning.mjs';
+import { normalizeAcademyLibrary } from './academy-library.mjs';
+import { referenceContext } from './academy-scenarios.mjs';
+import { createTeamsApi, isTeamsError } from './teams-api.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BODY = 32000;
@@ -97,14 +102,17 @@ function sessionSummary(session) {
     focusSkill: session.focusSkill, context: session.context, persona: session.persona,
     buyerName: session.buyerName, buyerRole: session.buyerRole, status: session.status,
     exercise: session.exercise, assignmentId: session.assignmentId, parentSessionId: session.parentSessionId,
+    teamAssignment: session.teamAssignment ?? null, learningLessonId: session.learningLessonId ?? null,
     callType: session.callType ?? 'cold', liveCall: session.liveCall,
     buyerSettings: learning.normalizeBuyerSettings(session.buyerSettings),
+    practiceScore: callPracticeScore(session),
     createdAt: session.createdAt, updatedAt: session.updatedAt,
     learnerTurns: session.transcript.filter((turn) => turn.role === 'learner').length,
     assessment: session.assessment ? {
       summary: session.assessment.summary,
       prioritySkillId: session.assessment.prioritySkillId,
       illustrative: session.mode === 'walkthrough' || Boolean(session.assessment.illustrative),
+      transcriptionConcern: session.assessment.transcriptionConcern === true,
       skills: session.assessment.skills,
       objections: publicAssessment(session.assessment).objections,
       objectionsAvailable: publicAssessment(session.assessment).objectionsAvailable,
@@ -118,8 +126,10 @@ function publicSession(session) {
   delete copy.creationRequestId;
   delete copy.scenarioOverride;
   delete copy.workspaceGuidance;
+  delete copy.teamAssignmentSnapshot;
   copy.buyerSettings = learning.normalizeBuyerSettings(session.buyerSettings);
   copy.assessment = publicAssessment(copy.assessment);
+  copy.practiceScore = callPracticeScore(session);
   return copy;
 }
 
@@ -192,6 +202,7 @@ export async function createAppServer({
   reserveExternalRequest,
   liveTicketStore,
   onLiveEnded,
+  getTeams,
 } = {}) {
   if (hosted && !persistence) throw new Error('Hosted mode requires durable learner persistence.');
   if (persistence && (typeof persistence.readState !== 'function' || typeof persistence.writeState !== 'function')) throw new Error('The persistence adapter must provide readState and writeState.');
@@ -225,6 +236,11 @@ export async function createAppServer({
   if (!state.workspace || !Array.isArray(state.workspace.assignments)) state.workspace = createWorkspace();
   for (const assignment of state.workspace.assignments) assignment.buyerSettings = learning.normalizeBuyerSettings(assignment.buyerSettings);
   if (!Array.isArray(state.tools)) state.tools = [];
+  state.academyLearning = normalizeAcademyLearning(state.academyLearning);
+  state.academyLibrary = normalizeAcademyLibrary(state.academyLibrary);
+  // Reconcile genuine saved calls in memory; a read does not write or award
+  // course completion. A later normal mutation persists the additive state.
+  for (const session of state.sessions) state = recordAcademyCall(state, session, session.updatedAt ?? now());
   const csrfToken = injectedCsrfToken ?? randomBytes(32).toString('hex');
   const inFlight = new Map();
   const rateTimes = [];
@@ -306,6 +322,15 @@ export async function createAppServer({
     finally { if (inFlight.get(sessionId)?.promise === promise) inFlight.delete(sessionId); }
   }
 
+  function practiceGuidance(session) {
+    const selected = academyApi.references(`${session.context.offer} ${session.context.buyer} ${session.context.objective} ${session.focusSkill ?? ''}`);
+    // Keep only source metadata with the call. Notes are retrieved afresh, so
+    // deleting/disapproving a reference stops future requests from including it.
+    session.referencesUsed = selected.map(({ citationId, referenceId, title, url }) => ({ citationId, referenceId, title, url }));
+    const marketGuidance = session.market === 'b2c' ? '\nThis is consumer practice: respect the individual or household context, consent, personal priorities and an option to decline. Do not force an organizational buying committee into the situation.\n' : session.market === 'b2b' ? '\nThis is business-to-business practice: honor the supplied organizational context and decision participants without inventing a universal procurement process.\n' : '\nHonor the supplied business or consumer buyer context. Do not assume an organizational purchase when the buyer is an individual or household.\n';
+    return workspaceGuidance(session.workspaceGuidance ?? {}) + marketGuidance + referenceContext(selected);
+  }
+
   function createSession(body, override = {}) {
     const mode = body.mode ?? 'live';
     if (!['live', 'walkthrough'].includes(mode)) throw new HttpError(400, 'INVALID_MODE', 'Choose live practice or the example walkthrough.');
@@ -326,6 +351,10 @@ export async function createAppServer({
     if (focusSkill && !learning.SKILLS.some((skill) => skill.id === focusSkill || skill.skillId === focusSkill)) {
       throw new HttpError(400, 'INVALID_SKILL', 'Choose one of the four prototype skills.');
     }
+    if (body.market !== undefined && !['b2b', 'b2c'].includes(body.market)) throw new HttpError(400, 'INVALID_MARKET', 'Choose business or consumer practice.');
+    if (body.adaptiveDifficulty !== undefined && typeof body.adaptiveDifficulty !== 'boolean') throw new HttpError(400, 'INVALID_DIFFICULTY', 'Choose automatic difficulty or your own setting.');
+    const difficultyRecommendation = recommendDifficulty(state, state.sessions, { focusSkill, ...(body.adaptiveDifficulty === true && !assignment ? {} : { manualDifficulty: buyerSettings.difficulty }) });
+    if (body.adaptiveDifficulty === true && !assignment) buyerSettings = { ...buyerSettings, difficulty: difficultyRecommendation.difficulty };
     if (mode === 'walkthrough') {
       if (exercise === 'objection') throw new HttpError(400, 'LIVE_OBJECTION_REQUIRED', 'Custom objection practice uses the live AI buyer. The existing sample illustrates the full learning loop.');
       const fixture = learning.createWalkthroughSession({ stage, focusSkill });
@@ -360,12 +389,16 @@ export async function createAppServer({
       id: randomUUID(), mode: 'live', stage, scenarioId: scenario.id, focusSkill: focusSkill ?? scenario.focusSkill ?? scenario.focusSkillId ?? null,
       context, persona, buyerName: persona.name, buyerRole: persona.role, scenarioOverride: liveScenario,
       exercise, objectionText, assignmentId: assignment?.id ?? null, callType,
-      buyerSettings,
+      market: body.market ?? state.academyLearning.onboarding.market ?? null,
+      buyerSettings, difficultyRecommendation,
       workspaceGuidance: { playbook: state.workspace.playbook, rubricGuidance: state.workspace.rubricGuidance },
       transcript: [{ id: randomUUID(), role: 'buyer', text: liveScenario.openingLine, at: timestamp }],
       status: 'active', assessment: null, createdAt: timestamp, updatedAt: timestamp, requestIds: [],
     };
   }
+
+  const academyApi = createAcademyApi({ getState: () => state, setState: value => { state = value; }, persist, providerCall, createSession, publicSession, nextExercise, locked, isPracticeActive: () => liveManager?.isActive() ?? false });
+  const teamsApi = createTeamsApi({ getTeams, account, getState: () => state, setState: value => { state = value; }, persist, createSession, publicSession, nextExercise, academySnapshot: academyApi.snapshot, locked, isPracticeActive: () => liveManager?.isActive() ?? false });
 
   const server = http.createServer(async (req, res) => {
     const securityHeaders = {
@@ -402,9 +435,18 @@ export async function createAppServer({
         if (pathname === '/api/bootstrap' && req.method === 'GET') return json(200, {
           csrfToken, hosted, ...(hosted && account ? { account: { id: account.id, name: account.name, email: account.email, emailVerified: account.emailVerified === true }, accountAccess } : {}), settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: learning.LESSONS,
           profile: state.profile, sessions: state.sessions.map(sessionSummary).reverse(), nextExercise: nextExercise(),
+          academy: academyApi.snapshot(),
           workspace: state.workspace, voice: VOICE_CONFIG, live: { ...LIVE_CONFIG, maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds) },
           usage: { requestsToday: state.usage?.date === day() ? state.usage.requests : 0, dailyLimit: dailyRequestLimit },
         });
+        if (pathname === '/api/academy' || pathname.startsWith('/api/academy/')) {
+          const result = await academyApi.handle({ pathname, method: req.method, body: req.method === 'GET' ? {} : await bodyJson(req), query: parsed.searchParams });
+          return json(result.status, result.body);
+        }
+        if (pathname === '/api/teams' || pathname.startsWith('/api/teams/')) {
+          const result = await teamsApi.handle({ pathname, method: req.method, body: req.method === 'GET' ? {} : await bodyJson(req) });
+          return json(result.status, result.body);
+        }
         if (pathname === '/api/live/config' && req.method === 'GET') return json(200, { ...LIVE_CONFIG, maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds) });
         if (pathname === '/api/voice/config' && req.method === 'GET') return json(200, VOICE_CONFIG);
         if (pathname === '/api/voice/transcribe' && req.method === 'POST') {
@@ -445,10 +487,11 @@ export async function createAppServer({
               return { tool: publicTool(existing) };
             }
             if (state.tools.length >= 100) throw new HttpError(409, 'TOOL_HISTORY_LIMIT', 'This prototype holds 100 generated drafts. Clear tool history before creating more.');
-            const response = await providerCall({ system: request.system + workspaceGuidance(state.workspace), text: request.text, schema: request.schema, maxOutputTokens: 8192, temperature: 0.4 });
+            const selectedReferences = academyApi.references(`${request.inputs.offer} ${request.inputs.buyer} ${request.inputs.goal}`);
+            const response = await providerCall({ system: request.system + workspaceGuidance(state.workspace) + referenceContext(selectedReferences), text: request.text, schema: request.schema, maxOutputTokens: 8192, temperature: 0.4 });
             const document = validateDocument(response.data);
             if (!document) throw new ProviderError('TOOL_DOCUMENT_INVALID', 'The AI draft did not pass the document checks. Nothing was saved. Try the tool again.', 502);
-            const tool = { id: randomUUID(), kind: request.kind, inputs: request.inputs, document, draft: true, createdAt: now(), requestId: operationId, requestSignature: signature };
+            const tool = { id: randomUUID(), kind: request.kind, inputs: request.inputs, document, draft: true, referencesUsed: selectedReferences.map(({ citationId, referenceId, title, url }) => ({ citationId, referenceId, title, url })), createdAt: now(), requestId: operationId, requestSignature: signature };
             state.tools.push(tool);
             await persist();
             return { tool: publicTool(tool) };
@@ -550,9 +593,9 @@ export async function createAppServer({
         if (pathname === '/api/data' && req.method === 'DELETE') {
           if (inFlight.size || liveManager.isActive()) throw new HttpError(409, 'SESSION_BUSY', 'Finish the current response or live call before clearing your data.');
           const assignments = state.workspace.assignments.map((assignment) => ({ ...assignment, status: 'assigned', completedSessionId: null }));
-          state = { version: 1, profile: learning.createProfile(), sessions: [], usage: state.usage, tools: state.tools, workspace: { ...state.workspace, assignments } };
+          state = { ...state, version: 1, profile: learning.createProfile(), sessions: [], usage: state.usage, tools: state.tools, workspace: { ...state.workspace, assignments }, academyLearning: { ...state.academyLearning, reviewedCallIds: [], scheduledReviews: [], practiceEvents: [] }, academyLibrary: { ...state.academyLibrary, feedbackBookmarks: [] }, academyOperations: [] };
           await persist();
-          return json(200, { profile: state.profile, sessions: [], nextExercise: nextExercise() });
+          return json(200, { profile: state.profile, sessions: [], nextExercise: nextExercise(), academy: academyApi.snapshot() });
         }
         if (pathname === '/api/sessions' && req.method === 'POST') {
           const body = await bodyJson(req);
@@ -574,6 +617,7 @@ export async function createAppServer({
           if (!session) throw new HttpError(404, 'SESSION_NOT_FOUND', 'This saved practice could not be found.');
           const action = match[2];
           if (!action && req.method === 'GET') return json(200, { session: publicSession(session), profile: state.profile, nextExercise: nextExercise(session) });
+          if (req.method === 'POST' && ['message', 'assess', 'retry', 'live'].includes(action)) await teamsApi.authorizeSession(session);
           if (action === 'live' && req.method === 'POST') {
             if (inFlight.has(session.id)) throw new HttpError(409, 'SESSION_BUSY', 'Wait for the current response before connecting the live call.');
             const body = await bodyJson(req);
@@ -612,7 +656,7 @@ export async function createAppServer({
                 const transcript = [...session.transcript, turn];
                 const prompt = learning.buildBuyerPrompt({ scenario, context: session.context, profile: state.profile, focusSkill: session.focusSkill, buyerSettings: session.buyerSettings });
                 const response = await providerCall({
-                  system: (typeof prompt === 'string' ? prompt : prompt.system) + workspaceGuidance(session.workspaceGuidance ?? {}),
+                  system: (typeof prompt === 'string' ? prompt : prompt.system) + practiceGuidance(session),
                   // The authored opening is supplied in the scenario prompt. Start
                   // the API history with the learner's first turn (a user role).
                   messages: transcript.slice(1).map((item) => ({ role: item.role === 'buyer' ? 'assistant' : 'user', text: item.text })),
@@ -632,7 +676,7 @@ export async function createAppServer({
               try {
                 const prompt = learning.buildAssessorPrompt({ scenario: { ...scenario, focusSkill: session.focusSkill }, transcript: session.transcript, context: session.context });
                 const response = await providerCall({
-                  system: (typeof prompt === 'string' ? 'Assess only the learner transcript using the supplied rubric. Return the required JSON object.' : prompt.system) + workspaceGuidance(session.workspaceGuidance ?? {}),
+                  system: (typeof prompt === 'string' ? 'Assess only the learner transcript using the supplied rubric. Return the required JSON object.' : prompt.system) + practiceGuidance(session),
                   text: typeof prompt === 'string' ? prompt : prompt.text ?? prompt.prompt,
                   schema: learning.ASSESSMENT_SCHEMA ?? prompt.schema,
                   maxOutputTokens: 8192, temperature: 0.2,
@@ -648,8 +692,9 @@ export async function createAppServer({
                 session.updatedAt = now();
                 session.requestIds = [...(session.requestIds ?? []), `assess:${operationId}`].slice(-50);
                 state.profile = learning.updateProfile(state.profile, session);
+                state = recordAcademyCall(state, session, now());
                 await persist();
-                return { session: publicSession(session), profile: state.profile, nextExercise: nextExercise(session) };
+                return { session: publicSession(session), profile: state.profile, nextExercise: nextExercise(session), academy: academyApi.snapshot() };
               } catch (error) {
                 session.status = 'active';
                 await persist();
@@ -678,7 +723,7 @@ export async function createAppServer({
       res.end(req.method === 'HEAD' ? undefined : data);
     } catch (error) {
       if (error instanceof URIError) return json(400, { error: { code: 'INVALID_URL', message: 'This address could not be read.' } });
-      const known = error instanceof HttpError || error instanceof ProviderError || error instanceof VoiceError || error instanceof LiveError;
+      const known = error instanceof HttpError || error instanceof ProviderError || error instanceof VoiceError || error instanceof LiveError || isAcademyError(error) || isTeamsError(error);
       if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
       return json(known ? error.status : 500, { error: {
         code: known ? error.code : 'LOCAL_ERROR',
@@ -690,7 +735,8 @@ export async function createAppServer({
     getApiKey: key,
     reserveRequest: reserveProviderRequest,
     getSession: (sessionId) => state.sessions.find((session) => session.id === sessionId),
-    getSystemInstruction: (session) => learning.buildBuyerPrompt({ scenario: scenarioForSession(session), context: session.context, profile: state.profile, focusSkill: session.focusSkill, buyerSettings: session.buyerSettings }) + workspaceGuidance(session.workspaceGuidance ?? {}),
+    authorizeSession: session => teamsApi.authorizeSession(session),
+    getSystemInstruction: (session) => learning.buildBuyerPrompt({ scenario: scenarioForSession(session), context: session.context, profile: state.profile, focusSkill: session.focusSkill, buyerSettings: session.buyerSettings }) + practiceGuidance(session),
     saveTurn: async (sessionId, turn) => {
       const session = state.sessions.find((item) => item.id === sessionId);
       if (!session || session.assessment) throw new Error('Session unavailable');
@@ -724,6 +770,9 @@ export async function createAppServer({
   });
   liveManager.attach(server);
   server.closeLiveCalls = () => liveManager.close();
+  server.authorizeLiveSessions = async () => {
+    for (const session of state.sessions) if (liveManager.isActive(session.id)) await teamsApi.authorizeSession(session);
+  };
   server.requestTimeout = 60000;
   server.headersTimeout = 15000;
   server.keepAliveTimeout = 5000;

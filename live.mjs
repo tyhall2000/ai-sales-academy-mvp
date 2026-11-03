@@ -55,6 +55,7 @@ export function createLiveManager({
   maxCallSeconds = LIVE_CONFIG.maxCallSeconds,
   allowedOrigins,
   liveTicketStore,
+  authorizeSession,
 } = {}) {
   const tickets = new Map();
   const localServer = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
@@ -107,6 +108,11 @@ export function createLiveManager({
         if (active) return deny(socket, 409);
         const session = getSession(ticket.sessionId);
         if (!session || session.mode !== 'live' || session.assessment || session.status !== 'active') return deny(socket, 409);
+        try { if (authorizeSession) await authorizeSession(session); }
+        catch (error) { return deny(socket, [403, 404, 409].includes(error?.status) ? error.status : 503); }
+        // Authorization can await storage. Another upgrade may have acquired
+        // the single active-call reservation while it was being checked.
+        if (active) return deny(socket, 409);
         const reservation = { sessionId: session.id, connecting: true };
         active = reservation;
         try { await reserveRequest(); }

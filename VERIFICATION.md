@@ -1,6 +1,6 @@
 # Prototype verification
 
-**Latest review — 2 November 2026:** The application security and design update is live. The dated section at the end records the fixes, database/secret checks, adversarial tests, and remaining trust boundaries. Earlier release and migration checks below remain historical evidence.
+**Latest feature expansion — 2 November 2026:** Learning, scenario/reference libraries, progress, shared teams, and task-based navigation have passed local and native Supabase checks. The newest hosted release is pending final publication and checks. The dated feature record at the end separates this evidence from earlier release and migration checks.
 
 **Migration complete — 20 October 2026:** Supabase Free is live and verified at https://ai-sales-academy-mvp.vercel.app. Copy integrity, existing Google profile preservation, hosted account/isolation/history checks, and voice release checks passed. The Neon archive remains locked against new database connections. Email delivery still awaits a verified sender, the owner is unassigned, and human microphone/speaker testing remains a separate limitation. The 19 October checks below are historical evidence; the dated migration record at the end contains the new release and recovery evidence.
 
@@ -153,3 +153,23 @@ The free public demo can still have its shared allowance exhausted through other
 The server database connection remains a privileged trust boundary; this review did not replace it with a separate restricted runtime role or audit all cloud-account administration settings. Future changes to database access, shared teams, RAG, or model tools require new authorization tests. Model responses and semantic coaching can still be wrong or manipulated despite transcript-evidence checks.
 
 Keep confidential, personal, and real customer records out of the current demonstration. Google's unpaid-service terms describe product-improvement processing and possible human review and instruct users not to submit sensitive, confidential, or personal information: https://aistudio.google.com/docs/terms#data-use-unpaid . No paid provider plan, additional security service, or new data source was enabled by this update.
+
+## Feature expansion and navigation — 2 November 2026
+
+### Functional scope
+
+Added private learning preferences, a ten-question knowledge check, eight original draft B2B/B2C courses, 16 lessons with examples/exercises and 48 quiz questions, saved/AI-generated scenarios, automatic or manual difficulty, permissioned reference notes with bounded lexical retrieval, 1/3/7-day practice reviews, retained-strength reviews, exact-transcript bookmarks, and private self-reported outcomes/confidence.
+
+The formative practice score is calculated from four equally weighted observed skill statuses. Unknown skills prevent a numeric score; quizzes, self-reported outcomes, and model-provided aggregate numbers cannot increase it. This is a prototype rubric, not validated sales readiness or a revenue prediction.
+
+Shared Teams use separate server-only tables for teams, memberships, hashed invitations, versioned assignments, and explicitly shared submissions. Joining is pending until owner approval. Owners manage team membership; managers assign practice and review explicitly shared results. Personal history is not available through team controls. Summary sharing contains skill statuses; transcript/detailed-feedback sharing requires an additional choice. Withdrawal clears shared content, and removal also revokes submissions. Membership and assignment versions are rechecked before further team practice and before live-provider admission, with active-call revocation checked during hosted session monitoring.
+
+### Verification
+
+- Full regression: **274 tests total; 269 passed, zero failures, five opt-in database cases skipped**. This includes new cross-workspace, role/identity-forgery, exact-evidence, CSRF/origin, reference-scope, sharing-consent, stale-version, ticket-revocation, buffered voice-save, and navigation tests.
+- Separate native Supabase Teams suite: **14/14 passed**, including real pending/approval, assigned practice validation, sharing, withdrawal, and cascade cleanup. The existing five workspace fingerprints were unchanged. Supabase reports PostgreSQL 17.11. All **19** Academy tables have RLS and no effective table/column access for browser/API roles. New schema security is applied transactionally, with indexes for ownership, memberships, assignments, and shared-result queries.
+- Real Google provider flow: four fictional requests generated a new saved scenario, produced two buyer replies, and saved transcript-checked coaching with an approved reference note. The dashboard recorded the completed practice. Only two skills were observed, so the overall numeric score correctly remained absent. The isolated local test data was removed; real learner profiles were not modified.
+- Browser checks: saved learning preferences, exercise notes, quiz grading/completion, a saved B2C scenario opening the existing voice studio, call resume after reload, owner team creation/playbook, pending learner join, explicit owner approval, a targeted assigned call, and role-specific screens. Team checks used exact-tagged disposable profiles and verified cleanup afterward.
+- Desktop and actual 390-pixel phone viewport checks: six persistent task destinations, contextual navigation, mobile drawer/focus behavior, compact native B2B/B2C course selection, complete tab labels, back navigation, and no horizontal page overflow (375-pixel content width including the scrollbar). Temporary viewport overrides were reset. Unsaved lesson reflections survive switching courses.
+
+No dependencies, paid services, new provider keys, or OAuth settings were added. Existing email-sender and platform-owner setup remain intentionally deferred. Human microphone/speaker quality and curriculum expert validation are not established by these checks. Newest hosted publication and post-release checks are pending below.

@@ -60,13 +60,15 @@ function busy(active, title = 'Getting ready…', description = 'This can take a
 function showView(name, { keepNotice = false } = {}) {
   stopListening();
   window.AcademyFeatures?.onViewChange?.(name);
+  window.AcademyLearning?.onViewChange?.(name);
+  window.AcademyTeams?.onViewChange?.(name);
   if (name !== 'session') globalThis.speechSynthesis?.cancel();
   state.view = name;
   document.body.dataset.view = name;
   $$('.view').forEach(view => { view.hidden = view.id !== `${name}-view`; });
-  const navigation = ['plan', 'history', 'objections', 'toolkit', 'manager'].includes(name) ? name : 'practice';
+  const navigation = ['plan', 'history', 'objections', 'toolkit', 'manager', 'learning', 'teams'].includes(name) ? name : 'practice';
   $$('.nav-item').forEach(item => {
-    const active = item.dataset.nav === navigation;
+    const active = item.dataset.nav === navigation || (item.id === 'learning-center-nav' && navigation === 'learning') || (item.id === 'teams-nav' && navigation === 'teams');
     item.classList.toggle('active', active);
     if (active) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
   });
@@ -74,6 +76,7 @@ function showView(name, { keepNotice = false } = {}) {
   if (!keepNotice) notice('');
   window.scrollTo({ top: 0, behavior: 'auto' });
   $('#main').focus({ preventScroll: true });
+  window.AcademyNavigation?.onViewChange?.(name);
 }
 
 function rememberDraft() {
@@ -171,14 +174,14 @@ function configureHostedCopy() {
   text('.local-label', 'HOSTED DEMO');
   text('.footer-local', account ? 'YOUR ACCOUNT WORKSPACE' : 'PRIVATE DEMO WORKSPACE');
   text('.call-privacy', `Microphone audio streams to Google during the call. Transcripts are stored by the hosted app in ${account ? 'your private account workspace' : 'this browser’s private demo workspace'}; audio is not stored by this app. Use fictional details. Headphones help prevent echo.`);
-  text('#manager-view .page-heading .lead', account ? 'Set a working playbook and create focused assignments in your private account workspace.' : 'Set a working playbook and create focused assignments in this browser’s private demo workspace.');
+  text('#manager-view .page-heading .lead', 'Keep a personal playbook and create exercises for your own practice. Shared assignments live in Teams.');
   text('.manager-scope > span', account ? '[ YOUR ACCOUNT ]' : '[ PRIVATE DEMO ]');
-  text('.manager-scope > p', account ? 'Your account has a private workspace. The hosted app saves your playbook, assignments, and practice history separately from other accounts. Shared team workspaces are not included yet.' : 'This browser has its own private demo workspace. The hosted app stores your playbook, assignments, and practice history separately from other demo visitors. Separate team accounts are not included yet.');
+  text('.manager-scope > p', account ? 'These notes and exercises belong to your private account workspace. To invite members, assign team practice, or review explicitly shared results, open Teams.' : 'These notes and exercises belong to this private demo workspace. Sign in online and open Teams for shared practice.');
   text('#manager-form .panel-heading .eyebrow', '01 / YOUR PRACTICE CONTEXT');
   text('#settings-title', 'Your demo AI connection.');
   text('#settings-dialog .dialog-description', 'The demo owner manages the AI connection on the server. The API key is never sent to this browser or included in your call history.');
   text('#reset-title', account ? 'Clear your practice history?' : 'Clear this demo’s practice history?');
-  text('#reset-dialog .dialog-description', `This removes the saved conversations, assessments, and provisional learner profile for ${account ? 'your account' : 'this browser’s private demo workspace'}. Other ${account ? 'accounts' : 'visitors’ workspaces'} and the demo AI connection are unchanged.`);
+  text('#reset-dialog .dialog-description', `This clears ${account ? 'your' : 'this demo’s'} conversations, assessments, transcript bookmarks, and call-derived progress. Your course progress, saved scenarios, reference notes, and documents stay saved. Results already shared with a team must be withdrawn from Teams separately.`);
   text('#reset-dialog [data-action=confirm-reset]', 'Clear my practice history');
 }
 
@@ -278,7 +281,7 @@ async function signOut() {
     const response = await fetch('/api/auth/sign-out', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     if (!response.ok) throw new Error('Sign out could not finish. Please try again.');
     announceAuthChange();
-    state.account = null; state.profile = null; state.sessions = []; state.session = null; state.activeSession = null; state.drafts.clear();
+    state.account = null; state.profile = null; state.academy = null; state.sessions = []; state.session = null; state.activeSession = null; state.drafts.clear();
     redirectToLogin();
   } catch (error) { notice(error.message || 'Sign out could not finish. Please try again.', true); }
   finally { button.disabled = false; $('#account-sign-out-label').textContent = 'Sign out'; }
@@ -293,6 +296,7 @@ async function bootstrap() {
     state.lessons = result.lessons || [];
     state.scenarios = result.scenarios || [];
     state.profile = result.profile;
+    state.academy = result.academy ?? null;
     state.sessions = newestFirst(result.sessions || []);
     state.nextExercise = result.nextExercise;
     state.studioNextExercise = result.nextExercise;
@@ -307,6 +311,9 @@ async function bootstrap() {
     renderHistory();
     renderStudio();
     window.AcademyFeatures?.onBootstrap?.();
+    window.AcademyLearning?.onBootstrap?.(result.academy);
+    window.AcademyTeams?.onBootstrap?.();
+    await window.AcademyNavigation?.onBootstrap?.();
     setAppVisibility(true);
     if (!state.settings.keyConfigured) notice(state.hosted ? 'Your studio is ready. The demo owner needs to connect AI for live practice; you can explore the clearly labeled sample below.' : 'Your studio is ready. Connect a free AI key for live practice, or explore the clearly labeled sample below.');
   } catch (error) {
@@ -349,6 +356,7 @@ function updateEnvelope(result) {
   if (result.session) state.session = result.session;
   if (result.profile) state.profile = result.profile;
   if (result.nextExercise) state.nextExercise = result.nextExercise;
+  if (result.academy) { state.academy = result.academy; window.AcademyLearning?.onEnvelope?.(result.academy); }
   if (result.session) {
     state.sessions = newestFirst([result.session, ...state.sessions.filter(session => session.id !== result.session.id)]);
     if (result.session.mode === 'live') {
@@ -360,6 +368,7 @@ function updateEnvelope(result) {
     renderHistory();
     renderStudio();
   }
+  window.AcademyNavigation?.onEnvelope?.(result.academy);
 }
 
 async function startSession(event, walkthrough = false) {
@@ -407,6 +416,7 @@ function renderBuyerBrief(session) {
   $('#brief-background-label').hidden = !background;
   const approach = { friendly: 'Build on their openness. Ask questions before assuming fit.', neutral: 'Earn their attention with a relevant question and a clear reason for calling.', skeptical: 'Acknowledge their caution. Clarify the concern and offer only supportable evidence.' }[options.attitude] || 'Earn their attention with a relevant question and a clear reason for calling.';
   $('#brief-approach').textContent = `${approach} ${options.difficulty === 'advanced' ? 'Expect layered concerns and requests for specifics.' : options.difficulty === 'beginner' ? 'You have more room to explore and recover.' : 'Expect practical questions and realistic resistance.'}`;
+  if (session.difficultyRecommendation?.source === 'automatic') $('#brief-approach').textContent += ` Automatic level: ${session.difficultyRecommendation.reason}`;
 }
 
 function transcriptHTML(transcript = []) {
@@ -856,6 +866,7 @@ window.AcademyCore = Object.freeze({
   getState: () => state, api, showView, notice, fieldError, busy, updateEnvelope,
   renderSession, renderFeedback, renderCallState, renderHistory, rememberDraft,
   openSettings, requestId, escapeHTML, skillName, stopListening, assessSession, buyerSettingsFromForm,
+  openPlan, renderPlan, openSession,
   addViews: names => Object.assign(viewNames, names),
 });
 $('#account-toggle').addEventListener('click', () => {

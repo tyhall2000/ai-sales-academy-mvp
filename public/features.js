@@ -98,9 +98,13 @@
     core.busy(true, 'Preparing your practice…', 'Your buyer will use this scenario and the selected learning focus.');
     try {
       const result = await request('/api/sessions', { ...payload, mode: 'live', requestId: feature.launch.requestId });
-      feature.launch = null; core.updateEnvelope(result); core.renderSession(); core.showView('session');
-      window.AcademyCallStudio?.show(feature.voiceEnabled);
+      feature.launch = null; launchSessionResponse(result, { voice: feature.voiceEnabled });
     } finally { core.busy(false); }
+  }
+  function launchSessionResponse(result, { voice: voiceMode = false } = {}) {
+    core.rememberDraft(); voice.stop(); feature.voiceEnabled = voiceMode === true;
+    core.updateEnvelope(result); core.renderSession(); core.showView('session');
+    window.AcademyCallStudio?.show(feature.voiceEnabled);
   }
   async function startObjection(event) {
     event.preventDefault(); errorAt('objection-error', '');
@@ -211,9 +215,9 @@
   el('start-button').addEventListener('click', () => { feature.voiceEnabled = false; });
   el('start-voice-practice').addEventListener('click', () => { feature.voiceEnabled = true; el('scenario-form').requestSubmit(); });
   el('voice-mode-toggle').addEventListener('click', () => { if (state().sending || feature.uploading) return; feature.voiceEnabled = !feature.voiceEnabled; if (!feature.voiceEnabled) voice.stop(); paintVoice(); });
-  core.addViews({ objections: 'Objection lab', toolkit: 'Sales toolkit', manager: 'Manager workspace' });
+  core.addViews({ objections: 'Objection lab', toolkit: 'Sales toolkit', manager: 'Personal playbook' });
   window.AcademyFeatures = Object.freeze({
-    open, onBootstrap: configure, onSession: paintVoice, onFeedback,
+    open, launchSessionResponse, onBootstrap: configure, onSession: paintVoice, onFeedback,
     onSessionStarted: () => { paintVoice(); window.AcademyCallStudio?.show(feature.voiceEnabled); },
     onBuyerReply: () => {}, isVoiceEnabled: () => false,
     onViewChange: name => { if (name !== 'session') { voice.stop(); window.AcademyCallStudio?.leave(); } }, stopVoice: () => voice.stop(),
