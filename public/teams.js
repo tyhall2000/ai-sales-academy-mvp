@@ -37,14 +37,23 @@
       if (model.teamId && model.teams.some(t => t.id === model.teamId)) accept(await core.api(`/api/teams/${encodeURIComponent(model.teamId)}`));
       else if (model.teamId) { clearInvite(); model.teamId = null; model.detail = null; }
       render(); status('Team information loaded.');
-    } catch (err) { if (['TEAM_LOGIN_REQUIRED', 'TEAM_AUTH_REQUIRED'].includes(err.code)) model.loginRequired = true; clearInvite(); model.detail = null; model.teamId = null; render(); error(err); }
+    } catch (err) {
+      const needsAccount = ['TEAM_LOGIN_REQUIRED', 'TEAM_AUTH_REQUIRED'].includes(err.code);
+      if (needsAccount) model.loginRequired = true;
+      clearInvite(); model.detail = null; model.teamId = null; render();
+      // Needing an account is an expected state here, not a failure: the panel
+      // render already explains it, so it reads as information rather than an
+      // error banner. A real failure still goes to the error channel.
+      if (needsAccount) { error(''); status(err?.message || ''); }
+      else { status(''); error(err); }
+    }
     finally { model.loading = false; $('teams-refresh').disabled = false; }
   }
   async function selectTeam(id) {
     if (model.loading || model.pending) return;
     clearInvite(); model.editAssignmentId = null; model.loading = true; error(''); status('Opening team…');
     try { const result = await core.api(`/api/teams/${encodeURIComponent(id)}`); accept(result); model.panel = 'overview'; model.assignmentId = null; render(); status('Team opened.'); }
-    catch (err) { clearInvite(); model.detail = null; model.teamId = null; render(); error(err); }
+    catch (err) { clearInvite(); model.detail = null; model.teamId = null; render(); status(''); error(err); }
     finally { model.loading = false; }
   }
   async function refreshDetail(message = 'Saved.') { if (model.teamId) accept(await core.api(`/api/teams/${encodeURIComponent(model.teamId)}`)); render(); status(message); }

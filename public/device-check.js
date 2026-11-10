@@ -22,7 +22,7 @@
     let devicesMessage = 'Your browser’s default devices are selected. Microphone names appear after permission.';
     let tonePlayed = false;
     container.classList.add('device-check');
-    container.innerHTML = `<div class="device-check-heading"><div><p class="eyebrow">PRE-CALL CHECK</p><h3>Sound check</h3></div><span class="device-check-local">On your device</span></div>
+    container.innerHTML = `<div class="device-check-heading"><div><p class="eyebrow">Pre-call check</p><h3>Your microphone and speaker</h3></div><span class="device-check-local">On your device</span></div>
       <p class="device-check-intro">These checks stay on this device. Nothing is sent to Google or saved.</p>
       <div class="device-check-row"><label for="${prefix}-input">Microphone</label><select id="${prefix}-input" data-device="input"><option value="">System default microphone</option></select><div class="device-check-actions"><button type="button" class="secondary" data-device="mic">Check microphone</button><meter data-device="meter" min="0" max="1" value="0" aria-label="Microphone input level">0</meter></div><p data-device="mic-status" role="status" aria-live="polite"></p></div>
       <div class="device-check-row"><label for="${prefix}-output">Speaker</label><select id="${prefix}-output" data-device="output"><option value="">System default speaker</option></select><div class="device-check-actions"><button type="button" class="secondary" data-device="tone">Play test tone</button><button type="button" class="secondary" data-device="heard" disabled>I heard it</button></div><p data-device="speaker-status" role="status" aria-live="polite"></p></div>

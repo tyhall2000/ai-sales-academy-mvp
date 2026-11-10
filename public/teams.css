@@ -1,46 +1,44 @@
 #teams-nav { width:100%; flex-shrink:0; margin-top:10px; }
 .teams-view { min-width:0; }
-.teams-scope { padding:15px 18px; border-left:2px solid var(--accent); background:#162b35; color:#abc6d2; font-size:12px; line-height:1.85; }
-.teams-status { min-height:1.8em; margin:18px 0; font-size:12px; color:#b7dce3; line-height:1.8; }
+.teams-scope { padding:15px 18px; border-left:2px solid var(--accent); background:var(--surface); color:var(--ink-body); font-size:12px; line-height:1.85; }
+.teams-status { min-height:1.8em; margin:18px 0; font-size:12px; color:var(--ink-body); line-height:1.8; }
 .teams-layout { display:grid; grid-template-columns:minmax(240px,.65fr) minmax(0,1.8fr); gap:25px; align-items:start; }
 .teams-card { padding:25px; min-width:0; }
 .teams-card h2 { font-size:25px; font-weight:550; line-height:1.4; letter-spacing:-.6px; }
 .teams-card h3 { font-size:20px; font-weight:550; line-height:1.5; letter-spacing:-.4px; }
 .teams-card h4 { font-size:16px; font-weight:550; line-height:1.6; margin:0; }
-.teams-note { color:#9eb9c8; font-size:11px; line-height:1.9; margin:15px 0; }
-.teams-empty { color:#abc5d1; font-size:13px; line-height:1.9; padding:25px 0; }
-.teams-choice { width:100%; background:none; border-top:1px solid var(--line); padding:18px 0; text-align:left; margin-top:15px; color:#b7cfda; }
+.teams-note { color:var(--ink-muted); font-size:11px; line-height:1.9; margin:15px 0; }
+.teams-empty { color:var(--ink-body); font-size:13px; line-height:1.9; padding:25px 0; }
+.teams-choice { width:100%; background:none; border-top:1px solid var(--line); padding:18px 0; text-align:left; margin-top:15px; color:var(--ink-body); }
 .teams-choice strong { display:block; font-size:14px; font-weight:550; line-height:1.7; }
-.teams-choice span { display:block; font-size:11px; line-height:1.8; color:#99b6c5; margin-top:5px; }
+.teams-choice span { display:block; font-size:11px; line-height:1.8; color:var(--ink-muted); margin-top:5px; }
 .teams-choice.selected strong { color:var(--accent); }
 .teams-spaced { margin-top:27px; padding-top:20px; border-top:1px solid var(--line); }
-.teams-card summary { cursor:pointer; color:#c3dbe2; font-size:13px; line-height:1.8; }
+.teams-card summary { cursor:pointer; color:var(--ink-body); font-size:13px; line-height:1.8; }
 .teams-card form > .button { margin-top:22px; }
 .teams-tabs { display:flex; flex-wrap:wrap; gap:5px 20px; border-bottom:1px solid var(--line); margin:25px 0; }
-.teams-tabs button { padding:11px 1px; background:none; border-bottom:2px solid transparent; color:#9cb9c9; font-size:13px; line-height:1.7; }
+.teams-tabs button { padding:11px 1px; background:none; border-bottom:2px solid transparent; color:var(--ink-muted); font-size:13px; line-height:1.7; }
 .teams-tabs button[aria-selected=true] { color:var(--accent); border-color:var(--accent); }
 .teams-form-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; }
 .teams-actions { display:flex; align-items:center; gap:15px; flex-wrap:wrap; margin-top:20px; }
 .teams-record { padding-top:23px; margin-top:25px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
-.teams-record p { font-size:12px; line-height:1.9; color:#aec9d5; margin-top:12px; }
-.teams-record .eyebrow { font-size:10px; color:#98c4d0; }
-.teams-record .teams-note { font-size:11px; }
+.teams-record p { font-size:12px; line-height:1.9; color:var(--ink-body); margin-top:12px; }.teams-record .teams-note { font-size:11px; }
 .teams-member-form { display:grid; grid-template-columns:minmax(120px,1fr) auto; align-items:end; gap:20px; max-width:650px; }
 .teams-member-form .teams-actions { margin-bottom:4px; }
 .teams-invite { padding-top:25px; margin-top:30px; border-top:1px solid var(--line); }
 .teams-boundary { padding-top:25px; margin-top:30px; border-top:1px solid var(--line); }
-.teams-boundary p { color:#a9c3d0; font-size:12px; line-height:1.9; margin-top:15px; }
-.teams-prewrap { white-space:pre-wrap; color:#b3cdd7; font-size:13px; line-height:1.9; margin-top:20px; overflow-wrap:anywhere; }
-.teams-checkbox { display:flex; align-items:flex-start; gap:12px; color:#b5d0db; font-size:12px; line-height:1.9; margin-top:25px; }
+.teams-boundary p { color:var(--ink-body); font-size:12px; line-height:1.9; margin-top:15px; }
+.teams-prewrap { white-space:pre-wrap; color:var(--ink-body); font-size:13px; line-height:1.9; margin-top:20px; overflow-wrap:anywhere; }
+.teams-checkbox { display:flex; align-items:flex-start; gap:12px; color:var(--ink-body); font-size:12px; line-height:1.9; margin-top:25px; }
 .teams-checkbox input { flex:none; width:17px; height:17px; padding:0; margin:3px 0 0; accent-color:var(--accent); }
 .teams-shared-skills { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:20px; }
-.teams-shared-skills > span { font-size:12px; color:#9fc4d2; line-height:1.8; }
-.teams-shared-skills strong { display:block; font-size:12px; font-weight:500; color:#cadfe5; }
+.teams-shared-skills > span { font-size:12px; color:var(--ink-body); line-height:1.8; }
+.teams-shared-skills strong { display:block; font-size:12px; font-weight:500; color:var(--ink-body); }
 .teams-coaching { padding:16px 0; border-bottom:1px solid var(--line); }
-.teams-coaching strong { color:#c4dce3; font-size:12px; line-height:1.9; }
+.teams-coaching strong { color:var(--ink-body); font-size:12px; line-height:1.9; }
 .teams-transcript { margin-top:24px; }
-.teams-transcript > div { border-left:2px solid #466f80; padding:10px 15px; margin:15px 0; background:#142934; }
-.teams-transcript span { color:#90bdcc; font-size:10px; }
-.teams-transcript p { color:#bdd6df; font-size:12px; line-height:1.9; margin-top:7px; }
+.teams-transcript > div { border-left:2px solid var(--a-40); padding:10px 15px; margin:15px 0; background:var(--surface); }
+.teams-transcript span { color:var(--ink-muted); font-size:10px; }
+.teams-transcript p { color:var(--ink-body); font-size:12px; line-height:1.9; margin-top:7px; }
 @media(max-width:1100px) { .teams-layout { grid-template-columns:1fr; } .teams-sidebar { display:block; } }
-@media(max-width:760px) { .teams-card { padding:22px 19px; } .teams-form-row,.teams-member-form { grid-template-columns:1fr; gap:0; } .teams-shared-skills { grid-template-columns:1fr; } .teams-tabs { gap:0 15px; } .teams-tabs button { font-size:12px; } .teams-actions .button { font-size:12px; } .teams-scope { font-size:11px; } }
+@media(max-width:760px) { .teams-card { padding:22px 19px; } .teams-form-row,.teams-member-form { grid-template-columns:1fr; gap:0; } .teams-shared-skills { grid-template-columns:1fr; } .teams-tabs { gap:0 15px; } .teams-tabs button { font-size:12px; }.teams-scope { font-size:11px; } }

@@ -1,0 +1,172 @@
+/* ==========================================================================
+   AI Sales Academy — design tokens
+   --------------------------------------------------------------------------
+   The single source of colour, type, spacing and elevation for every page
+   (marketing, account, Academy workspace and owner console).
+
+   Direction: light, open, professional. Off-white canvas, white panels,
+   charcoal text, restrained light-blue accents. Blue marks actions, selection
+   and focus — it never becomes the surface of the page.
+
+   This file loads FIRST on every page. The sheets that follow it describe
+   layout and behaviour and read colour from here, so a surface cannot drift
+   away from the system by inventing its own hex value.
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* --- Neutral ramp -------------------------------------------------------
+     A single cool-grey ramp. Everything neutral comes from these nine steps,
+     which is what keeps unrelated panels looking related. */
+  --n-00: #ffffff;
+  --n-05: #fafbfc;
+  --n-10: #f6f7f9;
+  --n-15: #f1f3f6;
+  --n-20: #e9edf2;
+  --n-30: #dde2e9;
+  --n-40: #c7cfda;
+  --n-50: #9aa5b4;
+  --n-60: #626e7d;
+  --n-70: #4a5564;
+  --n-80: #2f3a48;
+  --n-90: #1f2733;
+
+  /* --- Accent ramp (light blue) ------------------------------------------
+     Used for actions, selection, focus and links. The tinted steps carry
+     meaning on white; the strong steps carry text contrast. */
+  --a-05: #f3f8fc;
+  --a-10: #e8f1f9;
+  --a-20: #d5e6f3;
+  --a-30: #bcd7ec;
+  --a-40: #8fbbdc;
+  --a-50: #5d97c4;
+  --a-60: #3a7aab;
+  --a-70: #2f6f9f;
+  --a-80: #235c85;
+  --a-90: #1b4b6e;
+
+  /* --- Status ------------------------------------------------------------ */
+  --danger-soft: #fdf2f2;
+  --danger-line: #e8c4c4;
+  --danger: #b2434b;
+  --danger-ink: #8f343c;
+
+  --positive-soft: #eff7f1;
+  --positive-line: #c3dfcb;
+  --positive: #3f7d55;
+  --positive-ink: #2f6341;
+
+  --caution-soft: #fdf6ec;
+  --caution-line: #e8d4b0;
+  --caution: #8a6428;
+  --caution-ink: #6f5020;
+
+  /* --- Semantic surfaces -------------------------------------------------- */
+  --canvas: var(--n-10);          /* the page behind everything */
+  --surface: var(--n-00);         /* panels, cards, dialogs */
+  --surface-sunken: var(--n-15);  /* navigation rail, inset wells, asides */
+  --surface-raised: var(--n-05);  /* subtle lift inside a panel */
+  --surface-accent: var(--a-10);  /* informational / selected tint */
+  --surface-quiet: var(--n-20);   /* chips, meters, track backgrounds */
+
+  /* --- Semantic ink ------------------------------------------------------- */
+  --ink: var(--n-90);             /* headings */
+  --ink-body: var(--n-80);        /* body copy */
+  --ink-muted: var(--n-70);       /* secondary copy, labels */
+  --ink-faint: var(--n-60);       /* captions, fine print, placeholders */
+  --ink-accent: var(--a-80);      /* text on an accent tint, links */
+  --ink-inverse: var(--n-00);
+
+  /* --- Semantic lines ----------------------------------------------------- */
+  --line: var(--n-30);
+  --line-strong: var(--n-40);
+  --line-quiet: var(--n-20);
+  --line-accent: var(--a-30);
+
+  /* --- Focus -------------------------------------------------------------- */
+  --focus: var(--a-60);
+  --focus-ring: 0 0 0 3px #3a7aab38;
+
+  /* --- Elevation ----------------------------------------------------------
+     Light and restrained. A workspace reads better with borders than shadow. */
+  --shadow-sm: 0 1px 2px #1f273308;
+  --shadow: 0 2px 8px #1f27330d;
+  --shadow-lg: 0 12px 32px #1f273314;
+  --shadow-dialog: 0 24px 64px #1f27332e;
+
+  /* Scrims behind dialogs, drawers and busy overlays. */
+  --scrim: #1f273359;
+  --scrim-light: #f6f7f9e6;
+
+  /* --- Radii --------------------------------------------------------------- */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* --- Type ----------------------------------------------------------------
+     One scale for every page. Page titles stay at a workspace size: this is a
+     tool people use daily, not a landing page, so headings guide rather than
+     shout. Letter-spacing is restrained; the old display tracking collapsed
+     words together at large sizes. */
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+
+  --text-display: clamp(26px, 2.4vw, 32px);  /* page h1 */
+  --text-hero: clamp(32px, 4vw, 48px);       /* marketing only */
+  --text-h2: 19px;
+  --text-h3: 16px;
+  --text-lead: 15px;
+  --text-body: 14.5px;
+  --text-small: 13px;
+  --text-tiny: 12px;
+  --text-eyebrow: 11.5px;
+
+  --tracking-display: -0.02em;
+  --tracking-heading: -0.012em;
+  --tracking-eyebrow: 0.08em;
+
+  --leading-tight: 1.2;
+  --leading-heading: 1.3;
+  --leading-body: 1.6;
+
+  /* --- Spacing -------------------------------------------------------------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 56px;
+
+  /* --- Controls --------------------------------------------------------------
+     Consistent control metrics are most of what makes a set of pages feel like
+     one product. */
+  --control-height: 38px;
+  --control-height-sm: 32px;
+  --control-padding: 0 16px;
+  --field-padding: 10px 12px;
+
+  /* ==========================================================================
+     Legacy aliases
+     --------------------------------------------------------------------------
+     The original sheets were authored against a dark palette through these
+     names. Pointing them at the light system means every rule that already
+     used a variable is correct here, instead of needing a per-selector patch.
+     ========================================================================== */
+  --bg: var(--canvas);
+  --surface-legacy: var(--surface);
+  --raised: var(--surface-sunken);
+  --ink-legacy: var(--ink);
+  --muted: var(--ink-muted);
+  --dim: var(--ink-faint);
+  --line-soft: var(--line-quiet);
+  --accent: var(--a-70);
+  --cyan: var(--a-70);
+  --sky: var(--a-70);
+  --red: var(--danger);
+}
