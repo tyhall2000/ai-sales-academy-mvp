@@ -94,7 +94,7 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     // Validation reuses the exact bounded saved-scenario input contract. The
     // returned candidate is not persisted and does not count as generated work.
     const { result: candidate } = library.saveScenario(state, {
-      ...Object.fromEntries(['offerId','buyerId','companyId','callSourceId','objectionIds','parentScenarioId'].filter(key => body[key] !== undefined).map(key => [key, body[key]])),
+      ...Object.fromEntries(['offerId','buyerId','companyId','callSourceId','objectionIds','parentScenarioId','folderId'].filter(key => body[key] !== undefined).map(key => [key, body[key]])),
       title: 'New fictional practice', market: body.market ?? profile.market ?? 'b2b',
       callType: body.callType ?? 'cold',
       focusSkill: body.focusSkill ?? dashboard.recommendations?.focusSkill ?? 'opening',
@@ -130,7 +130,7 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
       try {
         // The model supplies a new fictional situation, never permission to
         // change the user's selected market, difficulty or learning target.
-        saved = library.saveScenario(getState(), { ...Object.fromEntries(['offerId','buyerId','companyId','callSourceId','objectionIds','parentScenarioId'].filter(key => candidate[key] !== undefined).map(key => [key, candidate[key]])), title: raw?.title, context: { offer: candidate.context.offer, buyer: candidate.buyerId ? candidate.context.buyer : raw?.context?.buyer, objective: candidate.context.objective }, market: candidate.market, callType: candidate.callType, focusSkill: candidate.focusSkill, buyerSettings: { background: raw?.buyerSettings?.background, attitude: candidate.buyerSettings.attitude, difficulty: candidate.buyerSettings.difficulty } }, timestamp());
+        saved = library.saveScenario(getState(), { ...Object.fromEntries(['offerId','buyerId','companyId','callSourceId','objectionIds','parentScenarioId','folderId'].filter(key => candidate[key] !== undefined).map(key => [key, candidate[key]])), title: raw?.title, context: { offer: candidate.context.offer, buyer: candidate.buyerId ? candidate.context.buyer : raw?.context?.buyer, objective: candidate.context.objective }, market: candidate.market, callType: candidate.callType, focusSkill: candidate.focusSkill, buyerSettings: { background: raw?.buyerSettings?.background, attitude: candidate.buyerSettings.attitude, difficulty: candidate.buyerSettings.difficulty } }, timestamp());
       } catch (error) {
         if (error instanceof library.AcademyLibraryError) throw new ProviderError('SCENARIO_INVALID', 'The generated situation did not pass the checks. Nothing was saved. Try again.', 502);
         throw error;
@@ -172,7 +172,7 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
       if (text.length > 1000) fail(400, 'ACADEMY_INVALID_INPUT', 'Search using 1,000 characters or less.');
       return { status: 200, body: { references: references(text) } };
     }
-    const authoringRoute = /^\/api\/academy\/(scenarios|offers|companies|buyers|calls|objections|references)(?:\/|$)/.test(pathname);
+    const authoringRoute = /^\/api\/academy\/(scenarios|offers|companies|buyers|calls|objections|folders|references)(?:\/|$)/.test(pathname);
     if (method !== 'GET' && authoringRoute) await authorizeAuthoring();
     if (method !== 'GET' && isPracticeActive()) fail(409, 'LIVE_CALL_ACTIVE', 'Hang up the current call before changing your learning workspace.');
     if (pathname === '/api/academy/profile' && method === 'PUT') return commit(learning.updateLearningProfile(getState(), body));
@@ -188,7 +188,7 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     }
     if (scenario && scenario[2] === 'practice' && method === 'POST') return practice(body, library.scenarioForPractice(getState(), scenario[1]));
     if (scenario && !scenario[2] && method === 'DELETE') return commit(library.deleteLibraryItem(getState(), 'scenarios', scenario[1]));
-    const item = /^\/api\/academy\/(offers|companies|buyers|calls|objections)(?:\/([a-zA-Z0-9_-]+))?(?:\/(refine|analyze|practice))?$/.exec(pathname);
+    const item = /^\/api\/academy\/(offers|companies|buyers|calls|objections|folders)(?:\/([a-zA-Z0-9_-]+))?(?:\/(refine|analyze|practice))?$/.exec(pathname);
     if (item) {
       const [, area, itemId, action] = item, key = area === 'calls' ? 'callSources' : area;
       if (!itemId && method === 'POST') return commit(library.saveLibraryItem(getState(), key, body, timestamp()));

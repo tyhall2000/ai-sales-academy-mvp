@@ -148,10 +148,141 @@ Checked in the browser against the running preview on port 4318:
 PORT=4318 npm start
 ```
 
-Then http://127.0.0.1:4318 for the marketing page, `/academy` for the workspace,
-`/login` for the account page. The original app on port 4317 is untouched.
+Then http://127.0.0.1:4318/index.html for the marketing page, `/academy` for the
+workspace, `/login` for the account page. Locally the bare address opens the
+workspace; the hosted rewrite sends `/` to the marketing page. The original app on port 4317 is untouched.
 
 Worth a look specifically: the call studio layout, whether the light blue is now
 restrained enough, and the label/heading scale across Practice, Offers and
 Review. `public/theme.css` is the one file to edit if you want different
 colours or a different type scale — nothing else holds a colour value.
+
+## Marketing page pass (after the interface commit)
+
+Files: `public/index.html`, `public/marketing.css`, `public/marketing.js`.
+
+A first version rewrote the page copy. Ty preferred the original messaging, so
+**all original wording is restored verbatim**: headline, section headings and
+labels, product tabs, the four steps, "Why it exists", both audience cards, all
+six questions, the closing line, "Try the prototype", and the footer note. What
+remains from the redesign is visual and interactive:
+
+- **The hero example can be answered.** The original card (Casey, the offer,
+  the goal, "We already have someone who does that", "What would you ask
+  next?") now offers three replies. Each shows the buyer's answer and a
+  coaching note quoting the reply. The replies and notes are new, fixed text
+  labelled as a scripted example; no provider is called.
+- **Sample review section**, added between the hero and the product tabs. It
+  is introduced with sentences already on the page ("Review the evidence",
+  "See what was observed and what wasn't"). The fictional transcript and
+  coaching notes are new, use the app's real status labels, and the
+  "See transcript · Turn N" links highlight the line.
+- **Visual system.** Solid charcoal primary button, blue as accent only, 16 px
+  body copy, nothing under 12 px (the page had 10 px labels), a white band for
+  the four steps, and product tabs styled as a selectable list. The 01–04
+  numbers on the product tabs are hidden; the step numbers remain.
+- **Footer.** The public "Owner access" link is removed; `/admin` still works
+  by address. Nothing else in the navigation changed.
+
+Checked: `npm test` 305 / 300 passed / 0 failed / 5 skipped. In the browser at
+1280 px and 375 px: no horizontal overflow, no contrast failures, no text under
+12 px; the three replies and reset, the product tabs, and the transcript links
+work. Not checked: the signed-in header state, which needs a hosted session.
+
+## Workspace build-out: Home, folders, scenario builder (10 November 2026)
+
+Prompted by Ty's review and two Hyperbound screen recordings used as a
+reference for structure only (left-hand navigation with Home, a sectioned
+scenario editor with a live preview, folders and tags, KPI tiles). No Hyperbound
+text, branding or assets were copied.
+
+**Server** (`academy-library.mjs`, `academy-api.mjs`, `teams-api.mjs`)
+
+- New `folders` collection in the workspace library. Scenarios and objections
+  take an optional `folderId`. Folder names are unique per workspace; deleting a
+  folder keeps its items and unfiles them. Folders go through the same routes
+  and authoring checks as other library items, so a team library has its own
+  folders, authored by owners/managers only, and learners cannot create,
+  rename or delete them.
+- Scenarios gain `tags` (up to 8) and a structured `brief`: buyer priorities,
+  what the buyer uses today, likely pushback, what success looks like, and
+  notes to read before the call. The first three, plus the statements of linked
+  objections, are composed into the existing 1,200-character buyer background
+  that the simulated buyer already receives. No new prompt channel was added.
+  The last two are for the seller and are never sent. A brief that would exceed
+  the limit is rejected on save with the character count.
+- No hosted schema change: the library is stored as a JSON document, and
+  libraries saved before these fields existed load unchanged (covered by a
+  test). Nothing was migrated or deployed.
+
+**Interface** (`public/academy-learning.js`, `public/home.js`,
+`public/navigation.js`, `public/academy.html`, `public/academy-learning.css`)
+
+- **Home** is a new first navigation item and the landing page: calls this week
+  against the goal, calls reviewed, measured voice practice time, practice
+  score, next step, skill evidence per skill, a 28-day activity chart, recent
+  calls and library counts. Every figure comes from the existing server-computed
+  dashboard; unmeasured values show a dash. Team owners/managers also get a
+  team table (active members, assignments, shared results).
+- **Scenarios and Objection map** are now a folder rail plus one row per item,
+  with search across name, buyer and tags, a call-type filter, a move-to-folder
+  control on each row, and Start call / Text directly on the row. The detail
+  opens beside the list instead of below it.
+- **Scenario creation** starts with a call-type choice or a fictional example,
+  then a five-section builder (Basics, Your offer, The buyer, What the buyer
+  cares about, Your goal) with completion states and a live preview that shows
+  how much of the buyer brief is used.
+- The old Practice > Overview tab is no longer shown; its route still resolves
+  for a call in progress.
+
+**Tests.** 310 tests: 305 passed, 0 failed, 5 skipped (the same optional
+PostgreSQL cases). Five tests were added in `tests/library-folders.test.mjs`.
+Three existing assertions were updated to follow deliberate changes, with all
+other assertions in those tests kept: the scenario editor test now chooses a
+call type first; the navigation test counts seven destinations; and the
+unknown-route test lands on `#/home` (its credential and private-ID checks are
+unchanged).
+
+**Checked in the browser** with fictional sample data: create, rename and
+delete a folder; duplicate name refused; move a scenario between folders;
+search by tag; call-type filter; new scenario through the chooser and builder;
+live preview and limit meter; over-limit save refused with the server message;
+objection detail with voice and text practice buttons; Home at desktop and
+375 px with no overflow or contrast failures.
+
+**Not verified.** Starting a call from a row was not clicked through to the
+call studio (it uses the existing practice action, which the page tests cover).
+The Home team table and team folders were not exercised in a browser, because
+teams need a hosted signed-in account. Whether the simulated buyer makes good
+use of the richer brief needs a real AI call.
+
+**Not built.** Additional call types beyond cold and discovery, custom
+scorecards, and cross-rep leaderboards or per-rep analytics. Per-rep figures
+would need a new server aggregate limited to results learners chose to share.
+
+## Team analytics (10 November 2026)
+
+- **Server.** `team-analytics.mjs` builds a report from the team detail that
+  owners and managers can already read: totals, eight weeks of shared results,
+  skill evidence across shared results, one row per active member (shared
+  results, assignments covered, last shared, latest status per skill), and one
+  row per assignment (who it is assigned to, how many members shared). Route:
+  `GET /api/teams/:teamId/analytics` in `teams-api.mjs`. It re-reads the
+  caller's role from the team service on every request and returns 403 for
+  learners and pending members. No database or schema change.
+- **Privacy.** Only assigned results that learners shared and have not
+  withdrawn are counted, and only for current active members. The report
+  carries no transcript, quote, rationale, summary or email. Members are
+  listed by name, not ranked.
+- **Interface.** `public/team-analytics.js` renders the report. The Team page
+  has a new Analytics tab for owners and managers; Home's team table now uses
+  the same report (members who shared, shared results, last shared).
+- **Tests.** 318 tests: 313 passed, 0 failed, 5 skipped. Eight new tests in
+  `tests/team-analytics.test.mjs` cover the counts, withdrawn and removed-member
+  exclusion, the privacy of the report, role re-checking, the signed-out case,
+  and escaping in the renderer.
+- **Not verified.** The Analytics tab and Home team table were not run against
+  a real team, because teams need a hosted signed-in account. The layout was
+  checked in the browser with fictional data placed into the page by hand. The
+  report is bounded by the existing 200-row limits on shared results,
+  assignments and members.

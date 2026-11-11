@@ -24,7 +24,9 @@
   <script src="/review.js" defer></script>
   <script src="/features.js" defer></script>
   <script src="/academy-learning.js" defer></script>
+  <script src="/team-analytics.js" defer></script>
   <script src="/teams.js" defer></script>
+  <script src="/home.js" defer></script>
   <script src="/navigation.js" defer></script>
 </head>
 <body>
@@ -51,6 +53,10 @@
         <div id="notice" class="notice" role="status" hidden></div>
 
         <nav class="context-navigation" id="context-navigation" aria-label="Current section" hidden></nav>
+        <section id="home-view" class="view home-view" aria-labelledby="home-title" hidden>
+          <div class="page-heading"><div><h1 id="home-title">Home</h1><p class="lead">Where your practice stands, and what to do next.</p></div></div>
+          <div id="home-content"></div>
+        </section>
         <section id="today-view" class="view today-view" aria-labelledby="today-title" hidden>
           <div class="page-heading"><div><p class="eyebrow">Your next step</p><h1 id="today-title">Choose your next session.</h1><p class="lead" id="today-description">Follow a learning step or set up a conversation.</p></div></div>
           <div id="today-content"></div>

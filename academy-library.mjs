@@ -4,7 +4,7 @@ export class AcademyLibraryError extends Error {
   constructor(status, code, message) { super(message); this.name = 'AcademyLibraryError'; this.status = status; this.code = code; }
 }
 
-const LIMITS = Object.freeze({ scenarios: 100, references: 100, progressEntries: 200, feedbackBookmarks: 200, offers: 100, companies: 100, buyers: 100, callSources: 50, objections: 200 });
+const LIMITS = Object.freeze({ scenarios: 100, references: 100, progressEntries: 200, feedbackBookmarks: 200, offers: 100, companies: 100, buyers: 100, callSources: 50, objections: 200, folders: 50 });
 const SKILLS = new Set(['opening', 'discovery', 'objections', 'next_step']);
 const RESERVED = new Set(['__proto__', 'prototype', 'constructor']);
 const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f]/;
@@ -72,7 +72,7 @@ function without(state, key, selectedId) {
   return saved(state, { ...library, [key]: library[key].filter(item => item.id !== chosen) }, { deleted: true, id: chosen });
 }
 
-export function createAcademyLibrary() { return { version: 2, scenarios: [], references: [], progressEntries: [], feedbackBookmarks: [], offers: [], companies: [], buyers: [], callSources: [], objections: [] }; }
+export function createAcademyLibrary() { return { version: 2, scenarios: [], references: [], progressEntries: [], feedbackBookmarks: [], offers: [], companies: [], buyers: [], callSources: [], objections: [], folders: [] }; }
 
 function scenarioRecord(input, existing, at) {
   object(input, 'The scenario');
@@ -99,7 +99,40 @@ function scenarioRecord(input, existing, at) {
       difficulty: option(providedSettings.difficulty, ['beginner', 'intermediate', 'advanced'], previousSettings.difficulty || 'intermediate', 'practice difficulty'),
       background: text(providedSettings.background === undefined ? input.background : providedSettings.background, 'Buyer background', 1200, { fallback: previousSettings.background || '' }),
     },
+    tags: scenarioTags(input.tags === undefined ? existing?.tags ?? [] : input.tags),
+    brief: briefRecord(input.brief, existing?.brief),
   };
+}
+
+// The buyer brief is structured for editing but reaches the simulated buyer
+// through the existing bounded background field, so no new prompt channel is
+// opened. prepNotes and successCriteria are for the seller and are never sent.
+const BRIEF_FIELDS = Object.freeze({ priorities: 400, currentSolution: 300, concerns: 400, successCriteria: 300, prepNotes: 500 });
+const BRIEF_LABELS = Object.freeze({ priorities: 'Buyer priorities', currentSolution: 'What the buyer uses today', concerns: 'Likely pushback' });
+export const BUYER_BACKGROUND_LIMIT = 1200;
+function briefRecord(input, existing) {
+  const provided = input === undefined || input === null ? {} : object(input, 'Scenario brief');
+  const result = {};
+  for (const [key, max] of Object.entries(BRIEF_FIELDS)) result[key] = text(provided[key], `Scenario ${key.replace(/[A-Z]/g, m => ` ${m.toLowerCase()}`)}`, max, { fallback: existing?.[key] || '' });
+  return result;
+}
+function scenarioTags(value) {
+  if (!Array.isArray(value) || value.length > 8) fail(400, 'ACADEMY_INVALID_INPUT', 'Use up to eight scenario tags.');
+  return [...new Set(value.map(tag => text(tag, 'Scenario tag', 30, { required: true }).toLocaleLowerCase()))];
+}
+export function composeBuyerBackground(record, objections = []) {
+  const parts = [record.buyerSettings?.background || ''];
+  for (const [key, label] of Object.entries(BRIEF_LABELS)) if (record.brief?.[key]) parts.push(`${label}: ${record.brief[key]}`);
+  let composed = parts.filter(Boolean).join('\n');
+  // Linked objections are added while they fit. They can be edited after the
+  // scenario is saved, so this never fails a practice start; it stops adding.
+  const included = [];
+  for (const objection of objections) {
+    const line = `The buyer may say: ${objection.statement}`;
+    if ((composed ? composed.length + 1 : 0) + line.length > BUYER_BACKGROUND_LIMIT) break;
+    composed = composed ? `${composed}\n${line}` : line; included.push(objection.id);
+  }
+  return { background: composed, length: composed.length, includedObjectionIds: included };
 }
 
 function sourceURL(value) {
@@ -187,7 +220,7 @@ export function normalizeAcademyLibrary(value) {
   const library = createAcademyLibrary();
   if (!value || Array.isArray(value) || typeof value !== 'object') return library;
   try { object(value, 'The saved Academy library'); } catch { return library; }
-  const parsers = { scenarios: scenarioRecord, references: referenceRecord, progressEntries: progressRecord, feedbackBookmarks: bookmarkRecord, offers: offerRecord, companies: companyRecord, buyers: buyerRecord, callSources: callRecord, objections: objectionRecord };
+  const parsers = { scenarios: scenarioRecord, references: referenceRecord, progressEntries: progressRecord, feedbackBookmarks: bookmarkRecord, offers: offerRecord, companies: companyRecord, buyers: buyerRecord, callSources: callRecord, objections: objectionRecord, folders: folderRecord };
   const fallback = '2000-01-01T00:00:00.000Z';
   for (const key of Object.keys(parsers)) {
     const seen = new Set(), seenDays = new Set();
@@ -204,6 +237,8 @@ export function normalizeAcademyLibrary(value) {
       } catch (error) { if (!(error instanceof AcademyLibraryError)) throw error; }
     }
   }
+  const folderIds = new Set(library.folders.map(item => item.id));
+  for (const key of ['scenarios', 'objections']) for (const item of library[key]) if (item.folderId && !folderIds.has(item.folderId)) delete item.folderId;
   return library;
 }
 
@@ -216,6 +251,8 @@ export function saveScenario(state, input, now) {
   let previous = existingRecord(library.scenarios, input, 'scenario');
   let record = scenarioRecord(input, previous, at);
   validateLinks(library, record, 'scenarios');
+  const brief = composeBuyerBackground(record);
+  if (brief.length > BUYER_BACKGROUND_LIMIT) fail(400, 'ACADEMY_BRIEF_TOO_LONG', `The buyer background, priorities, current approach and pushback total ${brief.length} characters. Shorten them to ${BUYER_BACKGROUND_LIMIT} or fewer.`);
   if (!previous) { previous = library.scenarios.find(item => sameContent(item, record)); if (previous) record = scenarioRecord(input, previous, at); }
   return saved(state, { ...library, scenarios: replace(library.scenarios, record, LIMITS.scenarios) }, record);
 }
@@ -225,7 +262,9 @@ export function scenarioForPractice(state, selectedId) {
   if (!record) fail(404, 'ACADEMY_ITEM_NOT_FOUND', 'This saved scenario was not found in your workspace.');
   const buyer = library.buyers.find(item => item.id === record.buyerId), company = library.companies.find(item => item.id === (record.companyId || buyer?.companyId));
   const buyerProfile = buyer ? { name: buyer.name, role: buyer.role, companyName: company?.name || '', fictional: true } : null;
-  return clone({ ...(buyerProfile ? { buyerProfile } : {}), savedScenarioId: record.id, scenarioTitle: record.title, market: record.market, callType: record.callType, focusSkill: record.focusSkill, context: record.context, buyerSettings: record.buyerSettings });
+  const linked = (record.objectionIds || []).map(linkedId => library.objections.find(item => item.id === linkedId)).filter(Boolean);
+  const buyerSettings = { ...record.buyerSettings, background: composeBuyerBackground(record, linked).background };
+  return clone({ ...(buyerProfile ? { buyerProfile } : {}), savedScenarioId: record.id, scenarioTitle: record.title, market: record.market, callType: record.callType, focusSkill: record.focusSkill, context: record.context, buyerSettings });
 }
 export function saveReference(state, input, now) {
   const library = libraryOf(state), at = clock(now); object(input, 'The reference');
@@ -328,7 +367,7 @@ export function librarySnapshot(state) {
 }
 
 // Reusable workspace records. All content remains data; no source URL is fetched.
-const LINK_KEYS = { offerId: 'offers', companyId: 'companies', buyerId: 'buyers', callSourceId: 'callSources', parentScenarioId: 'scenarios' };
+const LINK_KEYS = { offerId: 'offers', companyId: 'companies', buyerId: 'buyers', callSourceId: 'callSources', parentScenarioId: 'scenarios', folderId: 'folders' };
 function links(input, existing, keys) {
   const result = {};
   for (const key of keys) {
@@ -396,9 +435,15 @@ function objectionRecord(input, existing, at) {
   const raw = input.responses === undefined ? existing?.responses || [] : input.responses;
   if (!Array.isArray(raw) || raw.length > 8) fail(400, 'ACADEMY_INVALID_INPUT', 'Save up to eight response approaches for an objection.');
   const responses = raw.map((entry, index) => { object(entry, 'Response approach'); return { label: text(entry.label, 'Response label', 80, { fallback: `Approach ${index + 1}`, required: true }), text: text(entry.text, 'Response approach', 1500, { required: true }) }; });
-  return { ...base(existing, at), title: text(input.title, 'Objection title', 120, { required: true, fallback: existing?.title }), statement: text(input.statement, 'Buyer objection', 1000, { required: true, fallback: existing?.statement }), category: text(input.category, 'Objection category', 80, { fallback: existing?.category || 'General' }), responses, ...links(input, existing, ['offerId', 'buyerId', 'callSourceId']), sourceQuote: text(input.sourceQuote, 'Exact source quote', 1500, { fallback: existing?.sourceQuote || '' }) };
+  return { ...base(existing, at), title: text(input.title, 'Objection title', 120, { required: true, fallback: existing?.title }), statement: text(input.statement, 'Buyer objection', 1000, { required: true, fallback: existing?.statement }), category: text(input.category, 'Objection category', 80, { fallback: existing?.category || 'General' }), responses, ...links(input, existing, ['offerId', 'buyerId', 'callSourceId', 'folderId']), sourceQuote: text(input.sourceQuote, 'Exact source quote', 1500, { fallback: existing?.sourceQuote || '' }) };
 }
-const EXTRA_PARSERS = { offers: offerRecord, companies: companyRecord, buyers: buyerRecord, callSources: callRecord, objections: objectionRecord };
+// Folders organise scenarios and objections inside one workspace library. A
+// team library has its own folders, authored under the same role checks.
+function folderRecord(input, existing, at) {
+  object(input, 'The folder');
+  return { ...base(existing, at), name: text(input.name, 'Folder name', 60, { required: true, fallback: existing?.name }), description: text(input.description, 'Folder description', 300, { fallback: existing?.description || '' }) };
+}
+const EXTRA_PARSERS = { offers: offerRecord, companies: companyRecord, buyers: buyerRecord, callSources: callRecord, objections: objectionRecord, folders: folderRecord };
 export function saveLibraryItem(state, key, input, now) {
   if (key === 'scenarios') return saveScenario(state, input, now);
   if (key === 'references') return saveReference(state, input, now);
@@ -410,6 +455,7 @@ export function saveLibraryItem(state, key, input, now) {
   const clean = { ...input }; delete clean.analysis; delete clean.__trustedAnalysis;
   let record = parser(clean, previous, at);
   validateLinks(library, record, key);
+  if (key === 'folders' && library.folders.some(item => item.id !== record.id && item.name.toLocaleLowerCase() === record.name.toLocaleLowerCase())) fail(409, 'ACADEMY_FOLDER_EXISTS', 'A folder with this name already exists in this workspace.');
   if (!previous) { previous = library[key].find(item => sameContent(item, record)); if (previous) record = parser(clean, previous, at); }
   // An edited offer/transcript invalidates its old AI analysis.
   if (previous?.analysis && (key === 'offers' || key === 'callSources')) {

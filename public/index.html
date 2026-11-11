@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f7f4">
+  <meta name="theme-color" content="#f6f7f9">
   <meta name="description" content="A place to practice sales calls, work through objections, and turn conversation feedback into your next practice. Voice and text, with progress saved to your account.">
   <title>AI Sales Academy · Practice before the real call.</title>
   <link rel="stylesheet" href="/theme.css">
@@ -13,7 +13,7 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
-    <a class="wordmark" href="/" aria-label="AI Sales Academy home"><svg class="brand-symbol" viewBox="0 0 42 42" aria-hidden="true"><path d="M5 32 19 7h6l12 25H25l-4-10-5 10H5Z"/></svg><span>AI Sales<br><strong>Academy</strong></span></a>
+    <a class="wordmark" href="/" aria-label="AI Sales Academy home"><svg class="brand-symbol" viewBox="0 0 42 42" aria-hidden="true"><path d="M5 32 19 7h6l12 25H25l-4-10-5 10H5Z"/></svg><span>AI Sales <strong>Academy</strong></span></a>
     <button class="menu-toggle" id="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav"><span>Menu</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 14h14"/></svg></button>
     <nav class="site-nav" id="site-nav" aria-label="Main navigation"><a href="#product">The product</a><a href="#progression">How it works</a><a href="#for-you">Who it’s for</a><a href="#questions">Questions</a><div class="mobile-account-links"><a href="/login" data-account-login>Log in</a><a href="/login?mode=signup" data-account-start>Try the prototype</a></div></nav>
     <div class="header-actions"><a class="login-link" href="/login" data-account-login>Log in</a><a class="button button-small" href="/login?mode=signup" data-account-start>Try the prototype <span aria-hidden="true">→</span></a></div>
@@ -23,26 +23,71 @@
     <section class="hero section-wrap" aria-labelledby="hero-title">
       <div class="hero-copy">
         <p class="eyebrow">Sales practice, with a purpose</p>
-        <h1 id="hero-title">Practice before<br>the <em>real call.</em></h1>
+        <h1 id="hero-title">Practice before <br>the <em>real call.</em></h1>
         <p class="hero-description">You know your offer. Get more comfortable talking about it with a buyer who asks questions, pushes back, and doesn’t follow your script.</p>
         <p class="hero-detail">Run a voice or text conversation. Review what you said. Practice the skill that needs work next.</p>
         <div class="hero-actions"><a class="button" href="/login?mode=signup" data-account-start>Try the prototype <span aria-hidden="true">→</span></a><a class="text-link" href="#product">See what’s inside <span aria-hidden="true">↓</span></a></div>
         <p class="prototype-label">An early working product. Built for practice, not real outbound calls.</p>
       </div>
-      <figure class="practice-preview" aria-labelledby="practice-caption">
-        <div class="preview-heading"><span class="preview-label">A practice scenario</span><span class="example-tag">Example</span></div>
-        <div class="preview-person"><span class="person-initial" aria-hidden="true">C</span><div><strong>Casey, a business owner</strong><p>Cold call · Skeptical · Intermediate</p></div></div>
+      <div class="tryit" id="tryit" aria-labelledby="tryit-title">
+        <div class="tryit-head"><span class="tryit-avatar" aria-hidden="true">C</span><div><strong id="tryit-title">Casey, a business owner</strong><span>Cold call · Skeptical · Intermediate</span></div><span class="tag">Example</span></div>
         <dl class="preview-brief"><div><dt>Your offer</dt><dd>Website design and lead follow-up for a local service business.</dd></div><div><dt>Your goal</dt><dd>Understand their current process and ask for a discovery meeting.</dd></div></dl>
-        <div class="preview-dialogue"><p class="dialogue-label">The buyer says</p><blockquote>“We already have someone who does that.”</blockquote><p class="preview-prompt">What would you ask next?</p></div>
-        <div class="preview-review"><span aria-hidden="true">↳</span><p>After the call, connect the coaching to the words in your transcript.</p></div>
-        <figcaption id="practice-caption">Illustrative scenario. You can change the offer, buyer, attitude, and difficulty in the studio.</figcaption>
-      </figure>
+        <div class="tryit-thread" id="tryit-thread" aria-live="polite">
+          <p class="line line-buyer"><span class="who">The buyer says</span>“We already have someone who does that.”</p>
+        </div>
+        <div class="tryit-choices" id="tryit-choices">
+          <p class="tryit-prompt" id="tryit-prompt">What would you ask next?</p>
+          <button type="button" class="choice" data-reply="pitch">“We’re cheaper and we get better results. Can I send you a proposal?”</button>
+          <button type="button" class="choice" data-reply="ask">“That makes sense. What happens when a lead calls after hours?”</button>
+          <button type="button" class="choice" data-reply="fold">“No problem, sorry to bother you. Have a good day.”</button>
+        </div>
+        <div class="tryit-after" id="tryit-after" hidden>
+          <button type="button" class="text-link" id="tryit-reset">Try a different reply</button>
+        </div>
+        <p class="tryit-foot">After the call, connect the coaching to the words in your transcript. Illustrative scenario with scripted replies. You can change the offer, buyer, attitude, and difficulty in the studio.</p>
+      </div>
     </section>
 
     <div class="practice-types section-wrap"><p>Practice the conversation you need.</p><span>Cold calls</span><span>Discovery calls</span><span>Objection handling</span><a href="/academy">Open the studio <span aria-hidden="true">→</span></a></div>
 
+    <section class="review-section section-wrap" id="review" aria-labelledby="review-title">
+      <div class="review-intro">
+        <h2 id="review-title">Review the evidence.</h2>
+        <p>Connect feedback to the transcript. See what was observed and what wasn’t. You can see the evidence behind the feedback instead of treating a score as the whole answer.</p>
+        <p class="fine">Illustrative review of a fictional call. Select a note to find its line in the transcript.</p>
+      </div>
+      <div class="review-demo">
+        <ol class="demo-transcript" aria-label="Example transcript">
+          <li id="turn-1"><span class="turn">1</span><span class="who">Casey</span><p>Yeah, who’s this?</p></li>
+          <li id="turn-2"><span class="turn">2</span><span class="who">You</span><p>Hi Casey, it’s Sam from Northline Web. We build websites and lead follow-up for local trades.</p></li>
+          <li id="turn-3"><span class="turn">3</span><span class="who">Casey</span><p>We already have someone who does that.</p></li>
+          <li id="turn-4" class="is-cited"><span class="turn">4</span><span class="who">You</span><p>That makes sense. What happens when a lead calls after hours?</p></li>
+          <li id="turn-5"><span class="turn">5</span><span class="who">Casey</span><p>Honestly? It goes to voicemail. We call back when we can.</p></li>
+          <li id="turn-6"><span class="turn">6</span><span class="who">You</span><p>Great, we can fix that. Can I send over some pricing?</p></li>
+        </ol>
+        <div class="demo-coaching" aria-label="Example coaching">
+          <article class="note" data-status="demonstrated">
+            <header><h3>Handling the objection</h3><span class="status">Demonstrated</span></header>
+            <blockquote>“That makes sense. What happens when a lead calls after hours?”</blockquote>
+            <p>You accepted the pushback, then asked about one specific moment in their process. Casey described a real gap.</p>
+            <button type="button" class="turn-link" data-turn="turn-4" aria-pressed="true">See transcript · Turn 4</button>
+          </article>
+          <article class="note" data-status="needs_practice">
+            <header><h3>A clear next step</h3><span class="status">Needs practice</span></header>
+            <blockquote>“Can I send over some pricing?”</blockquote>
+            <p>Casey had just named a problem and you moved to price. Try asking for fifteen minutes to walk through how missed calls are handled.</p>
+            <button type="button" class="turn-link" data-turn="turn-6" aria-pressed="false">See transcript · Turn 6</button>
+          </article>
+          <article class="note" data-status="not_observed">
+            <header><h3>Discovery</h3><span class="status">Not observed</span></header>
+            <p>You asked one question about how they work today. That isn’t enough to assess, so the review says so instead of guessing.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="product-section section-wrap" id="product" aria-labelledby="product-title">
-      <div class="section-heading"><div><p class="eyebrow">Inside the academy</p><h2 id="product-title">Practice the parts<br>you find difficult.</h2></div><p>Advice is useful. Putting it into your own words takes repetition. These tools give that repetition a structure.</p></div>
+      <div class="section-heading"><div><p class="eyebrow">Inside the academy</p><h2 id="product-title">Practice the parts <br>you find difficult.</h2></div><p>Advice is useful. Putting it into your own words takes repetition. These tools give that repetition a structure.</p></div>
       <div class="product-explorer">
         <div class="product-tabs" role="tablist" aria-label="Explore the academy" aria-orientation="vertical">
           <button type="button" class="product-tab" id="tab-calls" role="tab" aria-selected="true" aria-controls="panel-calls" data-product-tab="calls"><span class="tab-number">01</span><span><strong>Call practice</strong><small>Voice or text, in your sales context.</small></span><span class="tab-arrow" aria-hidden="true">→</span></button>
@@ -52,19 +97,19 @@
         </div>
         <div class="product-panels">
           <section class="product-panel" id="panel-calls" role="tabpanel" aria-labelledby="tab-calls">
-            <p class="panel-kicker">A conversation you can rehearse</p><h3>Save the scene.<br>Pick up the call.</h3><p>Choose a saved scenario built around your offer, a fictional buyer, and the outcome you’re aiming for. Check your sound and have a continuous voice conversation. Solo users and team admins can create the practice library; team learners use published scenarios.</p><p>Prefer to type? The same practice is available in text.</p>
+            <p class="panel-kicker">A conversation you can rehearse</p><h3>Save the scene. <br>Pick up the call.</h3><p>Choose a saved scenario built around your offer, a fictional buyer, and the outcome you’re aiming for. Check your sound and have a continuous voice conversation. Solo users and team admins can create the practice library; team learners use published scenarios.</p><p>Prefer to type? The same practice is available in text.</p>
             <div class="feature-detail"><span>Before the call</span><ul><li>Custom B2B or B2C scenarios</li><li>Cold or discovery conversations</li><li>Microphone and speaker checks</li></ul></div><a class="text-link product-link" href="/academy">Explore call practice <span aria-hidden="true">→</span></a>
           </section>
           <section class="product-panel" id="panel-objections" role="tabpanel" aria-labelledby="tab-objections" hidden>
-            <p class="panel-kicker">A closer look at resistance</p><h3>Work on the objection<br>you keep hearing.</h3><p>Choose a specific buyer concern and practice your response in voice or text. The review connects the objection, your reply, and the coaching to the same moment in the transcript.</p><p>You can see the evidence behind the feedback instead of treating a score as the whole answer.</p>
+            <p class="panel-kicker">A closer look at resistance</p><h3>Work on the objection <br>you keep hearing.</h3><p>Choose a specific buyer concern and practice your response in voice or text. The review connects the objection, your reply, and the coaching to the same moment in the transcript.</p><p>You can see the evidence behind the feedback instead of treating a score as the whole answer.</p>
             <div class="feature-detail"><span>In the review</span><ul><li>The buyer’s concern</li><li>Your actual response</li><li>An adjustment to try next</li></ul></div><a class="text-link product-link" href="/academy">Explore the objection lab <span aria-hidden="true">→</span></a>
           </section>
           <section class="product-panel" id="panel-learning" role="tabpanel" aria-labelledby="tab-learning" hidden>
-            <p class="panel-kicker">Practice that has a next step</p><h3>Find a gap.<br>Work on it.</h3><p>Start with a baseline conversation. The academy looks for evidence across opening, discovery, objections, and a clear next step, then suggests a focused drill using your saved scenarios.</p><p>Keep your offers, fictional buyers, companies, and scenarios in a reusable library. Build new situations from redacted call excerpts and the objections you hear. Save a focused variation when you want a new challenge.</p>
+            <p class="panel-kicker">Practice that has a next step</p><h3>Find a gap. <br>Work on it.</h3><p>Start with a baseline conversation. The academy looks for evidence across opening, discovery, objections, and a clear next step, then suggests a focused drill using your saved scenarios.</p><p>Keep your offers, fictional buyers, companies, and scenarios in a reusable library. Build new situations from redacted call excerpts and the objections you hear. Save a focused variation when you want a new challenge.</p>
             <div class="feature-detail"><span>Saved to your account</span><ul><li>Practice history and transcripts</li><li>Feedback and skill evidence</li><li>Saved scenarios, offers, and buyer profiles</li></ul></div><a class="text-link product-link" href="/academy">Explore saved practice <span aria-hidden="true">→</span></a>
           </section>
           <section class="product-panel" id="panel-toolkit" role="tabpanel" aria-labelledby="tab-toolkit" hidden>
-            <p class="panel-kicker">Preparation you can edit</p><h3>Start with a draft.<br>Make it useful.</h3><p>Build a sales SOP, improve an existing script, or prepare questions for a call using the context you provide. Edit the working draft, save it to your profile, and download it.</p><p>AI-generated material needs your review. It is a starting point for your process, not a certified sales methodology.</p>
+            <p class="panel-kicker">Preparation you can edit</p><h3>Start with a draft. <br>Make it useful.</h3><p>Build a sales SOP, improve an existing script, or prepare questions for a call using the context you provide. Edit the working draft, save it to your profile, and download it.</p><p>AI-generated material needs your review. It is a starting point for your process, not a certified sales methodology.</p>
             <div class="feature-detail"><span>Working documents</span><ul><li>SOP generator</li><li>Script improvement</li><li>Call preparation</li></ul></div><a class="text-link product-link" href="/academy">Explore the toolkit <span aria-hidden="true">→</span></a>
           </section>
         </div>
@@ -72,15 +117,15 @@
     </section>
 
     <section class="progression-section" id="progression" aria-labelledby="progression-title"><div class="section-wrap">
-      <div class="section-heading"><div><p class="eyebrow">How practice works</p><h2 id="progression-title">What happens after<br>you hang up.</h2></div></div>
+      <div class="section-heading"><div><p class="eyebrow">How practice works</p><h2 id="progression-title">What happens after <br>you hang up.</h2></div></div>
       <ol class="progression-steps"><li><span>01</span><h3>Have a conversation</h3><p>Respond in your own words to a buyer in a situation you’ve chosen.</p></li><li><span>02</span><h3>Review the evidence</h3><p>Connect feedback to the transcript. See what was observed and what wasn’t.</p></li><li><span>03</span><h3>Target a skill</h3><p>Use a focused drill while keeping your stronger skills in play.</p></li><li><span>04</span><h3>Try a different buyer</h3><p>Apply the skill in a fresh scenario, then review what needs more practice.</p></li></ol>
     </div></section>
 
-    <section class="origin-section section-wrap" aria-labelledby="origin-title"><p class="eyebrow">Why it exists</p><div><h2 id="origin-title">From doing good work<br>to talking about it.</h2><p>AI Sales Academy grew out of a familiar problem: agency owners who could build websites, run ads, and deliver good work still struggled with cold outreach. Different sales advice made it harder to decide what to say.</p><p>The idea is to bridge that gap with a place to prepare, make mistakes, and practice again before a real prospect is on the line.</p></div></section>
+    <section class="origin-section section-wrap" aria-labelledby="origin-title"><p class="eyebrow">Why it exists</p><div><h2 id="origin-title">From doing good work <br>to talking about it.</h2><p>AI Sales Academy grew out of a familiar problem: agency owners who could build websites, run ads, and deliver good work still struggled with cold outreach. Different sales advice made it harder to decide what to say.</p><p>The idea is to bridge that gap with a place to prepare, make mistakes, and practice again before a real prospect is on the line.</p></div></section>
 
-    <section class="audience-section section-wrap" id="for-you" aria-labelledby="audience-title"><div class="section-heading"><div><p class="eyebrow">Who it’s for</p><h2 id="audience-title">For the people<br>making the calls.</h2></div><p>Start with the offer and buyer you know. Presets are a starting point, not an industry restriction.</p></div><div class="audience-grid"><article><span class="audience-label">Individual practice</span><h3>Founders, agency owners,<br>and salespeople.</h3><p>Practice without waiting for a coaching session. Prepare a call, try an approach, and come away with something specific to work on.</p><a class="text-link" href="/login?mode=signup">Create your profile <span aria-hidden="true">→</span></a></article><article><span class="audience-label">A consistent approach</span><h3>People who guide<br>sales practice.</h3><p>Create a team, approve members, and assign focused practice. Managers review the assigned results learners choose to share.</p><p class="scope-note">Personal practice stays private. Learners can share a skill summary or explicitly include the transcript, and withdraw shared results later. Enterprise controls and billing remain future work.</p><a class="text-link" href="/academy">Explore team practice <span aria-hidden="true">→</span></a></article></div></section>
+    <section class="audience-section section-wrap" id="for-you" aria-labelledby="audience-title"><div class="section-heading"><div><p class="eyebrow">Who it’s for</p><h2 id="audience-title">For the people <br>making the calls.</h2></div><p>Start with the offer and buyer you know. Presets are a starting point, not an industry restriction.</p></div><div class="audience-grid"><article><span class="audience-label">Individual practice</span><h3>Founders, agency owners, <br>and salespeople.</h3><p>Practice without waiting for a coaching session. Prepare a call, try an approach, and come away with something specific to work on.</p><a class="text-link" href="/login?mode=signup">Create your profile <span aria-hidden="true">→</span></a></article><article><span class="audience-label">A consistent approach</span><h3>People who guide <br>sales practice.</h3><p>Create a team, approve members, and assign focused practice. Managers review the assigned results learners choose to share.</p><p class="scope-note">Personal practice stays private. Learners can share a skill summary or explicitly include the transcript, and withdraw shared results later. Enterprise controls and billing remain future work.</p><a class="text-link" href="/academy">Explore team practice <span aria-hidden="true">→</span></a></article></div></section>
 
-    <section class="questions-section section-wrap" id="questions" aria-labelledby="questions-title"><div class="questions-heading"><p class="eyebrow">A few practical questions</p><h2 id="questions-title">Before you<br>get started.</h2><p>A clear view of what the product can do today.</p></div><div class="faq-list">
+    <section class="questions-section section-wrap" id="questions" aria-labelledby="questions-title"><div class="questions-heading"><p class="eyebrow">A few practical questions</p><h2 id="questions-title">Before you <br>get started.</h2><p>A clear view of what the product can do today.</p></div><div class="faq-list">
       <details><summary>Why not just use a general AI chatbot?<span aria-hidden="true">+</span></summary><p>A general chatbot can help with sales questions and roleplay. The academy organizes practice into a repeatable workflow: buyer settings, a saved learning profile, transcript-connected feedback, and targeted follow-up exercises.</p></details>
       <details><summary>Does it call real prospects?<span aria-hidden="true">+</span></summary><p>No. You speak to a simulated buyer inside the academy. Use it to rehearse outreach, discovery conversations, and common objections.</p></details>
       <details><summary>Where does the coaching come from?<span aria-hidden="true">+</span></summary><p>The prototype uses AI to apply a structured skill rubric to your conversation, scenario, and supplied playbook context. Coaching and working drafts are AI-generated and can be wrong. The product provides simulated practice and offer refinement; it does not offer courses or claim trainer endorsements.</p></details>
@@ -89,9 +134,9 @@
       <details><summary>Has it been proven to improve sales results?<span aria-hidden="true">+</span></summary><p>Not yet. The goal is more useful practice and stronger sales skills. Improvements in close rates or revenue have not been validated, and the academy does not guarantee them.</p></details>
     </div></section>
 
-    <section class="final-cta section-wrap" aria-labelledby="final-title"><div><p class="eyebrow">Your next practice</p><h2 id="final-title">Bring a call<br>you’d like to get better at.</h2></div><div><a class="button" href="/login?mode=signup" data-account-start>Try the prototype <span aria-hidden="true">→</span></a><a class="final-login" href="/login" data-account-login>Already have an account? Log in</a></div></section>
+    <section class="final-cta section-wrap" aria-labelledby="final-title"><div><p class="eyebrow">Your next practice</p><h2 id="final-title">Bring a call <br>you’d like to get better at.</h2></div><div><a class="button" href="/login?mode=signup" data-account-start>Try the prototype <span aria-hidden="true">→</span></a><a class="final-login" href="/login" data-account-login>Already have an account? Log in</a></div></section>
   </main>
 
-  <footer class="site-footer section-wrap"><a class="wordmark" href="/" aria-label="AI Sales Academy home"><svg class="brand-symbol" viewBox="0 0 42 42" aria-hidden="true"><path d="M5 32 19 7h6l12 25H25l-4-10-5 10H5Z"/></svg><span>AI Sales<br><strong>Academy</strong></span></a><div class="footer-links"><a href="#product">The product</a><a href="#questions">Questions</a><a href="/privacy">Data &amp; privacy</a><a href="/admin">Owner access</a><a href="/academy">Open academy</a></div><div class="footer-bottom"><p>© 2026 AI Sales Academy</p><p>Working prototype · AI feedback needs your judgment.</p></div></footer>
+  <footer class="site-footer section-wrap"><a class="wordmark" href="/" aria-label="AI Sales Academy home"><svg class="brand-symbol" viewBox="0 0 42 42" aria-hidden="true"><path d="M5 32 19 7h6l12 25H25l-4-10-5 10H5Z"/></svg><span>AI Sales <strong>Academy</strong></span></a><div class="footer-links"><a href="#product">The product</a><a href="#questions">Questions</a><a href="/privacy">Data &amp; privacy</a><a href="/academy">Open academy</a></div><div class="footer-bottom"><p>© 2026 AI Sales Academy</p><p>Working prototype · AI feedback needs your judgment.</p></div></footer>
 </body>
 </html>

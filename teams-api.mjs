@@ -1,6 +1,7 @@
 import { AcademyTeamsError } from './cloud-teams.mjs';
 import { createAcademyApi } from './academy-api.mjs';
 import { scenarioForPractice, objectionForPractice } from './academy-library.mjs';
+import { teamAnalytics } from './team-analytics.mjs';
 
 export class TeamsApiError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -90,7 +91,7 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     suffix = suffix.replace(/^\/callSources(?=\/|$)/, '/calls');
     const saved = await teams.library(actor, teamId);
     if (!suffix && method === 'GET') return { status: 200, body: { library: saved.library, revision: saved.revision } };
-    if (!/^\/(offers|companies|buyers|calls|objections|scenarios|references)(?:\/|$)/.test(suffix)) fail(404, 'TEAM_NOT_FOUND', 'Choose a supported shared library action.');
+    if (!/^\/(offers|companies|buyers|calls|objections|folders|scenarios|references)(?:\/|$)/.test(suffix)) fail(404, 'TEAM_NOT_FOUND', 'Choose a supported shared library action.');
     const assign = /^\/(scenarios|objections)\/([A-Za-z0-9_-]+)\/assign$/.exec(suffix);
     if (assign && method === 'POST') {
       const scenario = assign[1] === 'objections' ? objectionForPractice({ academyLibrary: saved.library }, assign[2], { responseIndex: body.responseIndex, market: body.market }) : scenarioForPractice({ academyLibrary: saved.library }, assign[2]);
@@ -123,10 +124,18 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     if (pathname === '/api/teams/join' && method === 'POST') return { status: 200, body: await teams.join(actor, { token: body.token }) };
     const libraryRoute = /^\/api\/teams\/([a-zA-Z0-9_-]+)\/library(\/.*)?$/.exec(pathname);
     if (libraryRoute) return libraryAction(teams, libraryRoute[1], libraryRoute[2] || '', method, body);
-    const route = /^\/api\/teams\/([a-zA-Z0-9_-]+)(?:\/(invites|members|assignments|submissions)(?:\/([a-zA-Z0-9_-]+))?(?:\/(practice|submissions))?)?$/.exec(pathname);
+    const route = /^\/api\/teams\/([a-zA-Z0-9_-]+)(?:\/(invites|members|assignments|submissions|analytics)(?:\/([a-zA-Z0-9_-]+))?(?:\/(practice|submissions))?)?$/.exec(pathname);
     if (!route) fail(404, 'TEAM_NOT_FOUND', 'This team action could not be found.');
     const [, teamId, area, itemId, action] = route;
     if (!area && method === 'GET') return { status: 200, body: await teams.detail(actor, teamId) };
+    if (area === 'analytics' && !itemId && !action && method === 'GET') {
+      // The roster and shared results come from the team service, which applies
+      // the caller's current role. The role is re-read here on every request, so
+      // a demoted or removed manager loses the report immediately.
+      const detail = await teams.detail(actor, teamId);
+      if (detail?.membership?.status !== 'active' || !['owner', 'manager'].includes(detail.membership.role)) fail(403, 'TEAM_ROLE_REQUIRED', 'Team analytics are available to team owners and managers.');
+      return { status: 200, body: { analytics: teamAnalytics(detail) } };
+    }
     if (!area && method === 'PUT') return { status: 200, body: await teams.update(actor, teamId, { name: body.name, playbook: body.playbook }) };
     if (area === 'invites' && !itemId && !action && method === 'POST') return { status: 201, body: await teams.invite(actor, teamId) };
     if (area === 'members' && itemId && !action && method === 'PUT') return { status: 200, body: await teams.member(actor, teamId, itemId, { status: body.status, role: body.role }) };

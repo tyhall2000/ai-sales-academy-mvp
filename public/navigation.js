@@ -4,6 +4,7 @@
   if (!core || !document.getElementById('primary-navigation')) return;
   const $ = id => document.getElementById(id), h = core.escapeHTML;
   const groups = [
+    { id: 'home', label: 'Home', path: '/home', icon: 'M3 11 12 3l9 8v10h-6v-6H9v6H3V11Z' },
     { id: 'practice', label: 'Practice', path: '/practice/scenarios', icon: 'M7 3 3 7c1 7 7 13 14 14l4-4-5-4-3 2-4-4 2-3-4-5Z' },
     { id: 'objections', label: 'Objection map', path: '/practice/objections', icon: 'M4 4h16v12H9l-5 4V4Zm4 4h8m-8 4h5' },
     { id: 'offers', label: 'Offers', path: '/offers', icon: 'M3 8V3h5l13 13-5 5L3 8Zm4-2h.1M13 10l4 4' },
@@ -12,8 +13,9 @@
     { id: 'teams', label: 'Team', path: '/teams', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 22v-3a7 7 0 0 1 14 0v3m1-18a3 3 0 0 1 0 6m2 5a5 5 0 0 1 3 4v3' },
   ];
   const destinations = [
+    { path: '/home', group: 'home', title: 'Overview', view: 'home' },
     { path: '/practice/scenarios', group: 'practice', title: 'Saved scenarios', view: 'learning', section: 'scenarios' },
-    { path: '/today', group: 'practice', title: 'Overview', view: 'today' },
+    { path: '/today', group: 'practice', title: 'Overview', view: 'today', contextual: true },
     { path: '/practice/new', group: 'practice', title: 'Quick practice', view: 'setup', authorOnly: true },
     { path: '/practice/call', group: 'practice', title: 'Current call', view: 'session', contextual: true },
     { path: '/practice/objections', group: 'objections', title: 'Objection map', view: 'learning', section: 'objections' },
@@ -119,6 +121,7 @@
         if (!core.getState().session?.assessment) { await applyFallback('/review/history'); return; }
         core.renderFeedback(); core.showView('feedback');
       } else if (route.view === 'today') { renderToday(); core.showView('today'); }
+      else if (route.view === 'home') { window.AcademyHome?.render(); core.showView('home'); }
       else core.showView('setup');
       updateNavigation(route); if (writeHash) setHash(route.path, replace); else if (window.location.hash !== `#${route.path}` && !scenarioAnchor) setHash(route.path, true);
       if (scenarioAnchor) $('scenario-form')?.scrollIntoView();
@@ -140,7 +143,7 @@
     ready = true; document.body.classList.add('task-navigation');
     const parsed = parsedHash();
     const preserved = core.getState().view === 'session' && core.getState().session && !core.getState().session.assessment;
-    const initial = parsed || (preserved || core.getState().activeSession ? '/practice/call' : '/practice/scenarios');
+    const initial = parsed || (preserved || core.getState().activeSession ? '/practice/call' : '/home');
     if (parsed === false && preserved) { const route = routes.get('/practice/call'); updateNavigation(route); setHash(route.path, true); return; }
     await apply(initial, { replace: true });
   }
@@ -171,6 +174,6 @@
     else if (path === false) { if (core.getState().view === 'session' && core.getState().session && !core.getState().session.assessment) { const route = routes.get('/practice/call'); updateNavigation(route); setHash(route.path, true); } else apply('/practice/scenarios', { replace: true }); }
   });
   core.addViews({ today: 'Today' });
-  window.AcademyNavigation = Object.freeze({ onBootstrap, onViewChange: reflectView, onSubsectionChange, onEnvelope: () => { if (ready && core.getState().view === 'today') renderToday(); }, navigate: path => apply(path), isApplying: () => applying });
+  window.AcademyNavigation = Object.freeze({ onBootstrap, onViewChange: reflectView, onSubsectionChange, onEnvelope: () => { if (ready && core.getState().view === 'today') renderToday(); if (ready && core.getState().view === 'home') window.AcademyHome?.render(); }, navigate: path => apply(path), isApplying: () => applying });
   if (core.getState().booted) onBootstrap();
 })();

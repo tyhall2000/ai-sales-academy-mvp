@@ -33,9 +33,9 @@ function harness({ hash = '', search = '', mobile = false, state: supplied = {} 
   return { window, document, state, changes, calls, element: id => elements.get(id), ready: () => window.AcademyNavigation.onBootstrap(), async hash(value) { location.hash = value; events.hashchange(); await flush(); }, async route(path) { await window.AcademyNavigation.navigate(path); await flush(); }, events };
 }
 
-test('six task destinations replace duplicated global feature tabs and deep links select their owning group', async () => {
+test('seven task destinations, with Home first, replace duplicated global feature tabs and deep links select their owning group', async () => {
   const page = harness({ hash: '#/workspace/references' }); await page.ready();
-  assert.equal(page.element('primary-navigation').children.length, 6); assert.equal(page.state.view, 'learning'); assert.equal(page.window.AcademyLearning.getSection(), 'library');
+  assert.equal(page.element('primary-navigation').children.length, 7); assert.equal(page.element('primary-navigation').children[0].getAttribute('data-route') ?? page.element('primary-navigation').children[0].dataset?.route, '/home'); assert.equal(page.state.view, 'learning'); assert.equal(page.window.AcademyLearning.getSection(), 'library');
   assert.equal(page.document.body.dataset.navigationGroup, 'library'); assert.match(page.element('context-navigation').innerHTML, /Playbook/); assert.doesNotMatch(page.element('context-navigation').innerHTML, /Knowledge check/);
   assert.equal(page.element('primary-navigation').children.filter(e => e.getAttribute('aria-current') === 'page').length, 1);
 });
@@ -50,7 +50,7 @@ test('hash back and forward open the corresponding focused workflows without los
 
 test('unknown routes and query credentials are removed without putting private IDs into new history URLs', async () => {
   const page = harness({ hash: '#/teams/private-member-id?token=private-token', search: '?apiKey=private-key' }); await page.ready();
-  assert.equal(page.window.location.hash, '#/practice/scenarios'); assert.equal(page.window.location.search, ''); assert.equal(page.changes[0].type, 'replace');
+  assert.equal(page.window.location.hash, '#/home'); assert.equal(page.window.location.search, ''); assert.equal(page.changes[0].type, 'replace');
   assert.equal(page.changes.some(c => /private-token|private-member-id|private-key/.test(c.url)), false);
 });
 

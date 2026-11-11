@@ -4,7 +4,7 @@
   if (!core || !document.getElementById('teams-view')) return;
   const $ = id => document.getElementById(id), list = value => Array.isArray(value) ? value : [];
   const h = value => core.escapeHTML(String(value ?? '').slice(0, 16000));
-  const model = { teams: null, detail: null, teamId: null, panel: 'overview', pending: false, loading: false, loginRequired: false, invite: null, practice: Object.create(null), assignmentId: null, editAssignmentId: null };
+  const model = { teams: null, detail: null, teamId: null, panel: 'overview', pending: false, loading: false, loginRequired: false, invite: null, practice: Object.create(null), assignmentId: null, editAssignmentId: null, analytics: null };
   const label = value => value === 'b2b' ? 'B2B' : value === 'b2c' ? 'B2C' : String(value || '').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
   const when = value => { const d = new Date(value); return Number.isFinite(d.getTime()) ? d.toLocaleString() : 'Not recorded'; };
   const value = (form, name) => new FormData(form).get(name)?.toString() || '';
@@ -28,7 +28,7 @@
     catch (err) { if (['TEAM_LOGIN_REQUIRED', 'TEAM_AUTH_REQUIRED'].includes(err.code)) model.loginRequired = true; if (['TEAM_NOT_FOUND', 'TEAM_APPROVAL_REQUIRED', 'TEAM_ROLE_REQUIRED', 'TEAM_AUTH_REQUIRED'].includes(err.code)) { clearInvite(); model.detail = null; model.teamId = null; render(); } error(err); return null; }
     finally { model.pending = false; if (button?.isConnected) button.disabled = false; }
   }
-  function accept(detail) { if (detail?.team?.id && detail.membership) { model.detail = detail; model.teamId = detail.team.id; return true; } return false; }
+  function accept(detail) { if (detail?.team?.id && detail.membership) { model.detail = detail; model.teamId = detail.team.id; model.analytics = null; return true; } return false; }
   async function load() {
     if (model.loading || model.pending) return;
     model.loading = true; $('teams-refresh').disabled = true; error(''); status('Loading your teams…');
@@ -100,12 +100,25 @@
   function sharedPanel() {
     return `${sharingForm()}<section class="teams-spaced"><h3>${canManage() ? 'Explicitly shared assigned results' : 'Your sharing history'}</h3>${note(canManage() ? 'These results were explicitly shared by their learners. Personal call histories are not available to team managers.' : 'You can withdraw your own share. Withdrawing clears the stored shared payload, but cannot remove copies someone already made.')} ${list(model.detail.submissions).length ? model.detail.submissions.map(submissionHTML).join('') : empty('No results have been shared.')}</section>`;
   }
+  function analyticsPanel() {
+    const teamId = model.teamId, cached = model.analytics;
+    if (!window.AcademyTeamAnalytics) return empty('Team analytics could not be loaded.');
+    if (!cached || cached.teamId !== teamId) {
+      model.analytics = { teamId, loading: true };
+      window.AcademyTeamAnalytics.load(teamId).then(report => { if (model.teamId === teamId && model.analytics?.loading) { model.analytics = { teamId, report }; if (model.panel === 'analytics') render(); } })
+        .catch(err => { if (model.teamId === teamId) { model.analytics = { teamId, error: err?.message || 'Team analytics could not be loaded.' }; if (model.panel === 'analytics') render(); } });
+    }
+    const current = model.analytics;
+    if (current.error) return `${empty(current.error)}<button type="button" class="button button-secondary" data-team-action="analytics-retry">Try again</button>`;
+    if (current.loading) return empty('Loading team analytics…');
+    return window.AcademyTeamAnalytics.html(current.report);
+  }
   function detailHTML() {
     if (!model.detail) return `<div class="panel teams-card"><h2>Choose a team</h2>${empty('Open a team on the left to see its playbook, assignments, and sharing options. The personal Manager sandbox remains a separate tool.')}</div>`;
     if (!active()) return `<div class="panel teams-card"><p class="eyebrow">Membership pending</p><h2>${h(team().name)}</h2><p class="section-description">Your join request is waiting for owner approval. The team playbook, roster, assignments, and shared results remain private until then.</p><button type="button" class="button button-secondary" data-team-action="refresh">Check approval status</button></div>`;
-    const panels = [['overview', 'Overview'], ...(canManage() ? [['members', 'Members']] : []), ['assignments', 'Assignments'], ['shared', 'Shared results']];
+    const panels = [['overview', 'Overview'], ...(canManage() ? [['analytics', 'Analytics'], ['members', 'Members']] : []), ['assignments', 'Assignments'], ['shared', 'Shared results']];
     if (!panels.some(([id]) => id === model.panel)) model.panel = 'overview';
-    return `<div class="panel teams-card"><div class="teams-detail-heading"><div><p class="eyebrow">${h(label(role()))} for this team</p><h2>${h(team().name)}</h2></div></div><div class="teams-tabs" role="tablist" aria-label="Team sections">${panels.map(([id, title]) => `<button type="button" role="tab" id="team-tab-${id}" aria-controls="team-panel-${id}" aria-selected="${id === model.panel}" tabindex="${id === model.panel ? 0 : -1}" data-team-panel="${id}">${title}</button>`).join('')}</div>${panels.map(([id]) => `<section id="team-panel-${id}" role="tabpanel" aria-labelledby="team-tab-${id}"${id !== model.panel ? ' hidden' : ''}>${id === model.panel ? ({ overview, members: membersPanel, assignments: assignmentsPanel, shared: sharedPanel }[id])() : ''}</section>`).join('')}</div>`;
+    return `<div class="panel teams-card"><div class="teams-detail-heading"><div><p class="eyebrow">${h(label(role()))} for this team</p><h2>${h(team().name)}</h2></div></div><div class="teams-tabs" role="tablist" aria-label="Team sections">${panels.map(([id, title]) => `<button type="button" role="tab" id="team-tab-${id}" aria-controls="team-panel-${id}" aria-selected="${id === model.panel}" tabindex="${id === model.panel ? 0 : -1}" data-team-panel="${id}">${title}</button>`).join('')}</div>${panels.map(([id]) => `<section id="team-panel-${id}" role="tabpanel" aria-labelledby="team-tab-${id}"${id !== model.panel ? ' hidden' : ''}>${id === model.panel ? ({ overview, analytics: analyticsPanel, members: membersPanel, assignments: assignmentsPanel, shared: sharedPanel }[id])() : ''}</section>`).join('')}</div>`;
   }
   function render() {
     if (model.loginRequired) { $('teams-content').innerHTML = `<div class="panel teams-card"><h2>Teams need a signed-in account</h2><p class="section-description">The local prototype does not simulate team access. Use the hosted Academy so memberships and sharing are connected to real signed-in users.</p><a class="button button-primary" href="https://ai-sales-academy-mvp.vercel.app/login" target="_blank" rel="noopener noreferrer">Open the hosted Academy</a></div>`; return; }
@@ -126,6 +139,7 @@
     const target = event.target.closest('button'); if (!target || !$('teams-view').contains(target)) return;
     if (target.dataset.teamOpen) { await selectTeam(target.dataset.teamOpen); return; }
     if (target.dataset.teamPanel) { model.panel = target.dataset.teamPanel; render(); return; }
+    if (target.dataset.teamAction === 'analytics-retry') { model.analytics = null; render(); return; }
     if (target.dataset.teamEditAssignment) { model.editAssignmentId = target.dataset.teamEditAssignment; model.panel = 'assignments'; render(); $('teams-assignment-title')?.focus(); return; }
     if (target.dataset.teamAction === 'new-assignment') { model.editAssignmentId = null; render(); return; }
     if (target.dataset.teamAction === 'refresh') { await load(); return; }
