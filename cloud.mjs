@@ -105,6 +105,7 @@ export function createHostedServer({ database, authentication, administration, t
       if (pathname === '/api/health' && method !== 'GET') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Use GET for the health check.');
       const database = await databaseForRequest();
       if (pathname === '/api/health' && method === 'GET') {
+        await database.ping?.();
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         return res.end(JSON.stringify({ ok: true, hosted: true, localOnly: false }));
       }

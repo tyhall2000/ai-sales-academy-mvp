@@ -33,6 +33,10 @@ export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env 
     if (!validId(workspaceId) || (holder !== undefined && !validId(holder))) throw new CloudDatabaseError(400, 'CLOUD_INVALID_WORKSPACE', 'The demo workspace could not be identified. Refresh this page.');
   };
 
+  // A trivial read so a scheduled health check counts as database activity
+  // on every call, not only when a new server instance initialises.
+  function ping() { return protect(async () => { await initialize(); const sql = getSql(); await sql`SELECT 1`; }); }
+
   function initialize() {
     if (closed) return Promise.reject(unavailable());
     if (!initialized) initialized = protect(async () => {
@@ -228,5 +232,5 @@ export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env 
     return closing;
   }
 
-  return { initialize, acquireLease, releaseLease, persistence, issueTicket, consumeTicket, reserveRequest, rateRequest, accountWorkspace, close };
+  return { initialize, ping, acquireLease, releaseLease, persistence, issueTicket, consumeTicket, reserveRequest, rateRequest, accountWorkspace, close };
 }

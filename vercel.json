@@ -78,5 +78,11 @@
       "source": "/api/:path*",
       "destination": "/api"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/health",
+      "schedule": "17 14 * * *"
+    }
   ]
 }

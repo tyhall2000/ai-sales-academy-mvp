@@ -247,3 +247,12 @@ test('real isolated PostgreSQL smoke: durable scoped state, CAS, leases and sing
     finally { await db.close(); await pool.end(); }
   }
 });
+
+test('ping runs a read on every call so a scheduled health check is real database activity', async () => {
+  const mocked = mockSql(() => [{ '?column?': 1 }]);
+  const db = createCloudDatabase({ sql: mocked.sql });
+  await db.ping(); await db.ping();
+  assert.equal(mocked.calls.filter((call) => call.text === 'SELECT 1').length, 2);
+  const down = createCloudDatabase({ sql: async () => { throw new Error('postgresql://secret-user:secret-password@private.example/database'); } });
+  await assert.rejects(() => down.ping(), (error) => error instanceof CloudDatabaseError && error.status === 503 && !error.message.includes('secret'));
+});
