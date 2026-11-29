@@ -50,6 +50,28 @@
     return data;
   }
   function date(value) { const parsed = new Date(value); return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
+  function aiAuditSummary(details) {
+    if (!details || typeof details !== 'object') return [];
+    const modelEntries = [
+      ['Text practice', details.textModel],
+      ['Coaching', details.coachingModel === null ? 'uses text practice model' : details.coachingModel],
+      ['Tools', details.toolsModel === null ? 'uses text practice model' : details.toolsModel],
+      ['Live voice', details.liveModel],
+    ];
+    const models = modelEntries
+      .filter(([, value]) => typeof value === 'string' && value)
+      .map(([name, value]) => `${name} · ${value}`);
+    const controls = [];
+    if (Number.isInteger(details.dailyLimit)) controls.push(`${details.dailyLimit} shared requests/day`);
+    if (Number.isInteger(details.perAccountDailyLimit)) {
+      controls.push(details.perAccountDailyLimit === 0 ? 'accounts use the shared cap' : `${details.perAccountDailyLimit} requests/account/day`);
+    }
+    if (Number.isInteger(details.maxCallSeconds)) controls.push(`${details.maxCallSeconds}s voice max`);
+    if (typeof details.textEnabled === 'boolean') controls.push(details.textEnabled ? 'text AI allowed' : 'text AI paused');
+    if (typeof details.liveEnabled === 'boolean') controls.push(details.liveEnabled ? 'live voice allowed' : 'live voice paused');
+    if (Number.isInteger(details.scenarioCount)) controls.push(`${details.scenarioCount} default scenarios`);
+    return [models.join(' / '), controls.join(' · ')].filter(Boolean);
+  }
   function renderUsers(result) {
     state.users = result.users || []; state.page = result.page || 1; state.pages = Math.max(1, result.pages || 1);
     el('admin-user-count').textContent = `${result.total || 0} matching account${result.total === 1 ? '' : 's'}`;
@@ -68,7 +90,11 @@
     const result = await api(`/api/admin/audit?${new URLSearchParams({ page: String(page), pageSize: '15' })}`);
     if (epoch !== state.epoch || sequence !== state.auditSequence || !canManage(state.access)) return;
     state.auditPage = result.page || 1; state.auditPages = Math.max(1, result.pages || 1);
-    el('admin-audit').innerHTML = result.events?.length ? result.events.map(event => `<article><strong>${safe(event.action === aiAction ? 'Updated AI controls' : actions[event.action]?.[0] || event.action)}</strong><p>${safe(date(event.createdAt))} · Target: ${safe(event.action === aiAction ? 'Sitewide settings' : event.targetUserId || 'Owner activation')}</p>${event.reason ? `<p>Reason: ${safe(event.reason)}</p>` : ''}</article>`).join('') : '<p class="admin-note">No owner actions have been recorded.</p>';
+    el('admin-audit').innerHTML = result.events?.length ? result.events.map(event => {
+      const aiUpdate = event.action === aiAction;
+      const summary = aiUpdate ? aiAuditSummary(event.details).map(line => `<p>${safe(line)}</p>`).join('') : '';
+      return `<article><strong>${safe(aiUpdate ? 'Updated AI controls' : actions[event.action]?.[0] || event.action)}</strong><p>${safe(date(event.createdAt))} · Target: ${safe(aiUpdate ? 'Sitewide settings' : event.targetUserId || 'Owner activation')}</p>${event.reason ? `<p>Reason: ${safe(event.reason)}</p>` : ''}${summary}</article>`;
+    }).join('') : '<p class="admin-note">No owner actions have been recorded.</p>';
     el('admin-audit-page').textContent = `Page ${state.auditPage} of ${state.auditPages}`; el('admin-audit-prev').disabled = state.auditPage <= 1; el('admin-audit-next').disabled = state.auditPage >= state.auditPages;
   }
   async function initialize() {

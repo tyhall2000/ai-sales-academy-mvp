@@ -181,9 +181,11 @@ The `/admin` console supports paginated account search, suspension and reinstate
 
 ### AI controls and default scenarios
 
-From **Owner Dashboard → AI controls**, choose a supported Gemini text model for new text, coaching, and tool requests, and a Gemini Live model for new voice calls. Save the shared daily AI request limit and the maximum duration of new voice calls. The daily limit includes the demo workspace, resets at midnight UTC, and starts at 60. Set it to zero to pause new provider requests. The fixed sample walkthrough is available while AI is paused. Provider quotas still apply.
+From **Owner Dashboard → AI controls**, choose a supported Gemini model for text practice and a Gemini Live model for new voice calls. Coaching and AI tools can use their own text models or inherit the text practice model. The text AI switch covers text practice, feedback, tools, call imports, transcription, and speech synthesis. The live voice switch controls new live conversations. Calls already in progress can finish with the settings in effect when they started.
 
-The **Default role-play scenarios** section manages fictional templates in the Academy scenario builder. Add, edit, hide, remove, or restore the built-in templates. When learners save a template, their own copy is independent. Changes to the starter catalog apply the next time the app loads it. The role-play practice and sample walkthrough already saved in the owner demo are separate from this catalog.
+Set a sitewide daily request limit, a per-account daily limit, and a maximum duration for new voice calls. Daily usage resets at midnight UTC. Personal and demo requests share the same account allowance. The sitewide cap starts at 60 and setting it to zero pauses new provider requests. A per-account value of zero uses the sitewide cap as that account's ceiling. The fixed sample walkthrough is available while AI is paused. Provider quotas still apply.
+
+The **Default role-play scenarios** section manages fictional templates in the Academy scenario builder. Add, edit, duplicate, reorder, hide, remove, or restore the built-in templates. Templates appear in the order you choose. When learners save a template, their own copy is independent. Catalog changes take effect when the app next loads the starter list. The role-play practice and sample walkthrough already saved in the owner demo are separate from this catalog.
 
 Settings saves require a verified owner session and record an audit entry. Reload the settings if another tab saved a newer version before you. The platform starts with the deployed model, quota, call duration, and built-in templates until the first owner save.
 

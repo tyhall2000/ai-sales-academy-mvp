@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f8fa"><meta name="referrer" content="no-referrer"><title>Owner console · AI Sales Academy</title><link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/auth.css"><link rel="stylesheet" href="/admin.css?v=owner-ai-1"><script src="/admin-ai.js?v=owner-ai-1" defer></script><script src="/admin.js?v=owner-ai-1" defer></script></head><body class="admin-page"><header class="admin-header"><a class="auth-brand" href="/">AI SALES <strong>ACADEMY ↗</strong></a><nav aria-label="Owner navigation"><a href="/academy">Open Academy</a><a href="/">Home</a></nav></header><main class="admin-main"><div class="admin-heading"><div><h1>Owner Dashboard</h1><p>Manage account access, AI settings, and default practice scenarios.</p></div><button id="admin-refresh" class="admin-button" type="button">Refresh</button></div><p id="admin-error" class="auth-error" role="alert" hidden></p><p id="admin-status" class="auth-status" role="status" aria-live="polite">Checking owner access…</p>
+<link rel="stylesheet" href="/auth.css"><link rel="stylesheet" href="/admin.css?v=owner-ai-2"><script src="/admin-ai.js?v=owner-ai-2" defer></script><script src="/admin.js?v=owner-ai-2" defer></script></head><body class="admin-page"><header class="admin-header"><a class="auth-brand" href="/">AI SALES <strong>ACADEMY ↗</strong></a><nav aria-label="Owner navigation"><a href="/academy">Open Academy</a><a href="/">Home</a></nav></header><main class="admin-main"><div class="admin-heading"><div><h1>Owner Dashboard</h1><p>Manage account access, AI settings, and default practice scenarios.</p></div><button id="admin-refresh" class="admin-button" type="button">Refresh</button></div><p id="admin-error" class="auth-error" role="alert" hidden></p><p id="admin-status" class="auth-status" role="status" aria-live="polite">Checking owner access…</p>
 <section id="admin-gate" class="admin-panel" aria-labelledby="admin-gate-title"><h2 id="admin-gate-title">Owner access is being checked.</h2><p id="admin-gate-description">Log in with the owner’s account to use account management.</p><a class="admin-inline-link" href="/login">Log in</a></section>
 <section id="owner-setup-panel" class="admin-panel owner-setup" aria-labelledby="owner-setup-title" hidden><p class="auth-eyebrow">PRIVATE, ONE-TIME ACTIVATION</p><h2 id="owner-setup-title">Activate the owner account.</h2><p>This action requires a verified email, the private setup code, and your current Academy password. Signing up does not grant owner privileges. Activation becomes unavailable once an owner is assigned.</p><p id="owner-setup-note" class="admin-note"></p><form id="owner-setup-form"><div class="admin-field"><label for="owner-setup-code">Private owner activation code</label><input id="owner-setup-code" type="password" autocomplete="off" maxlength="200" required></div><div class="admin-field"><label for="owner-current-password">Current Academy password</label><input id="owner-current-password" type="password" autocomplete="current-password" maxlength="128" required><small>Use this Academy account’s password. Never enter your Google password here. Google-only accounts may need to set an Academy password through recovery first.</small></div><p id="owner-setup-error" class="auth-error" role="alert" hidden></p><button id="owner-setup-submit" class="admin-button primary" type="submit" disabled>Activate owner access</button><a class="admin-inline-link" href="/verify-email">Verify account email</a></form></section>
 <div id="admin-console" hidden>
@@ -26,11 +26,19 @@
     <form id="admin-ai-form">
       <div class="admin-ai-settings">
         <fieldset>
-          <legend>Models</legend>
+          <legend>Models by workflow</legend>
           <div class="admin-field">
-            <label for="admin-ai-text-model">Text model</label>
+            <label for="admin-ai-text-model">Text practice model</label>
             <select id="admin-ai-text-model" required></select>
-            <small>Used for text practice, feedback, and AI tools.</small>
+          </div>
+          <div class="admin-field">
+            <label for="admin-ai-coaching-model">Coaching model</label>
+            <select id="admin-ai-coaching-model"></select>
+          </div>
+          <div class="admin-field">
+            <label for="admin-ai-tools-model">AI tools model</label>
+            <select id="admin-ai-tools-model"></select>
+            <small>Used for features such as offer reviews and call preparation.</small>
           </div>
           <div class="admin-field">
             <label for="admin-ai-live-model">Live voice model</label>
@@ -39,11 +47,21 @@
           </div>
         </fieldset>
         <fieldset>
-          <legend>Usage limits</legend>
+          <legend>Availability and limits</legend>
+          <div class="admin-ai-availability" role="group" aria-label="AI availability">
+            <label class="admin-ai-checkbox"><input id="admin-ai-text-enabled" type="checkbox" checked> Allow text AI</label>
+            <label class="admin-ai-checkbox"><input id="admin-ai-live-enabled" type="checkbox" checked> Allow live voice</label>
+            <p class="admin-note">Text AI includes text practice, coaching, AI tools, and audio processing outside live calls. Availability changes apply to new requests.</p>
+          </div>
           <div class="admin-field">
-            <label for="admin-ai-daily-limit">AI requests per day</label>
+            <label for="admin-ai-daily-limit">Shared AI requests per day</label>
             <input id="admin-ai-daily-limit" type="number" inputmode="numeric" min="0" max="1000" step="1" required aria-describedby="admin-ai-quota-note">
-            <small id="admin-ai-quota-note">The Academy and demo share this limit. It resets at midnight UTC. Set it to 0 to pause new AI activity.</small>
+            <small id="admin-ai-quota-note">All accounts share this cap. Set it to 0 to pause new AI activity. Daily caps reset at midnight UTC.</small>
+          </div>
+          <div class="admin-field">
+            <label for="admin-ai-account-limit">AI requests per account per day</label>
+            <input id="admin-ai-account-limit" type="number" inputmode="numeric" min="0" max="1000" step="1" required aria-describedby="admin-ai-account-limit-note">
+            <small id="admin-ai-account-limit-note">0 uses only the shared cap. The owner’s personal and demo workspaces count together.</small>
           </div>
           <div class="admin-field">
             <label for="admin-ai-call-limit">Maximum voice call length (seconds)</label>
@@ -52,7 +70,7 @@
         </fieldset>
       </div>
       <div class="admin-ai-actions">
-        <button type="submit" class="admin-button primary" id="admin-ai-save" disabled>Save models and limits</button>
+        <button type="submit" class="admin-button primary" id="admin-ai-save" disabled>Save AI controls</button>
         <p class="admin-note" id="admin-ai-usage"></p>
       </div>
     </form>
@@ -60,7 +78,7 @@
       <div class="admin-section-heading admin-ai-heading">
         <div>
           <h3 id="admin-ai-scenarios-title">Default role-play scenarios</h3>
-          <p>Visible templates appear in the starter library. Each learner keeps their own saved scenarios.</p>
+          <p>Visible templates appear in this order in the starter library. Learners keep their saved scenarios.</p>
         </div>
         <div class="admin-ai-list-actions">
           <button type="button" class="admin-button" id="admin-ai-restore">Restore built-in templates</button>

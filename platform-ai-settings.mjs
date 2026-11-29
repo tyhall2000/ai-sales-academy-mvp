@@ -20,7 +20,12 @@ export function platformAiDefaults({ textModel } = {}) {
   return {
     textModel: validateModel(textModel) ? textModel : DEFAULT_MODEL,
     liveModel: LIVE_CONFIG.defaultModel,
+    coachingModel: null,
+    toolsModel: null,
+    textEnabled: true,
+    liveEnabled: true,
     dailyLimit: 60,
+    perAccountDailyLimit: 0,
     maxCallSeconds: PLATFORM_CALL_SECONDS.max,
     scenarios: structuredClone(STARTER_SCENARIOS).map(scenario => ({ ...scenario, summary: '', enabled: true })),
   };
@@ -54,6 +59,18 @@ function integer(value, min, max, label) {
   if (!Number.isSafeInteger(value) || value < min || value > max) {
     throw new PlatformAiSettingsError(`${label} must be a whole number from ${min} to ${max}.`);
   }
+  return value;
+}
+
+function optionalModel(value, label) {
+  if (value === undefined || value === null) return null;
+  if (!validateModel(value)) throw new PlatformAiSettingsError(`Choose a supported ${label} model.`);
+  return value;
+}
+
+function enabled(value, label) {
+  if (value === undefined) return true;
+  if (typeof value !== 'boolean') throw new PlatformAiSettingsError(`Choose whether ${label} is available.`);
   return value;
 }
 
@@ -94,7 +111,13 @@ export function validatePlatformAiSettings(input) {
   if (!LIVE_CONFIG.models.some(model => model.id === settings.liveModel)) {
     throw new PlatformAiSettingsError('Choose a supported live voice model.');
   }
+  const coachingModel = optionalModel(settings.coachingModel, 'coaching');
+  const toolsModel = optionalModel(settings.toolsModel, 'tools');
+  const textEnabled = enabled(settings.textEnabled, 'text AI');
+  const liveEnabled = enabled(settings.liveEnabled, 'live voice');
   const dailyLimit = integer(settings.dailyLimit, 0, PLATFORM_DAILY_REQUEST_LIMIT, 'The shared daily request limit');
+  const perAccountDailyLimit = integer(settings.perAccountDailyLimit === undefined ? 0 : settings.perAccountDailyLimit,
+    0, PLATFORM_DAILY_REQUEST_LIMIT, 'The per-account daily request limit');
   const maxCallSeconds = integer(settings.maxCallSeconds, PLATFORM_CALL_SECONDS.min, PLATFORM_CALL_SECONDS.max, 'The live call limit');
   if (!Array.isArray(settings.scenarios) || settings.scenarios.length > PLATFORM_STARTER_LIMIT) {
     throw new PlatformAiSettingsError(`Save up to ${PLATFORM_STARTER_LIMIT} default role-play scenarios.`);
@@ -103,5 +126,8 @@ export function validatePlatformAiSettings(input) {
   if (new Set(scenarios.map(scenario => scenario.id)).size !== scenarios.length) {
     throw new PlatformAiSettingsError('Save distinct default role-play scenarios.');
   }
-  return { textModel: settings.textModel, liveModel: settings.liveModel, dailyLimit, maxCallSeconds, scenarios };
+  return {
+    textModel: settings.textModel, liveModel: settings.liveModel, coachingModel, toolsModel,
+    textEnabled, liveEnabled, dailyLimit, perAccountDailyLimit, maxCallSeconds, scenarios,
+  };
 }

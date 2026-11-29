@@ -193,10 +193,13 @@ export async function createAppServer({
   fetchImpl = globalThis.fetch,
   envKey = process.env.GEMINI_API_KEY || '',
   envModel = process.env.GEMINI_MODEL || '',
+  envCoachingModel,
+  envToolsModel,
   dailyRequestLimit = DAILY_REQUEST_LIMIT,
   liveConnector,
   liveMaxCallSeconds,
   hostedLiveModel,
+  liveAiEnabled = true,
   starterScenarios,
   persistence,
   allowedOrigins,
@@ -256,6 +259,10 @@ export async function createAppServer({
   let liveManager;
 
   const key = () => envKey || config.apiKey || '';
+  const modelFor = task => {
+    const override = task === 'coaching' ? envCoachingModel : task === 'tools' ? envToolsModel : null;
+    return validateModel(override) ? override : config.model;
+  };
   const settings = () => ({ keyConfigured: Boolean(key()), model: config.model, models: SUPPORTED_MODELS, environmentKey: Boolean(envKey) });
   const liveConfig = {
     ...LIVE_CONFIG,
@@ -276,16 +283,19 @@ export async function createAppServer({
   const lastLive = () => [...state.sessions].reverse().find((session) => session.mode === 'live' && session.assessment);
   const nextExercise = (session = lastLive()) => learning.chooseNextExercise(state.profile, session);
 
-  async function reserveProviderRequest() {
+  async function reserveProviderRequest(kind = 'text') {
     if (!key()) throw new ProviderError('KEY_REQUIRED', 'Connect your Google AI Studio key to start a live practice.', 409);
     if (state.usage?.date !== day()) state.usage = { date: day(), requests: 0 };
     if (!reserveExternalRequest && state.usage.requests >= dailyRequestLimit) {
       throw new HttpError(429, 'LOCAL_DAILY_LIMIT', `This prototype has a ${dailyRequestLimit}-request daily safety limit. Use the walkthrough or return tomorrow.`);
     }
     if (reserveExternalRequest) {
-      try { await reserveExternalRequest(); }
+      try { await reserveExternalRequest(kind); }
       catch (error) {
         if (error?.code === 'CLOUD_AI_PAUSED') throw new HttpError(429, 'HOSTED_AI_PAUSED', 'The owner has paused AI requests. You can still use the sample walkthrough.');
+        if (error?.code === 'CLOUD_TEXT_AI_PAUSED') throw new HttpError(429, 'HOSTED_TEXT_AI_PAUSED', 'The owner has paused text AI, coaching, and AI tools. You can still review saved practice.');
+        if (error?.code === 'CLOUD_LIVE_AI_PAUSED') throw new HttpError(429, 'HOSTED_LIVE_AI_PAUSED', 'The owner has paused new live voice calls.');
+        if (error?.code === 'CLOUD_ACCOUNT_DAILY_LIMIT') throw new HttpError(429, 'HOSTED_ACCOUNT_LIMIT', 'You have reached the AI request limit for your account today. You can still use the sample walkthrough.');
         if (error?.status === 429) throw new HttpError(429, 'HOSTED_USAGE_LIMIT', 'This demo has reached its shared usage limit. Return later or use the clearly labeled walkthrough.');
         throw error;
       }
@@ -294,9 +304,9 @@ export async function createAppServer({
     await persist();
   }
 
-  async function providerCall(options) {
+  async function providerCall(options, task = 'practice') {
     await reserveProviderRequest();
-    return callGemini({ ...options, apiKey: key(), model: config.model, fetchImpl });
+    return callGemini({ ...options, apiKey: key(), model: modelFor(task), fetchImpl });
   }
 
   function publicTool(tool) {
@@ -481,7 +491,7 @@ export async function createAppServer({
           const body = await bodyJson(req, 4 * 1024 * 1024 + 4096);
           validateCallAudio(body);
           await reserveProviderRequest();
-          return json(200, await transcribeCallAudio({ apiKey: key(), model: config.model, audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs: body.durationMs, permissionConfirmed: body.permissionConfirmed, fetchImpl }));
+          return json(200, await transcribeCallAudio({ apiKey: key(), model: modelFor('tools'), audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs: body.durationMs, permissionConfirmed: body.permissionConfirmed, fetchImpl }));
         }
         if (pathname === '/api/academy' || pathname.startsWith('/api/academy/')) {
           const result = await academyApi.handle({ pathname, method: req.method, body: req.method === 'GET' ? {} : await bodyJson(req, 100 * 1024), query: parsed.searchParams });
@@ -532,7 +542,7 @@ export async function createAppServer({
             }
             if (state.tools.length >= 100) throw new HttpError(409, 'TOOL_HISTORY_LIMIT', 'This prototype holds 100 generated drafts. Clear tool history before creating more.');
             const selectedReferences = academyApi.references(`${request.inputs.offer} ${request.inputs.buyer} ${request.inputs.goal}`);
-            const response = await providerCall({ system: request.system + workspaceGuidance(state.workspace) + referenceContext(selectedReferences), text: request.text, schema: request.schema, maxOutputTokens: 8192, temperature: 0.4 });
+            const response = await providerCall({ system: request.system + workspaceGuidance(state.workspace) + referenceContext(selectedReferences), text: request.text, schema: request.schema, maxOutputTokens: 8192, temperature: 0.4 }, 'tools');
             const document = validateDocument(response.data);
             if (!document) throw new ProviderError('TOOL_DOCUMENT_INVALID', 'The AI draft did not pass the document checks. Nothing was saved. Try the tool again.', 502);
             const tool = { id: randomUUID(), kind: request.kind, inputs: request.inputs, document, draft: true, referencesUsed: selectedReferences.map(({ citationId, referenceId, title, url }) => ({ citationId, referenceId, title, url })), createdAt: now(), requestId: operationId, requestSignature: signature };
@@ -668,6 +678,7 @@ export async function createAppServer({
           if (req.method === 'POST' && ['message', 'assess', 'retry', 'live'].includes(action)) await teamsApi.authorizeSession(session);
           if (action === 'live' && req.method === 'POST') {
             if (inFlight.has(session.id)) throw new HttpError(409, 'SESSION_BUSY', 'Wait for the current response before connecting the live call.');
+            if (!liveAiEnabled) throw new HttpError(429, 'HOSTED_LIVE_AI_PAUSED', 'The owner has paused new live voice calls.');
             const body = await bodyJson(req);
             const ticket = await liveManager.issueTicket(session, body);
             if (demoMode) ticket.websocketPath += '&demo=1';
@@ -732,7 +743,7 @@ export async function createAppServer({
                   text: typeof prompt === 'string' ? prompt : prompt.text ?? prompt.prompt,
                   schema: learning.ASSESSMENT_SCHEMA ?? prompt.schema,
                   maxOutputTokens: 8192, temperature: 0.2,
-                });
+                }, 'coaching');
                 let raw = response.data;
                 if (!raw && response.text) {
                   try { raw = JSON.parse(response.text); } catch { /* Invalid output is rejected below. */ }
@@ -785,7 +796,7 @@ export async function createAppServer({
   });
   liveManager = createLiveManager({
     getApiKey: key,
-    reserveRequest: reserveProviderRequest,
+    reserveRequest: () => reserveProviderRequest('live'),
     getSession: (sessionId) => state.sessions.find((session) => session.id === sessionId),
     authorizeSession: session => teamsApi.authorizeSession(session),
     getSystemInstruction: (session) => learning.buildBuyerPrompt({ scenario: scenarioForSession(session), context: session.context, profile: state.profile, focusSkill: session.focusSkill, buyerSettings: session.buyerSettings }) + practiceGuidance(session),

@@ -50,6 +50,26 @@
   margin-top: 0;
 }
 
+.admin-ai-availability {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding-bottom: var(--space-4);
+}
+
+.admin-ai-availability .admin-ai-checkbox {
+  margin-top: 0;
+}
+
+.admin-ai-availability p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.admin-ai-availability + .admin-field {
+  margin-top: 0;
+}
+
 .admin-ai-settings .admin-field select,
 #admin-ai-dialog .admin-field select {
   width: 100%;
@@ -112,6 +132,13 @@
 
 .admin-ai-scenario-list .admin-ai-list-actions {
   flex: 0 0 auto;
+}
+
+.admin-ai-scenario-list .admin-ai-move {
+  min-width: 38px;
+  padding-inline: var(--space-2);
+  font-size: var(--text-h3);
+  line-height: 1;
 }
 
 #admin-ai-dialog {

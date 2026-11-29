@@ -79,11 +79,16 @@ export function createHostedServer({ database, authentication, administration, t
         : { isOwner: access.isOwner, status: access.status, ownerSetupAvailable: access.ownerSetupAvailable },
       envKey: env.GEMINI_API_KEY || '',
       envModel: ai.textModel,
+      envCoachingModel: ai.coachingModel,
+      envToolsModel: ai.toolsModel,
       hostedLiveModel: ai.liveModel,
       liveMaxCallSeconds: ai.maxCallSeconds,
+      liveAiEnabled: ai.liveEnabled,
       dailyRequestLimit: ai.dailyLimit,
       starterScenarios: ai.scenarios.filter(({ enabled }) => enabled),
-      reserveExternalRequest: () => database.reserveRequest({ dailyLimit: ai.dailyLimit, enforcePlatformLimit: true }),
+      reserveExternalRequest: kind => database.reserveRequest({
+        dailyLimit: ai.dailyLimit, enforcePlatformLimit: true, accountId: identity.user.id, kind,
+      }),
       liveTicketStore: {
         issue: ticket => database.issueTicket(workspaceId, ticket),
         consume: token => database.consumeTicket(workspaceId, token),

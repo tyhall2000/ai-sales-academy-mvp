@@ -14,10 +14,16 @@ const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
 // An internal record in the already private workspace table. Real workspaces
 // use UUIDs, and owner demos use a distinct prefix.
 const PLATFORM_AI_RECORD = 'platform-ai-settings-v1';
+const ACCOUNT_AI_USAGE_PREFIX = 'platform-ai-account-';
 const aiRevisionConflict = () => new CloudDatabaseError(409, 'AI_SETTINGS_CONFLICT', 'These AI settings changed in another session. Reload before saving.');
 const dailyLimitReached = (paused = false) => new CloudDatabaseError(429, paused ? 'CLOUD_AI_PAUSED' : 'CLOUD_DAILY_LIMIT',
-  paused ? 'Live AI is paused. You can still use the sample walkthrough.'
+  paused ? 'AI is paused. You can still use the sample walkthrough.'
     : 'The Academy reached its shared daily AI limit. Use the sample walkthrough or try again later.');
+const accountDailyLimitReached = () => new CloudDatabaseError(429, 'CLOUD_ACCOUNT_DAILY_LIMIT',
+  'Your account reached its daily AI limit. Use the sample walkthrough or return tomorrow.');
+const channelPaused = (kind) => kind === 'live'
+  ? new CloudDatabaseError(429, 'CLOUD_LIVE_AI_PAUSED', 'Live voice is paused. You can still use the sample walkthrough.')
+  : new CloudDatabaseError(429, 'CLOUD_TEXT_AI_PAUSED', 'Text AI is paused. You can still use the sample walkthrough.');
 
 function platformSettingsResult(row, defaults) {
   if (!row) return { revision: 0, settings: copy(defaults) };
@@ -27,8 +33,8 @@ function platformSettingsResult(row, defaults) {
   return { revision, settings: validatePlatformAiSettings(row.state) };
 }
 
-/** One-shot parameterized SQL; callers own a workspace lease for every mutation. */
-export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env = process.env, createPool = createCloudPostgresPool } = {}) {
+/** Parameterized SQL. Practice-state writes require a workspace lease. */
+export function createCloudDatabase({ sql: suppliedSql, transaction: suppliedTransaction, pool: suppliedPool, env = process.env, createPool = createCloudPostgresPool } = {}) {
   let client = suppliedSql;
   let pool = suppliedPool;
   let initialized;
@@ -46,8 +52,32 @@ export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env 
     catch (error) { if (error instanceof CloudDatabaseError) throw error; throw unavailable(); }
   };
   const ids = (workspaceId, holder) => {
-    if (!validId(workspaceId) || workspaceId === PLATFORM_AI_RECORD || (holder !== undefined && !validId(holder))) throw new CloudDatabaseError(400, 'CLOUD_INVALID_WORKSPACE', 'The demo workspace could not be identified. Refresh this page.');
+    if (!validId(workspaceId) || workspaceId === PLATFORM_AI_RECORD || workspaceId.startsWith(ACCOUNT_AI_USAGE_PREFIX) ||
+        (holder !== undefined && !validId(holder))) {
+      throw new CloudDatabaseError(400, 'CLOUD_INVALID_WORKSPACE', 'The demo workspace could not be identified. Refresh this page.');
+    }
   };
+
+  async function transaction(operation) {
+    if (closed) throw unavailable();
+    if (suppliedTransaction) return suppliedTransaction(operation);
+    if (!pool) throw unavailable();
+    const dedicated = await pool.connect();
+    let discard = false;
+    try {
+      await dedicated.query('BEGIN');
+      const result = await operation(postgresSql(dedicated));
+      await dedicated.query('COMMIT');
+      return result;
+    } catch (error) {
+      try { await dedicated.query('ROLLBACK'); }
+      catch { discard = true; }
+      throw error;
+    } finally {
+      if (discard) dedicated.release(true);
+      else dedicated.release();
+    }
+  }
 
   // A trivial read so a scheduled health check counts as database activity
   // on every call, not only when a new server instance initialises.
@@ -221,7 +251,10 @@ export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env 
         SELECT ${randomUUID()}, ${actorId}, ${actorId}, 'update-ai-settings', '',
           jsonb_build_object(
             'revision', version, 'textModel', state->>'textModel', 'liveModel', state->>'liveModel',
-            'dailyLimit', state->'dailyLimit', 'maxCallSeconds', state->'maxCallSeconds',
+            'coachingModel', state->>'coachingModel', 'toolsModel', state->>'toolsModel',
+            'textEnabled', state->'textEnabled', 'liveEnabled', state->'liveEnabled',
+            'dailyLimit', state->'dailyLimit', 'perAccountDailyLimit', state->'perAccountDailyLimit',
+            'maxCallSeconds', state->'maxCallSeconds',
             'scenarioCount', jsonb_array_length(state->'scenarios'))
         FROM changed RETURNING id
       )
@@ -241,32 +274,64 @@ export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env 
     });
   }
 
-  async function reserveRequest({ dailyLimit = 60, enforcePlatformLimit = false } = {}) {
+  async function reservePlatformRequest(sql, { dailyLimit, accountId, kind }) {
+    // Hold the saved policy through the reservation and use one UTC day for
+    // both limits, even if the transaction crosses midnight.
+    const [policy] = await sql`WITH saved_policy AS MATERIALIZED (
+      SELECT (state->>'dailyLimit')::integer AS daily_limit,
+        (state->>'perAccountDailyLimit')::integer AS account_limit,
+        (state->>'textEnabled')::boolean AS text_enabled,
+        (state->>'liveEnabled')::boolean AS live_enabled
+      FROM academy_workspaces WHERE workspace_id = ${PLATFORM_AI_RECORD} FOR SHARE
+    )
+    SELECT (transaction_timestamp() AT TIME ZONE 'UTC')::date::text AS usage_day, saved_policy.*
+    FROM (SELECT 1) AS seed LEFT JOIN saved_policy ON true`;
+    if (!policy?.usage_day) throw unavailable();
+    const limit = policy.daily_limit ?? dailyLimit;
+    if (limit === 0) throw dailyLimitReached(true);
+    if ((kind === 'text' && policy.text_enabled === false) || (kind === 'live' && policy.live_enabled === false)) {
+      throw channelPaused(kind);
+    }
+    const accountLimit = Math.min(limit, policy.account_limit || limit);
+    const accountKey = ACCOUNT_AI_USAGE_PREFIX + tokenHash(accountId);
+    // Counters also accrue when the account inherits the shared limit. A
+    // later policy change therefore uses the actual usage for this UTC day.
+    const [account] = await sql`INSERT INTO academy_rate_usage (workspace_id, usage_minute, requests)
+      VALUES (${accountKey}, (${policy.usage_day}::date::timestamp AT TIME ZONE 'UTC'), 1)
+      ON CONFLICT (workspace_id, usage_minute) DO UPDATE SET requests = academy_rate_usage.requests + 1
+      WHERE academy_rate_usage.requests < ${accountLimit}
+      RETURNING requests`;
+    if (!account) throw accountLimit < limit ? accountDailyLimitReached() : dailyLimitReached();
+    const [shared] = await sql`INSERT INTO academy_daily_usage (usage_day, requests)
+      VALUES (${policy.usage_day}::date, 1)
+      ON CONFLICT (usage_day) DO UPDATE SET requests = academy_daily_usage.requests + 1
+      WHERE academy_daily_usage.requests < ${limit}
+      RETURNING requests`;
+    if (!shared) throw dailyLimitReached();
+    // Once per active UTC day, prune only these counters. Regular per-minute
+    // workspace rate rows and the shared usage ledger are unaffected.
+    if (Number(shared.requests) === 1) {
+      await sql`DELETE FROM academy_rate_usage
+        WHERE workspace_id LIKE ${ACCOUNT_AI_USAGE_PREFIX + '%'}
+          AND usage_minute < (${policy.usage_day}::date::timestamp AT TIME ZONE 'UTC')`;
+    }
+    return { requests: Number(shared.requests), limit, accountRequests: Number(account.requests), accountLimit };
+  }
+
+  async function reserveRequest({ dailyLimit = 60, enforcePlatformLimit = false, accountId, kind } = {}) {
     if (!Number.isInteger(dailyLimit) || dailyLimit < 0 || dailyLimit > 100000) throw new CloudDatabaseError(400, 'CLOUD_INVALID_LIMIT', 'The demo usage limit could not be checked.');
-    if (!enforcePlatformLimit && dailyLimit === 0) throw dailyLimitReached(true);
+    if (enforcePlatformLimit) {
+      if (!validId(accountId) || !['text', 'live'].includes(kind)) {
+        throw new CloudDatabaseError(400, 'CLOUD_INVALID_AI_RESERVATION', 'The Academy could not confirm this account’s AI usage.');
+      }
+      return protect(async () => {
+        await initialize();
+        return transaction(sql => reservePlatformRequest(sql, { dailyLimit, accountId, kind }));
+      });
+    }
+    if (dailyLimit === 0) throw dailyLimitReached(true);
     return protect(async () => {
       await initialize(); const sql = getSql();
-      if (enforcePlatformLimit) {
-        // Check the saved policy in the same statement that reserves the
-        // request. An existing policy is held while the reservation commits.
-        // An absent policy uses the previously deployed cap until first saved.
-        const [row] = await sql`WITH saved_policy AS MATERIALIZED (
-          SELECT (state->>'dailyLimit')::integer AS daily_limit
-          FROM academy_workspaces WHERE workspace_id = ${PLATFORM_AI_RECORD} FOR SHARE
-        ), policy AS MATERIALIZED (
-          SELECT daily_limit FROM saved_policy
-          UNION ALL SELECT ${dailyLimit}::integer WHERE NOT EXISTS (SELECT 1 FROM saved_policy)
-        ), reserved AS (
-          INSERT INTO academy_daily_usage (usage_day, requests)
-          SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date, 1 FROM policy WHERE daily_limit > 0
-          ON CONFLICT (usage_day) DO UPDATE SET requests = academy_daily_usage.requests + 1
-          WHERE academy_daily_usage.requests < (SELECT daily_limit FROM policy)
-          RETURNING requests
-        )
-        SELECT reserved.requests, policy.daily_limit FROM policy LEFT JOIN reserved ON true`;
-        if (row?.requests == null) throw dailyLimitReached(Number(row?.daily_limit ?? NaN) === 0);
-        return { requests: Number(row.requests), limit: Number(row.daily_limit) };
-      }
       const rows = await sql`INSERT INTO academy_daily_usage (usage_day, requests)
         VALUES ((clock_timestamp() AT TIME ZONE 'UTC')::date, 1)
         ON CONFLICT (usage_day) DO UPDATE SET requests = academy_daily_usage.requests + 1

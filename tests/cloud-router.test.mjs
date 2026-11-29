@@ -8,6 +8,7 @@ import { createHostedServer } from '../cloud.mjs';
 import { createAppServer } from '../server.mjs';
 import { createWorkspaceCookie } from '../cloud-security.mjs';
 import { validatePlatformAiSettings } from '../platform-ai-settings.mjs';
+import { SKILLS } from '../learning.mjs';
 
 const SECRET = 'fictional-hosted-test-secret-with-at-least-32-characters';
 const ENV = { APP_ORIGIN: 'https://demo.example', VERCEL_URL: 'preview.example', ACADEMY_SESSION_SECRET: SECRET, GEMINI_API_KEY: 'AQ.fake_router_test_key_not_real_123456789' };
@@ -21,6 +22,7 @@ async function until(predicate) {
 
 function memoryDatabase({ quota = Infinity } = {}) {
   const states = new Map(), leases = new Map(), tickets = new Map(), accounts = new Map();
+  const accountUsage = new Map();
   const acquired = [], released = [], reservations = [], rates = [];
   let requests = 0;
   let platformAi;
@@ -65,12 +67,21 @@ function memoryDatabase({ quota = Infinity } = {}) {
     },
     async reserveRequest(options) {
       reservations.push(options);
-      const limit = options.enforcePlatformLimit && platformAi ? platformAi.settings.dailyLimit : options.dailyLimit;
+      const settings = options.enforcePlatformLimit ? platformAi?.settings : undefined;
+      const limit = settings?.dailyLimit ?? options.dailyLimit;
+      const refuse = code => { throw Object.assign(new Error('Fake shared quota reached.'), { status: 429, code }); };
       if (requests >= Math.min(quota, limit)) {
-        const code = limit === 0 ? 'CLOUD_AI_PAUSED' : 'CLOUD_DAILY_LIMIT';
-        throw Object.assign(new Error('Fake shared quota reached.'), { status: 429, code });
+        refuse(limit === 0 ? 'CLOUD_AI_PAUSED' : 'CLOUD_DAILY_LIMIT');
       }
-      requests++; return { requests, limit };
+      if (options.kind === 'text' && settings?.textEnabled === false) refuse('CLOUD_TEXT_AI_PAUSED');
+      if (options.kind === 'live' && settings?.liveEnabled === false) refuse('CLOUD_LIVE_AI_PAUSED');
+      const accountRequests = accountUsage.get(options.accountId) ?? 0;
+      if (settings?.perAccountDailyLimit > 0 && accountRequests >= settings.perAccountDailyLimit) {
+        refuse('CLOUD_ACCOUNT_DAILY_LIMIT');
+      }
+      if (options.accountId) accountUsage.set(options.accountId, accountRequests + 1);
+      requests++;
+      return { requests, limit };
     },
     async rateRequest(id, limit) { rates.push({ id, limit }); },
     async issueTicket(id, ticket) {
@@ -465,6 +476,11 @@ test('platform AI settings require a verified owner, CSRF, and the current saved
   assert.equal(current.status, 200);
   assert.equal(current.data.revision, 0);
   assert.equal(current.data.settings.dailyLimit, 60);
+  assert.equal(current.data.settings.perAccountDailyLimit, 0);
+  assert.equal(current.data.settings.coachingModel, null);
+  assert.equal(current.data.settings.toolsModel, null);
+  assert.equal(current.data.settings.textEnabled, true);
+  assert.equal(current.data.settings.liveEnabled, true);
   assert.ok(current.data.choices.textModels.some(model => model.id === current.data.settings.textModel));
   assert.ok(current.data.choices.liveModels.some(model => model.id === current.data.settings.liveModel));
   assert.equal(JSON.stringify(current.data).includes(ENV.GEMINI_API_KEY), false);
@@ -483,6 +499,9 @@ test('platform AI settings require a verified owner, CSRF, and the current saved
   const invalid = await app.api(owner, route, { ...body, settings: { ...body.settings, dailyLimit: -1 } }, 'PUT');
   assert.equal(invalid.status, 400);
   assert.equal(invalid.data.error.code, 'INVALID_AI_SETTINGS');
+  const invalidAccountLimit = await app.api(owner, route, { ...body, settings: { ...body.settings, perAccountDailyLimit: 1001 } }, 'PUT');
+  assert.equal(invalidAccountLimit.status, 400);
+  assert.equal(invalidAccountLimit.data.error.code, 'INVALID_AI_SETTINGS');
   const saved = await app.api(owner, route, body, 'PUT');
   assert.equal(saved.status, 200);
   assert.equal(saved.data.revision, 1);
@@ -518,14 +537,19 @@ test('published starter changes preserve saved practice and the configured model
   const learnerCall = await app.session(learner), demoCall = await app.session(demo);
   const { data: current } = await app.api(owner, route, undefined, 'GET');
   const textModel = current.choices.textModels.find(model => model.id !== current.settings.textModel).id;
-  const newTemplate = { ...current.settings.scenarios[0], id: 'dispatch-coaching-default', title: 'Fictional dispatch discovery', enabled: true };
-  const scenarios = [{ ...current.settings.scenarios[0], enabled: false }, newTemplate];
+  const [firstDefault, secondDefault] = current.settings.scenarios;
+  const newTemplate = { ...secondDefault, id: undefined, title: 'Fictional dispatch discovery (copy)', enabled: true };
+  const scenarios = [secondDefault, { ...firstDefault, enabled: false }, newTemplate];
   const paused = await app.api(owner, route, {
     revision: current.revision, settings: { ...current.settings, textModel, dailyLimit: 0, scenarios },
   }, 'PUT');
   assert.equal(paused.status, 200);
+  const copyId = paused.data.settings.scenarios.find(item => item.title === newTemplate.title).id;
+  assert.ok(copyId);
+  assert.notEqual(copyId, secondDefault.id);
   const learnerView = await app.api(learner, '/api/bootstrap', undefined, 'GET');
-  assert.deepEqual(learnerView.data.academy.starterScenarios.map(item => item.id), [newTemplate.id]);
+  assert.deepEqual(learnerView.data.academy.starterScenarios.map(item => item.id), [secondDefault.id, copyId]);
+  assert.deepEqual(learnerView.data.academy.starterScenarios[1].context, secondDefault.context);
   assert.equal(learnerView.data.settings.model, textModel);
   const retained = learnerView.data.academy.library.scenarios.find(item => item.id === savedId);
   assert.equal(retained.title, 'My saved version of the original template');
@@ -555,9 +579,9 @@ test('published starter changes preserve saved practice and the configured model
   assert.equal(refused.data.error.code, 'HOSTED_USAGE_LIMIT');
   assert.equal(providerPaths.length, 1);
   assert.deepEqual(app.database.reservations, [
-    { dailyLimit: 0, enforcePlatformLimit: true },
-    { dailyLimit: 1, enforcePlatformLimit: true },
-    { dailyLimit: 1, enforcePlatformLimit: true },
+    { dailyLimit: 0, enforcePlatformLimit: true, accountId: learner.account.id, kind: 'text' },
+    { dailyLimit: 1, enforcePlatformLimit: true, accountId: learner.account.id, kind: 'text' },
+    { dailyLimit: 1, enforcePlatformLimit: true, accountId: owner.account.id, kind: 'text' },
   ]);
   const after = await app.api(owner, route, undefined, 'GET');
   assert.equal(after.data.usage.requestsToday, 1);
@@ -595,6 +619,123 @@ test('hosted voice uses the owner’s saved voice model and duration even from a
   assert.equal(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Puck');
   live.client.send(JSON.stringify({ type: 'hangup' }));
   await live.wait('ended');
+});
+
+test('the selected coaching and tools models are used for their own requests and can inherit the default text model', async t => {
+  const route = '/api/admin/ai';
+  const modelsUsed = [];
+  const coaching = {
+    summary: 'A short fictional conversation.',
+    prioritySkillId: 'discovery',
+    nextAction: 'Ask about the current scheduling process.',
+    transcriptionConcern: false,
+    skills: SKILLS.map(({ id }) => ({
+      skillId: id, status: 'not_observed', rationale: 'Gather more evidence before rating this skill.', evidence: [],
+    })),
+  };
+  const draft = {
+    title: 'Fictional scheduling workflow',
+    summary: 'A short draft to check before use.',
+    sections: [{ heading: 'Prepare', body: 'Review the buyer’s current process.', bullets: [] }],
+    nextSteps: ['Confirm the fictional offer facts.'],
+  };
+  const app = await fixture(t, {
+    verified: true,
+    fetchImpl: (url, options) => {
+      modelsUsed.push(new URL(url).pathname.split('/').at(-1).replace(':generateContent', ''));
+      const { generationConfig } = JSON.parse(options.body);
+      const schema = generationConfig.responseJsonSchema ?? generationConfig.responseFormat?.text?.schema;
+      if (schema?.properties?.skills) return candidate(JSON.stringify(coaching));
+      if (schema?.properties?.sections) return candidate(JSON.stringify(draft));
+      return candidate('We use a shared appointment calendar.');
+    },
+  });
+  const owner = await app.browser(), learner = await app.browser();
+  app.owners.add(owner.account.id);
+  const { data: current } = await app.api(owner, route, undefined, 'GET');
+  const { textModel } = current.settings;
+  const [coachingModel, toolsModel] = current.choices.textModels.filter(model => model.id !== textModel).map(model => model.id);
+  const published = await app.api(owner, route, {
+    revision: current.revision, settings: { ...current.settings, coachingModel, toolsModel },
+  }, 'PUT');
+  assert.equal(published.status, 200);
+
+  const call = await app.session(learner);
+  for (const [index, text] of ['How are appointments scheduled?', 'What happens when a visit is moved?'].entries()) {
+    const turn = await app.api(learner, `/api/sessions/${call.id}/message`, { text, requestId: `model-route-turn-${index}` });
+    assert.equal(turn.status, 200);
+  }
+  const review = await app.api(learner, `/api/sessions/${call.id}/assess`, { requestId: 'coaching-model-route' });
+  assert.equal(review.status, 200, JSON.stringify(review.data));
+  assert.equal(review.data.session.assessment.summary, coaching.summary);
+  const runTool = requestId => app.api(learner, '/api/tools/generate', {
+    requestId, kind: 'preparation', inputs: { offer: 'Fictional calendar service', buyer: 'A dispatch manager' },
+  });
+  const result = await runTool('tools-model-route');
+  assert.equal(result.status, 200, JSON.stringify(result.data));
+  assert.equal(result.data.tool.document.title, draft.title);
+  assert.deepEqual(modelsUsed, [textModel, textModel, coachingModel, toolsModel]);
+
+  const inherited = await app.api(owner, route, {
+    revision: published.data.revision, settings: { ...published.data.settings, coachingModel: null, toolsModel: null },
+  }, 'PUT');
+  assert.equal(inherited.status, 200);
+  assert.equal(inherited.data.settings.coachingModel, null);
+  assert.equal(inherited.data.settings.toolsModel, null);
+  assert.equal((await runTool('tools-model-inherits-default')).status, 200);
+  assert.equal(modelsUsed.at(-1), textModel);
+});
+
+test('text and voice pause independently and a daily account limit follows the owner into demo mode', async t => {
+  const route = '/api/admin/ai';
+  const app = await fixture(t, { verified: true });
+  const owner = await app.browser(), learner = await app.browser();
+  app.owners.add(owner.account.id);
+  const demo = await app.demoBrowser(owner);
+  const ownerCall = await app.session(owner), demoCall = await app.session(demo), learnerCall = await app.session(learner);
+  const learnerTicket = await app.ticket(learner, learnerCall);
+  const { data: current } = await app.api(owner, route, undefined, 'GET');
+  const textPaused = await app.api(owner, route, {
+    revision: current.revision,
+    settings: { ...current.settings, dailyLimit: 8, perAccountDailyLimit: 1, textEnabled: false },
+  }, 'PUT');
+  assert.equal(textPaused.status, 200);
+  const send = (visitor, call, requestId) => app.api(visitor, `/api/sessions/${call.id}/message`, {
+    text: 'How do you handle last-minute appointment changes?', requestId,
+  });
+  const textDenied = await send(learner, learnerCall, 'text-paused');
+  assert.equal(textDenied.status, 429);
+  assert.equal(textDenied.data.error.code, 'HOSTED_TEXT_AI_PAUSED');
+  assert.equal(app.providerCalls, 0);
+  assert.equal(app.database.requests, 0);
+
+  const ownerLive = app.connect(owner, await app.ticket(owner, ownerCall));
+  await ownerLive.wait('ready');
+  ownerLive.client.send(JSON.stringify({ type: 'hangup' }));
+  await ownerLive.wait('ended');
+  await until(() => app.database.leases.size === 0);
+  assert.equal(app.upstreams.length, 1);
+  assert.equal(app.database.requests, 1);
+
+  const voicePaused = await app.api(owner, route, {
+    revision: textPaused.data.revision,
+    settings: { ...textPaused.data.settings, liveEnabled: false, textEnabled: true },
+  }, 'PUT');
+  assert.equal(voicePaused.status, 200);
+  const newLive = await app.api(learner, `/api/sessions/${learnerCall.id}/live`, {});
+  assert.equal(newLive.status, 429);
+  assert.equal(newLive.data.error.code, 'HOSTED_LIVE_AI_PAUSED');
+  assert.equal(await app.connect(learner, learnerTicket).rejected(), 429);
+  assert.equal(app.upstreams.length, 1);
+  await until(() => app.database.leases.size === 0);
+  assert.equal(app.database.requests, 1, 'Paused calls do not reserve provider usage.');
+
+  const demoDenied = await send(demo, demoCall, 'demo-owner-limit');
+  assert.equal(demoDenied.status, 429);
+  assert.equal(demoDenied.data.error.code, 'HOSTED_ACCOUNT_LIMIT');
+  assert.equal((await send(learner, learnerCall, 'unaffected-learner')).status, 200);
+  assert.equal(app.providerCalls, 1);
+  assert.equal(app.database.requests, 2);
 });
 
 test('an HTTP write holds only its workspace lease and releases it before delivering the response', async t => {
