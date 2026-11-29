@@ -159,6 +159,8 @@
     if(['from-offer','from-call','extracted-scenario'].includes(code)){let starter;if(code==='from-offer')starter=scenarioFrom({offerId:r.id,title:r.title},{offer:r.promise||r.title,focusSkill:'discovery'});else {const suggested=list(r.analysis?.scenarios||r.analysis?.suggestedScenarios)[Number(button.dataset.index)]||{};starter=scenarioFrom({callSourceId:r.id,title:r.title,offerId:r.offerId,buyerId:r.buyerId},{...suggested,offer:suggested.context?.offer||suggested.offer||'',buyer:suggested.context?.buyer||suggested.buyer||'',objective:suggested.objective||suggested.context?.objective,background:suggested.buyerSettings?.background||suggested.situation||suggested.background||'A situation drawn from a redacted call excerpt.'});}await open('scenarios');model.starter=starter;model.editor=true;delete model.drafts[`${model.scope}:${model.section}:new`];render();status('Review the draft, add missing details, and save.');return;}
     if(code==='save-extracted-objection'){const o=list(r.analysis?.objections)[Number(button.dataset.index)]||{};await open('objections');model.starter={title:o.title||String(o.statement||o.objection||o.quote||'Call objection').slice(0,120),statement:o.statement||o.objection||o.quote||'',category:o.category||'',offerId:r.offerId,buyerId:r.buyerId,callSourceId:r.id,sourceQuote:o.sourceQuote||o.quote||'',responses:list(o.responses).length?o.responses:[{label:'Clarify the concern',text:o.suggestedResponse||o.response||''}]};model.editor=true;delete model.drafts[`${model.scope}:${model.section}:new`];render();return;}
     if(['practice','objection-practice','assigned-practice'].includes(code)) {
+      // Same as Quick practice: with no AI connected, open the connection dialog instead of failing with an error.
+      if(!core.getState().settings?.keyConfigured) { core.openSettings(); return; }
       let path,body={adaptiveDifficulty:$('ws-adaptive')?.checked!==false};
       if(code==='assigned-practice') { path=`/api/teams/${encodeURIComponent(button.dataset.team)}/assignments/${encodeURIComponent(id)}/practice`;body=button.dataset.adaptive==='true'?{adaptiveFocus:true}:{}; }
       else if(isShared()) {
@@ -176,6 +178,15 @@
     if(code==='delete-bookmark'){await mutate(`/api/academy/bookmarks/${encodeURIComponent(id)}`,undefined,'DELETE','Bookmark removed.');return;}if(code==='open-call'){await core.openSession(id);return;} }
   $('al-tabs').innerHTML=''; $('al-panels').innerHTML=Object.keys(labels).map((key,i)=>`<section id="al-panel-${key}" aria-label="${labels[key]}"${i?' hidden':''}></section>`).join('');
   $('al-refresh').addEventListener('click',()=>load().catch(error));
+  // Refresh saved data automatically when someone returns to the tab after a minute away (skipped mid-edit), so no manual refresh button is needed.
+  let hiddenAt=0;
+  if(typeof document.addEventListener==='function') document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='hidden'){hiddenAt=Date.now();return;}
+    if(!hiddenAt||Date.now()-hiddenAt<60000||model.busy||model.loading||!$('learning-view')?.offsetParent)return;
+    hiddenAt=0;
+    if(document.activeElement?.closest?.('#learning-view input, #learning-view textarea, #learning-view select'))return;
+    load().catch(error);
+  });
   $('learning-view').addEventListener('submit',e=>submit(e).catch(error));
   $('learning-view').addEventListener('click',e=>click(e).catch(error));
   $('learning-view').addEventListener('input',e=>{if(e.target.id==='ws-search'){model.query=e.target.value;const start=e.target.selectionStart;render();$('ws-search')?.focus();$('ws-search')?.setSelectionRange(start,start);}else {if(e.target.id==='ws-transcript')model.transcriptRevision++;capture();refreshBuilder();}});

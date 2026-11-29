@@ -301,3 +301,23 @@
 .ta-status[data-status=developing] { color:var(--ink-accent); font-weight:600; }
 .ta-status[data-status=needs_practice] { color:var(--caution-ink); font-weight:600; }
 @media (max-width:900px) { .ta-two { grid-template-columns:minmax(0,1fr); } }
+
+/* ---- Quick wins: compact scenario browser and top bar ---- */
+/* With a scenario open on a laptop-width screen, give the list and detail the room instead of the folder rail. */
+@media (min-width:861px) and (max-width:1399px) {
+  .ws-browser.has-detail { grid-template-columns:minmax(0,1fr) minmax(0,420px); }
+  .ws-browser.has-detail .ws-folders { display:none; }
+}
+/* Phones: reach the first scenario with less scrolling. */
+@media (max-width:680px) {
+  #learning-view .page-heading { margin-bottom:var(--space-4); }
+  #learning-view .page-heading .lead { font-size:var(--text-body); }
+  .ws-scope { margin:0 0 var(--space-4); min-height:0; }
+  .ws-folders-title { display:none; }
+  .ws-folder-tools { margin-top:var(--space-2); padding-top:0; border-top:0; }
+  .ws-browser .ws-count { display:none; }
+  .ws-toolbar { gap:var(--space-2); margin-bottom:var(--space-4); }
+  .ws-toolbar .ws-filter { flex:1; min-width:0; }
+}
+.online-profile { white-space:nowrap; }
+@media (max-width:480px) { .online-profile { display:none; } }
