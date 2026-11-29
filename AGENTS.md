@@ -1,0 +1,138 @@
+# AI Sales Academy: instructions for coding agents
+
+This is Ty Hall's sales-practice application. These rules apply to every coding agent that works on it, including OpenAI Codex, ChatGPT and Claude Code. **This file is the single source of truth.** `CLAUDE.md` only imports it. Change rules here, not there.
+
+## Working across Codex and Claude Code
+
+- **One repository, one shared line.** The private repo is `github.com/tyhall2000/ai-sales-academy-mvp`. `main` holds the current app and is what production runs. Before starting, check `git status` and pull `main`. Finish each piece of work as a commit with a plain description, so the next agent can see what changed.
+- **Pushing `main` deploys production.** Vercel builds `main` automatically. Do not push, deploy, or create public links without Ty's explicit instruction for that change. Feature branches are fine for review.
+- **Two local copies exist on this Mac.** Both are clones of the same repo and sit side by side under the ChatGPT project folder:
+  - `prototype/`: the original Codex working copy. Its local app uses port **4317** and its `.local-data`. It also holds the hosted configuration files described under "Security and data rules". Do not stop the app running on 4317.
+  - `claude-code-rebuild/`: the Claude Code copy. Its local app uses port **4318**. It has no secrets and no user data.
+
+  Whichever copy you work in, pull `main` first. The other copy may be behind.
+- **Leave a trail.** Record notable product or infrastructure changes in `REBUILD-NOTES.md`: what changed, what was tested, and what was not verified. The next agent may be a different tool with no memory of your session.
+- The parent folder's `AGENTS.md` and `sources/` are managed by the ChatGPT project mirror. They are read-only reference: do not edit, rename, or delete them. They may be replaced when a new ChatGPT task is created.
+- Agent-specific add-ons stay out of Git. Examples are `prototype/.agents/skills` (the Supabase and Neon skills) and `.claude/`.
+
+## Product requirements
+
+- This is a practical sales workspace, not a course provider. Do not add courses, lessons, quizzes, trainer endorsements, or professional certifications.
+- Preserve:
+  - saved offers and offer refinement;
+  - fictional companies and buyer profiles;
+  - reusable B2B/B2C cold-call and discovery scenarios;
+  - folders, tags, and the guided scenario builder;
+  - explicit actions to create and vary scenarios.
+
+  Returning to Practice must not create a new scenario or conversation.
+- Voice must simulate a continuous phone call, with automatic turn-taking and interruption. Never replace it with record/send/finish controls for every turn. Preserve:
+  - the existing call-studio layout and buyer brief;
+  - the attitude and difficulty settings;
+  - the microphone check and speaker check.
+- Preserve the Objection map, multiple response approaches, and back-and-forth practice in both voice and text.
+- Preserve:
+  - permissioned or redacted call-source import;
+  - transcript review;
+  - exact-quote objection extraction;
+  - scenario suggestions, which are saved only when the user explicitly saves them.
+- Preserve the Home overview, transcript-linked coaching, bookmarks, progress, evidence-based adaptive practice, and retained-strength review. A practice score is not proof of revenue and not an employment assessment.
+- Preserve the SOP builder, script improvement, call preparation, saved and editable tool documents, and approved private reference notes.
+- Roles:
+  - Solo users author their own personal libraries.
+  - Team owners and managers author company libraries, publish assignments, and see team analytics.
+  - Learner-only members practice the assignments they are authorized for. They cannot author their own scenarios or sources.
+
+  Enforce all of this on the server.
+
+## Design direction
+
+- Use light, open, professional surfaces: off-white backgrounds, white panels, charcoal text, and restrained light-blue accents. Blue must not dominate.
+- Use clear page hierarchy, deliberate spacing, consistent controls, accessible contrast, and usable mobile navigation.
+- Avoid generic AI-dashboard decoration, oversized gradients or glows, meaningless stats, and putting everything on one page.
+- Design tokens live in `public/theme.css`. Shared components live in `public/academy-light.css`, which loads last.
+
+## Architecture
+
+- Node.js 24 with native ESM, in plain HTML, CSS and JavaScript. There is no React and no frontend build pipeline.
+- `server.mjs`: local HTTP server and app composition. `cloud.mjs` and `api/index.mjs`: the hosted Vercel request adapter. `/api/health` also pings the database.
+- `cloud-auth.mjs`, `cloud-security.mjs`, `cloud-admin.mjs`: Better Auth, access checks, and owner controls. **Better Auth is the account system, not Supabase Auth.**
+- `cloud-db.mjs`, `cloud-pg.mjs`, `cloud-teams.mjs`: Supabase PostgreSQL storage and team operations. The hosted schema has 19 tables. References to 14 tables describe the historical migration.
+- `academy-api.mjs`, `academy-library.mjs`, `academy-scenarios.mjs`, `academy-learning.mjs`: saved libraries (including folders), structured AI requests, evidence and adaptation.
+- `teams-api.mjs` and `team-analytics.mjs` handle:
+  - scoped team authoring and assignments;
+  - current-role checks and result-sharing rules;
+  - owner/manager analytics, which never include transcripts or quotes.
+- `provider.mjs`, `live.mjs`, `voice.mjs`: Google text, live voice, and transcription.
+- UI scripts are in `public/`: `app.js`, `home.js`, `academy-learning.js`, `navigation.js`, `call-studio.js`, `live-call.js`, `review.js`, `teams.js`, `team-analytics.js`. The marketing, auth and admin pages have their own CSS.
+
+## Commands
+
+- `npm test` runs the suite against simulated providers. The last full run was 320 total, 315 passed, 0 failed, 5 optional database checks skipped.
+- `npm start` runs the app locally. Use `PORT=4318 npm start` in `claude-code-rebuild/`, and the default port 4317 in `prototype/`.
+- For a clean install, use `npm ci`. Do not upgrade packages or change frameworks without a reason Ty has agreed to.
+
+## Hosting facts
+
+- Production: https://ai-sales-academy-mvp.vercel.app (Vercel Hobby, Git integration on `main`).
+- The database is Supabase Free. The project is `ai-sales-academy`, in the "ENTP 4332 - AI in Action - Building Product" organization, which is managed through the Vercel Marketplace. Free projects pause after about seven idle days. A Vercel cron calls `/api/health` daily at 14:17 UTC to keep it active.
+- If the site returns 503 `HOSTED_UNAVAILABLE`, first check whether the Supabase project is paused. Restoring it is a dashboard action that Ty signs in for.
+- Google blocks OAuth sign-in in embedded browsers. Test Google sign-in in normal Chrome or Safari.
+- The archived Neon database is not a live fallback.
+
+## Security and data rules
+
+- Never read, copy, print, upload or commit any of the following:
+  - `.env*` files (except `.env.example`);
+  - credentials, OAuth files, or cookies;
+  - `.vercel/`;
+  - `.local-data/`;
+  - `work/` or `outputs/`;
+  - production records.
+
+  Never put secrets in client code or Git. Reading code and instruction files in either local copy is fine.
+- Keep hosted identity IDs, account and workspace mappings, existing Google login behavior, and compatibility with saved data. Do not replace authentication, reset accounts, or migrate the live database as a side effect of UI work.
+- Preserve all of these:
+  - server authorization and workspace isolation;
+  - team role and version checks;
+  - explicit sharing and withdrawal;
+  - origin and CSRF protections;
+  - certificate verification;
+  - bounded inputs and bounded provider responses;
+  - prompt-injection boundaries;
+  - voice revocation checks.
+- Treat imported transcripts, references, and model output as untrusted data. Models get no general database, user-directory, browser, CRM, or external-action tools. Escape rendered text, and never render raw model HTML.
+- Use fictional data in demos. Do not claim that browser-only role checks are access control. Do not grant Supabase's public role access to private account tables.
+- Get Ty's review and explicit instruction before any of these: production database changes, paid services, billing changes, deployment, GitHub pushes, or new public links.
+- Never publish, schedule, repost, or enable automated publishing to Ty's business LinkedIn. Drafts only.
+
+## Truthful limits
+
+- Paid subscriptions and seat billing are not implemented. Access capabilities come from membership roles.
+- The global owner account is intentionally unassigned.
+- Email delivery waits on a verified, owned sender domain. Leave it off.
+- There is no real dialing, CRM integration, audio replay, or calibrated professional assessment.
+- Do not claim that Pinecone or a researched training-content pipeline is integrated.
+- Do not fake successful AI, email delivery, authentication, billing, or persistence.
+
+## Acceptance
+
+- Run the tests. Keep the meaningful security and role tests.
+- Check:
+  - saved-scenario reuse and offer editing;
+  - fictional buyer identity;
+  - voice and text objection flows;
+  - transcript-linked review;
+  - team restrictions;
+  - navigation on desktop and mobile.
+- Use mock providers unless real ones are separately authorized.
+- State exactly which flows were tested and which still need a human to check the microphone or the provider. Never describe a scaffold or a screenshot as a completed, working feature.
+
+## Working style Ty prefers
+
+Do the work rather than handing routine coding or wiring back to Ty. Ask only when you need:
+- account consent;
+- credentials that Ty must enter privately;
+- a real product decision.
+
+Explain changes in plain language, and be honest about what was not verified.

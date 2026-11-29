@@ -286,3 +286,23 @@ would need a new server aggregate limited to results learners chose to share.
   checked in the browser with fictional data placed into the page by hand. The
   report is bounded by the existing 200-row limits on shared results,
   assignments and members.
+
+## Daily database keep-alive (28 November 2026)
+
+Supabase Free pauses a project after about seven idle days, and the live site then returns 503 `HOSTED_UNAVAILABLE`. `/api/health` now runs `SELECT 1` through `cloud-db.mjs` `ping()`, and `vercel.json` schedules a Vercel cron to call it daily at 14:17 UTC. The project paused again before the cron's first run and was restored from the Supabase dashboard on 29 November. After the restore, health returned 200 and Google sign-in worked in normal Chrome. Tests: `tests/keepalive.test.mjs` and a ping case in `tests/cloud-db.test.mjs`.
+
+## Shared agent instructions (29 November 2026)
+
+`AGENTS.md` is now the single instruction file for Codex, ChatGPT and Claude Code. `CLAUDE.md` imports it with `@AGENTS.md` and adds only Claude-specific notes. The rebuild hand-off files below have been retired and their content kept here.
+
+## Hand-off history (9 November 2026)
+
+The Claude Code rebuild began from an independent source copy of commit `eb589ac`, prepared on 9 November 2026. It held no production credentials and no production data, and the default rebuild port was 4318. The brief asked for:
+
+- a cohesive light interface;
+- every working feature and server-side permission kept;
+- tests run, and a local preview shown before anything was published.
+
+The baseline checks before any changes: Node.js v24.21.0; `npm test` at 305 total, 300 passed, 0 failed, 5 optional database checks skipped, all against simulated providers.
+
+The files `REBUILD-BRIEF.md`, `BASELINE-CHECKS.md`, `HANDOFF-BASELINE.json` and `START-CLAUDE.txt` held this hand-off. They are retired now that the rebuild has shipped to `main`.

@@ -1,5 +1,17 @@
 AI SALES ACADEMY — START HERE
 
+CURRENT STATE — 29 NOVEMBER 2026
+The app now opens on Home (calls this week, reviews, voice time, practice
+score, next step). Saved practice has folders, tags and a guided scenario
+builder. Teams have owner/manager/learner roles enforced on the server, and
+owners and managers get an Analytics tab. The interface uses light neutral
+surfaces with restrained blue accents. The hosted database is Supabase
+Free with a daily keep-alive; if the site shows "could not finish this
+request", check whether the Supabase project has paused.
+Some dated sections below describe earlier releases. For current rules,
+open AGENTS.md (shared by Codex, ChatGPT and Claude Code). For what
+changed and what was tested, open REBUILD-NOTES.md.
+
 OPEN YOUR STUDIO
 Hosted demo: https://ai-sales-academy-mvp.vercel.app
 Open this link to demo or share the app. Visitors need no installation or
@@ -62,7 +74,7 @@ MAKE A SIMULATED LIVE CALL
     Objections to connect the buyer concern, your response, and coaching.
 11. Open the focused lesson or next challenge, and try another situation.
 
-The turquoise/aqua colors and phone layout remain in place.
+The phone layout remains in place.
 Buyer settings guide the conversation; they do not change the four skills
 used for feedback. These settings also work in Objections and assignments.
 
@@ -134,10 +146,11 @@ guidance. New practices use the saved guidance. Create an assignment with
 a focus skill and fictional call context, then start it from its card.
 Completion is linked to a saved call that receives valid feedback.
 
-This is a manager-style sandbox, not a multi-user team product. Each hosted
-account has its own workspace. Anyone signed in to the same account can see
-that account's work. The local app has one shared workspace on this Mac.
-There are no separate manager/learner accounts or team permissions yet.
+Teams now have separate owner, manager and learner accounts, with roles
+checked on the server. Learners practise assigned scenarios and choose what
+to share; owners and managers see an Analytics tab. Each personal account
+still has its own workspace. The local app has one shared workspace on
+this Mac.
 
 PRIVACY AND VOICE
 Check audio runs locally. Its meter and tone do not send audio to Google,
