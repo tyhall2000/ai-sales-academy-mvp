@@ -93,7 +93,7 @@
           try {
             const audioBase64 = await blobToBase64(recording);
             if (version !== recordVersion || !isCurrent(context)) return;
-            const result = await request('/api/voice/transcribe', { audioBase64, mimeType: recording.type, durationMs });
+            const result = await request('/api/voice/transcribe', { audioBase64, mimeType: recording.type, durationMs, ...(context?.sessionId ? { sessionId: context.sessionId } : {}) });
             if (version !== recordVersion || !isCurrent(context)) return;
             if (!result || typeof result.text !== 'string' || !result.text.trim()) throw new Error('No clear transcript came back. Please record again.');
             onTranscript({ ...result, reviewRequired: true, context });
@@ -158,12 +158,12 @@
       stopPlayback();
       const version = playVersion;
       const context = getContext();
-      const cacheKey = JSON.stringify({ text, voice, model });
+      const cacheKey = JSON.stringify({ text, voice, model, sessionId: context?.sessionId });
       update('synthesizing', 'Generating Google AI voice…');
       try {
         let result = cache.get(cacheKey);
         if (!result) {
-          result = await request('/api/voice/speak', { text, voice, ...(model ? { model } : {}) });
+          result = await request('/api/voice/speak', { text, voice, ...(model ? { model } : {}), ...(context?.sessionId ? { sessionId: context.sessionId } : {}) });
           if (typeof result?.audioBase64 !== 'string' || result.mimeType !== 'audio/wav') throw new Error('Google did not return playable audio. Continue with the visible transcript.');
           cache.set(cacheKey, result);
           if (cache.size > 8) cache.delete(cache.keys().next().value);

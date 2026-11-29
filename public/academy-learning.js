@@ -139,7 +139,8 @@
         status('Transcribing excerpt…');const bytes=new Uint8Array(await file.arrayBuffer());
         if(!sameDraft())return;
         let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
-        const result=await core.api('/api/academy/calls/transcribe',{method:'POST',body:{audioBase64:btoa(binary),mimeType:file.type,permissionConfirmed:true}});
+        const path=scope==='personal'?'/api/academy/calls/transcribe':`/api/teams/${encodeURIComponent(scope)}/library/calls/transcribe`;
+        const result=await core.api(path,{method:'POST',body:{audioBase64:btoa(binary),mimeType:file.type,permissionConfirmed:true}});
         text=result.text||'';unclear=Boolean(result.unclear);
       }
       if(!sameDraft())return;

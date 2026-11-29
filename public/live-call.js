@@ -198,6 +198,8 @@
             message = JSON.parse(event.data);
             if (message.type === 'ready') {
               if (current.connected) return;
+              const maxSeconds = Number(message.config?.maxCallSeconds);
+              if (Number.isInteger(maxSeconds) && maxSeconds >= 30 && maxSeconds <= 300) call.maxSeconds = maxSeconds;
               clearTimeout(connectTimer); call.startedAt = Date.now();
               status('listening', 'Call connected. Speak naturally; the buyer responds when you pause.', { connected: true, ...(message.session ? { session: message.session } : {}) });
               readyResolve?.(true); readyResolve = null; readyReject = null;

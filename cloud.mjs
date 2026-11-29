@@ -8,6 +8,8 @@ import { authConfiguration } from './auth-configuration.mjs';
 import { createAcademyTeams } from './cloud-teams.mjs';
 import { handlePlatformAiSettings } from './platform-ai-api.mjs';
 import { platformAiDefaults } from './platform-ai-settings.mjs';
+import { handleScopedAiAdmin } from './scoped-ai-admin-api.mjs';
+import { resolveScopedAiPolicy } from './scoped-ai-policy.mjs';
 import { allowedHostedOrigins, authorizeOrigin, readWorkspaceCookie, csrfForWorkspace, ownerDemoWorkspaceId } from './cloud-security.mjs';
 
 const equal = (a, b) => {
@@ -67,6 +69,14 @@ export function createHostedServer({ database, authentication, administration, t
     const ai = typeof database.getPlatformAiSettings === 'function'
       ? (await database.getPlatformAiSettings(aiDefaults)).settings
       : aiDefaults;
+    const hasScopedPolicies = typeof database.effectiveAiPolicy === 'function';
+    const accountId = identity.user.id;
+    const scoped = hasScopedPolicies ? (await database.getScopedAiPolicy('account', accountId)).policy : {};
+    const personal = resolveScopedAiPolicy(ai, scoped);
+    const modelOptions = {
+      envModel: personal.textModel, envCoachingModel: personal.coachingModel, envToolsModel: personal.toolsModel,
+      hostedLiveModel: personal.liveModel, liveMaxCallSeconds: personal.maxCallSeconds, liveAiEnabled: personal.liveEnabled,
+    };
     return appFactory({
       hosted: true,
       demoMode,
@@ -78,16 +88,20 @@ export function createHostedServer({ database, authentication, administration, t
       accountAccess: demoMode ? { isOwner: false, status: 'active', ownerSetupAvailable: false }
         : { isOwner: access.isOwner, status: access.status, ownerSetupAvailable: access.ownerSetupAvailable },
       envKey: env.GEMINI_API_KEY || '',
-      envModel: ai.textModel,
-      envCoachingModel: ai.coachingModel,
-      envToolsModel: ai.toolsModel,
-      hostedLiveModel: ai.liveModel,
-      liveMaxCallSeconds: ai.maxCallSeconds,
-      liveAiEnabled: ai.liveEnabled,
+      ...modelOptions,
+      ...(hasScopedPolicies ? {
+        getAiPolicy: teamId => database.effectiveAiPolicy({ accountId, teamId: demoMode ? null : teamId, defaults: aiDefaults }),
+      } : {}),
       dailyRequestLimit: ai.dailyLimit,
       starterScenarios: ai.scenarios.filter(({ enabled }) => enabled),
-      reserveExternalRequest: kind => database.reserveRequest({
-        dailyLimit: ai.dailyLimit, enforcePlatformLimit: true, accountId: identity.user.id, kind,
+      reserveExternalRequest: (kind, context) => database.reserveRequest({
+        dailyLimit: ai.dailyLimit, enforcePlatformLimit: true, accountId, kind,
+        ...(hasScopedPolicies ? {
+          defaults: aiDefaults,
+          ...(context.task ? { task: context.task } : {}),
+          ...(context.teamId && !demoMode ? { teamId: context.teamId } : {}),
+          ...(context.expectedLiveModel ? { expectedLiveModel: context.expectedLiveModel } : {}),
+        } : {}),
       }),
       liveTicketStore: {
         issue: ticket => database.issueTicket(workspaceId, ticket),
@@ -142,9 +156,11 @@ export function createHostedServer({ database, authentication, administration, t
       if (demoMode && !isVerifiedOwner(identity, access)) return fail(res, 403, 'OWNER_REQUIRED', 'Sign in with the verified owner account to open the demo workspace.');
       const workspaceId = await workspaceFor(req, database, identity, demoMode);
       const writing = !['GET', 'HEAD'].includes(method);
-      if (pathname === '/api/admin/ai') {
-        return await handlePlatformAiSettings(req, res, {
+      if (pathname === '/api/admin/ai' || pathname === '/api/admin/ai/scopes' || pathname.startsWith('/api/admin/ai/scopes/')) {
+        const handler = pathname === '/api/admin/ai' ? handlePlatformAiSettings : handleScopedAiAdmin;
+        return await handler(req, res, {
           database, defaults: aiDefaults, identity, access,
+          secret,
           csrfValid: equal(req.headers['x-csrf-token'], csrfForWorkspace(workspaceId, secret, identity.session.id)),
           exactOrigin: req.headers.origin === `https://${req.headers.host}`,
           async confirmOwner() {

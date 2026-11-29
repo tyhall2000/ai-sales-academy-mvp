@@ -57,6 +57,7 @@ export function createLiveManager({
   allowedOrigins,
   liveTicketStore,
   authorizeSession,
+  policyForSession,
 } = {}) {
   const tickets = new Map();
   const localServer = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
@@ -67,7 +68,9 @@ export function createLiveManager({
     if (active) throw new LiveError('LIVE_CALL_ACTIVE', 'Finish the current live call before starting another.');
     if (!getApiKey()) throw new LiveError('KEY_REQUIRED', 'Connect your AI key to start a live phone practice.');
     if (!session || session.mode !== 'live' || session.assessment || session.status !== 'active') throw new LiveError('LIVE_SESSION_UNAVAILABLE', 'Start or resume an unfinished live practice before connecting the phone call.');
-    const model = hostedModel ?? options.model ?? LIVE_CONFIG.defaultModel;
+    const policy = await policyForSession?.(session);
+    if (policy?.liveEnabled === false) throw new LiveError('HOSTED_LIVE_AI_PAUSED', 'Live voice calls are paused for this practice.', 429);
+    const model = policy?.liveModel ?? hostedModel ?? options.model ?? LIVE_CONFIG.defaultModel;
     const voice = options.voice ?? 'Kore';
     if (!LIVE_CONFIG.models.some((entry) => entry.id === model)) throw new LiveError('INVALID_LIVE_MODEL', 'Choose one of the listed live audio models.', 400);
     if (!LIVE_CONFIG.voices.includes(voice)) throw new LiveError('INVALID_LIVE_VOICE', 'Choose one of the listed buyer voices.', 400);
@@ -82,7 +85,7 @@ export function createLiveManager({
       tickets.set(token, ticket);
     }
     if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(token)) throw new LiveError('LIVE_TICKET_UNAVAILABLE', 'The private call connection could not be prepared. Try again later.', 503);
-    return { ticket: token, websocketPath: `/api/live?ticket=${token}`, config: { ...LIVE_CONFIG, defaultModel: hostedModel ?? LIVE_CONFIG.defaultModel, maxCallSeconds } };
+    return { ticket: token, websocketPath: `/api/live?ticket=${token}`, config: { ...LIVE_CONFIG, defaultModel: policy?.liveModel ?? hostedModel ?? LIVE_CONFIG.defaultModel, maxCallSeconds: policy?.maxCallSeconds ?? maxCallSeconds } };
   }
 
   function deny(socket, status, reason = 'Connection rejected') {
@@ -106,7 +109,7 @@ export function createLiveManager({
         // Single-use credentials are consumed before any provider request.
         if (token) tickets.delete(token);
         if (!ticket || !Number.isFinite(ticket.expiresAt) || ticket.expiresAt <= Date.now() || !LIVE_CONFIG.models.some((entry) => entry.id === ticket.model) || !LIVE_CONFIG.voices.includes(ticket.voice)) return deny(socket, 401);
-        if (hostedModel && ticket.model !== hostedModel) return deny(socket, 409, 'A new call connection is required');
+        if (!policyForSession && hostedModel && ticket.model !== hostedModel) return deny(socket, 409, 'A new call connection is required');
         if (active) return deny(socket, 409);
         const session = getSession(ticket.sessionId);
         if (!session || session.mode !== 'live' || session.assessment || session.status !== 'active') return deny(socket, 409);
@@ -117,15 +120,20 @@ export function createLiveManager({
         if (active) return deny(socket, 409);
         const reservation = { sessionId: session.id, connecting: true };
         active = reservation;
-        try { await reserveRequest(); }
-        catch { if (active === reservation) active = null; return deny(socket, 429); }
+        let admission;
+        try { admission = await reserveRequest(session, ticket); }
+        catch (error) {
+          if (active === reservation) active = null;
+          return deny(socket, [403, 409, 503].includes(error?.status) ? error.status : 429);
+        }
+        const callSeconds = admission?.policy?.maxCallSeconds ?? maxCallSeconds;
         if (socket.destroyed) { if (active === reservation) active = null; return; }
-        localServer.handleUpgrade(request, socket, head, (client) => begin(client, ticket, session, reservation));
+        localServer.handleUpgrade(request, socket, head, (client) => begin(client, ticket, session, reservation, callSeconds));
       } catch { deny(socket, 400); }
     });
   }
 
-  function begin(client, ticket, session, reservation) {
+  function begin(client, ticket, session, reservation, callSeconds) {
     const callId = randomUUID();
     let upstream;
     let ready = false;
@@ -198,7 +206,7 @@ export function createLiveManager({
       if (client.readyState === WebSocket.OPEN) client.close(1000, 'Call ended');
       if (active === reservation) active = null;
     }
-    const callTimer = setTimeout(() => requestFinish('time_limit'), maxCallSeconds * 1000);
+    const callTimer = setTimeout(() => requestFinish('time_limit'), callSeconds * 1000);
     const setupTimer = setTimeout(() => requestFinish('setup_timeout', { code: 'LIVE_TIMEOUT', message: 'Google did not finish connecting. Your saved practice is unchanged. Try the live call again.' }), 20000);
     callTimer.unref?.(); setupTimer.unref?.();
     reservation.close = () => requestFinish('server_stop');
@@ -214,7 +222,7 @@ export function createLiveManager({
         const prior = session.transcript.filter((turn) => turn.source === 'live_transcription' || session.transcript.some((item) => item.role === 'learner'));
         if (prior.length) upstream.send(JSON.stringify({ clientContent: { turns: prior.map((turn) => ({ role: turn.role === 'learner' ? 'user' : 'model', parts: [{ text: turn.text }] })), turnComplete: false } }));
         upstream.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[Phone connection greeting: Hello. Answer in character as the buyer, then wait for the learner.]' }] }], turnComplete: true } }));
-        send({ type: 'ready', model: ticket.model, callId, session: publicSession(getSession(session.id)), config: { inputSampleRate: 16000, outputSampleRate: 24000, maxCallSeconds } });
+        send({ type: 'ready', model: ticket.model, callId, session: publicSession(getSession(session.id)), config: { inputSampleRate: 16000, outputSampleRate: 24000, maxCallSeconds: callSeconds } });
       }
       if (message.goAway || message.go_away) return finish('provider_session_limit');
       const content = message.serverContent ?? message.server_content;

@@ -1,5 +1,29 @@
 # AI Sales Academy changes
 
+## Account and team AI policies · 29 November 2026
+
+The verified platform owner can open an account or team from the Owner
+Dashboard and set its text, coaching, tools and live voice models, daily
+request budget, call length, and feature permissions. The editor previews
+each effective setting and where it comes from before enabling Save. Account
+previews can include an active team membership. A changed draft, membership,
+or policy revision requires a fresh review. The owner audit records each save.
+
+An account's models apply in personal and demo practice. Team-owned work uses
+the team's models, with account restrictions still in force. The server
+checks access, policy and all applicable budgets before dispatching provider
+requests. It charges the site, account and relevant team together and
+updates the active call timer from the policy at connection. Saving a policy
+uses separate private database records and leaves saved scenarios, templates,
+practice history and demo contents alone.
+
+Verified account and team preview, save, and reload in a local browser with
+fictional data. The automated suite covered hosted practice and the policy
+editor. A disposable PostgreSQL instance checked policy and audit storage,
+scenario preservation, stale revisions, memberships, and quota rollback.
+Real microphones, provider calls and production rollout were outside this
+local review.
+
 ## Owner Dashboard AI controls · 29 November 2026
 
 The owner can select models for text practice, coaching, AI tools, and live

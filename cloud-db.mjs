@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createCloudPostgresPool, postgresSql } from './cloud-pg.mjs';
 import { platformAiDefaults, validatePlatformAiSettings } from './platform-ai-settings.mjs';
+import { resolveScopedAiPolicy, scopedAiDenial, validateScopedAiPolicy } from './scoped-ai-policy.mjs';
 
 export class CloudDatabaseError extends Error {
   constructor(status, code, message) { super(message); this.name = 'CloudDatabaseError'; this.status = status; this.code = code; }
@@ -14,16 +15,42 @@ const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
 // An internal record in the already private workspace table. Real workspaces
 // use UUIDs, and owner demos use a distinct prefix.
 const PLATFORM_AI_RECORD = 'platform-ai-settings-v1';
+const AI_POLICY_LOCK = 'academy-ai-policy-v1';
 const ACCOUNT_AI_USAGE_PREFIX = 'platform-ai-account-';
+const TEAM_AI_USAGE_PREFIX = 'platform-ai-team-';
+const SCOPED_AI_RECORD_PREFIX = 'scoped-ai-policy-v1-';
 const aiRevisionConflict = () => new CloudDatabaseError(409, 'AI_SETTINGS_CONFLICT', 'These AI settings changed in another session. Reload before saving.');
 const dailyLimitReached = (paused = false) => new CloudDatabaseError(429, paused ? 'CLOUD_AI_PAUSED' : 'CLOUD_DAILY_LIMIT',
   paused ? 'AI is paused. You can still use the sample walkthrough.'
     : 'The Academy reached its shared daily AI limit. Use the sample walkthrough or try again later.');
 const accountDailyLimitReached = () => new CloudDatabaseError(429, 'CLOUD_ACCOUNT_DAILY_LIMIT',
   'Your account reached its daily AI limit. Use the sample walkthrough or return tomorrow.');
-const channelPaused = (kind) => kind === 'live'
-  ? new CloudDatabaseError(429, 'CLOUD_LIVE_AI_PAUSED', 'Live voice is paused. You can still use the sample walkthrough.')
-  : new CloudDatabaseError(429, 'CLOUD_TEXT_AI_PAUSED', 'Text AI is paused. You can still use the sample walkthrough.');
+const teamDailyLimitReached = () => new CloudDatabaseError(429, 'CLOUD_TEAM_DAILY_LIMIT',
+  'This team reached its daily AI limit. Use the sample walkthrough or return tomorrow.');
+const missingPolicyTarget = () => new CloudDatabaseError(404, 'AI_POLICY_TARGET_NOT_FOUND', 'This account or team could no longer be found.');
+const invalidPolicyScope = () => new CloudDatabaseError(400, 'INVALID_SCOPED_AI_POLICY', 'Choose a valid account or team.');
+const validRevision = (value) => Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
+
+function checkScopeType(type) {
+  if (type !== 'account' && type !== 'team') throw invalidPolicyScope();
+}
+
+function scopedPolicyKey(type, id) {
+  checkScopeType(type);
+  if (!validId(id)) throw invalidPolicyScope();
+  return SCOPED_AI_RECORD_PREFIX + type + '-' + tokenHash(id);
+}
+
+function storedRevision(row) {
+  if (!row) return 0;
+  const version = Number(row.version);
+  if (!validRevision(version) || version < 1) throw unavailable();
+  return version;
+}
+
+function scopedPolicyResult(row) {
+  return row ? { revision: storedRevision(row), policy: validateScopedAiPolicy(row.state) } : { revision: 0, policy: {} };
+}
 
 function platformSettingsResult(row, defaults) {
   if (!row) return { revision: 0, settings: copy(defaults) };
@@ -52,7 +79,8 @@ export function createCloudDatabase({ sql: suppliedSql, transaction: suppliedTra
     catch (error) { if (error instanceof CloudDatabaseError) throw error; throw unavailable(); }
   };
   const ids = (workspaceId, holder) => {
-    if (!validId(workspaceId) || workspaceId === PLATFORM_AI_RECORD || workspaceId.startsWith(ACCOUNT_AI_USAGE_PREFIX) ||
+    if (!validId(workspaceId) || workspaceId === PLATFORM_AI_RECORD || [ACCOUNT_AI_USAGE_PREFIX, TEAM_AI_USAGE_PREFIX, SCOPED_AI_RECORD_PREFIX]
+      .some(prefix => workspaceId.startsWith(prefix)) ||
         (holder !== undefined && !validId(holder))) {
       throw new CloudDatabaseError(400, 'CLOUD_INVALID_WORKSPACE', 'The demo workspace could not be identified. Refresh this page.');
     }
@@ -231,36 +259,223 @@ export function createCloudDatabase({ sql: suppliedSql, transaction: suppliedTra
     const state = JSON.stringify(validated);
     return protect(async () => {
       await initialize();
+      return transaction(async sql => {
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${AI_POLICY_LOCK}, 0))`;
+        // The first save claims revision zero. Later saves compare the version.
+        // The audit insert is in the same statement and rolls back with the change.
+        const [row] = await sql`WITH created AS (
+          INSERT INTO academy_workspaces (workspace_id, state, version)
+          SELECT ${PLATFORM_AI_RECORD}, ${state}::jsonb, 1 WHERE ${revision}::bigint = 0
+          ON CONFLICT (workspace_id) DO NOTHING RETURNING state, version
+        ), edited AS (
+          UPDATE academy_workspaces
+          SET state = ${state}::jsonb, version = version + 1, updated_at = clock_timestamp()
+          WHERE workspace_id = ${PLATFORM_AI_RECORD} AND version = ${revision}::bigint AND version > 0
+          RETURNING state, version
+        ), changed AS (
+          SELECT state, version FROM created UNION ALL SELECT state, version FROM edited
+        ), audited AS (
+          INSERT INTO academy_admin_audit (id, actor_user_id, target_user_id, action, reason, details)
+          SELECT ${randomUUID()}, ${actorId}, ${actorId}, 'update-ai-settings', '',
+            jsonb_build_object(
+              'revision', version, 'textModel', state->>'textModel', 'liveModel', state->>'liveModel',
+              'coachingModel', state->>'coachingModel', 'toolsModel', state->>'toolsModel',
+              'textEnabled', state->'textEnabled', 'liveEnabled', state->'liveEnabled',
+              'dailyLimit', state->'dailyLimit', 'perAccountDailyLimit', state->'perAccountDailyLimit',
+              'maxCallSeconds', state->'maxCallSeconds',
+              'scenarioCount', jsonb_array_length(state->'scenarios'))
+          FROM changed RETURNING id
+        )
+        SELECT changed.state, changed.version FROM changed CROSS JOIN audited`;
+        if (!row) throw aiRevisionConflict();
+        return platformSettingsResult(row);
+      });
+    });
+  }
+
+  async function aiPolicyTeamsAvailable(sql) {
+    const [row] = await sql`SELECT to_regclass('public.academy_teams') AS teams,
+      to_regclass('public.academy_team_members') AS members`;
+    return Boolean(row?.teams && row?.members);
+  }
+
+  async function readAiPolicyTarget(sql, type, id, lock = false) {
+    if (type === 'account') {
+      const rows = lock
+        ? await sql`SELECT id, name, email FROM public.academy_auth_user WHERE id = ${id} FOR KEY SHARE`
+        : await sql`SELECT id, name, email FROM public.academy_auth_user WHERE id = ${id}`;
+      return rows[0] ?? null;
+    }
+    if (!await aiPolicyTeamsAvailable(sql)) return null;
+    const rows = lock
+      ? await sql`SELECT id, name FROM public.academy_teams WHERE id = ${id} FOR KEY SHARE`
+      : await sql`SELECT id, name FROM public.academy_teams WHERE id = ${id}`;
+    return rows[0] ?? null;
+  }
+
+  async function getAiPolicyTarget(type, id) {
+    scopedPolicyKey(type, id);
+    return protect(async () => {
+      await initialize();
+      return readAiPolicyTarget(getSql(), type, id);
+    });
+  }
+
+  async function listAiPolicyTargets({ type, search = '', limit = 20, offset = 0 }) {
+    checkScopeType(type);
+    if (typeof search !== 'string' || search.length > 160 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+      !Number.isSafeInteger(offset) || offset < 0) throw invalidPolicyScope();
+    const query = search.trim();
+    return protect(async () => {
+      await initialize();
       const sql = getSql();
-      // The first save claims revision zero. Later saves compare the version
-      // before writing, so two owner tabs cannot overwrite each other silently.
-      // The audit insert is in the same statement and rolls back with the change.
-      const [row] = await sql`WITH created AS (
-        INSERT INTO academy_workspaces (workspace_id, state, version)
-        SELECT ${PLATFORM_AI_RECORD}, ${state}::jsonb, 1 WHERE ${revision}::bigint = 0
-        ON CONFLICT (workspace_id) DO NOTHING RETURNING state, version
-      ), edited AS (
-        UPDATE academy_workspaces
-        SET state = ${state}::jsonb, version = version + 1, updated_at = clock_timestamp()
-        WHERE workspace_id = ${PLATFORM_AI_RECORD} AND version = ${revision}::bigint AND version > 0
-        RETURNING state, version
-      ), changed AS (
-        SELECT state, version FROM created UNION ALL SELECT state, version FROM edited
-      ), audited AS (
-        INSERT INTO academy_admin_audit (id, actor_user_id, target_user_id, action, reason, details)
-        SELECT ${randomUUID()}, ${actorId}, ${actorId}, 'update-ai-settings', '',
-          jsonb_build_object(
-            'revision', version, 'textModel', state->>'textModel', 'liveModel', state->>'liveModel',
-            'coachingModel', state->>'coachingModel', 'toolsModel', state->>'toolsModel',
-            'textEnabled', state->'textEnabled', 'liveEnabled', state->'liveEnabled',
-            'dailyLimit', state->'dailyLimit', 'perAccountDailyLimit', state->'perAccountDailyLimit',
-            'maxCallSeconds', state->'maxCallSeconds',
-            'scenarioCount', jsonb_array_length(state->'scenarios'))
-        FROM changed RETURNING id
-      )
-      SELECT changed.state, changed.version FROM changed CROSS JOIN audited`;
-      if (!row) throw aiRevisionConflict();
-      return platformSettingsResult(row);
+      if (type === 'team' && !await aiPolicyTeamsAvailable(sql)) return { targets: [], total: 0, hasMore: false };
+      const rows = type === 'account'
+        ? await sql`WITH matched AS (
+            SELECT id, name, email FROM public.academy_auth_user
+            WHERE ${query} = '' OR strpos(lower(name), lower(${query})) > 0 OR strpos(lower(email), lower(${query})) > 0
+          ), page AS (SELECT * FROM matched ORDER BY lower(name), id LIMIT ${limit} OFFSET ${offset})
+          SELECT (SELECT count(*) FROM matched) AS total,
+            COALESCE(jsonb_agg(to_jsonb(page) ORDER BY lower(page.name), page.id), '[]'::jsonb) AS targets FROM page`
+        : await sql`WITH matched AS (
+            SELECT id, name FROM public.academy_teams
+            WHERE ${query} = '' OR strpos(lower(name), lower(${query})) > 0
+          ), page AS (SELECT * FROM matched ORDER BY lower(name), id LIMIT ${limit} OFFSET ${offset})
+          SELECT (SELECT count(*) FROM matched) AS total,
+            COALESCE(jsonb_agg(to_jsonb(page) ORDER BY lower(page.name), page.id), '[]'::jsonb) AS targets FROM page`;
+      const total = Number(rows[0]?.total ?? 0);
+      const targets = rows[0]?.targets ?? [];
+      return { targets, total, hasMore: offset + targets.length < total };
+    });
+  }
+
+  async function listAiPolicyContexts(accountId) {
+    if (!validId(accountId)) throw invalidPolicyScope();
+    return protect(async () => {
+      await initialize();
+      const sql = getSql();
+      if (!await aiPolicyTeamsAvailable(sql)) return [];
+      return sql`SELECT t.id, t.name FROM public.academy_teams AS t
+        WHERE t.owner_id = ${accountId} OR EXISTS (
+          SELECT 1 FROM public.academy_team_members AS membership
+          WHERE membership.team_id = t.id AND membership.user_id = ${accountId} AND membership.status = 'active'
+        )
+        ORDER BY lower(t.name), t.id LIMIT 500`;
+    });
+  }
+
+  async function hasActiveAiTeam(sql, teamId, accountId) {
+    if (!await aiPolicyTeamsAvailable(sql)) return false;
+    const [team] = await sql`SELECT owner_id FROM public.academy_teams WHERE id = ${teamId} FOR SHARE`;
+    if (!team) return false;
+    if (team.owner_id === accountId) return true;
+    const [membership] = await sql`SELECT status FROM public.academy_team_members
+      WHERE team_id = ${teamId} AND user_id = ${accountId} FOR SHARE`;
+    return membership?.status === 'active';
+  }
+
+  async function getScopedAiPolicy(type, id) {
+    const key = scopedPolicyKey(type, id);
+    return protect(async () => {
+      await initialize();
+      const sql = getSql();
+      const [row] = await sql`SELECT state, version FROM academy_workspaces WHERE workspace_id = ${key}`;
+      return scopedPolicyResult(row);
+    });
+  }
+
+  async function saveScopedAiPolicy({ type, id, revision, policy, actorId, platformRevision, contextTeamId, contextTeamRevision }) {
+    const key = scopedPolicyKey(type, id);
+    if (!validId(actorId)) throw new CloudDatabaseError(403, 'OWNER_REQUIRED', 'A verified owner account is required.');
+    if (!validRevision(revision) || (platformRevision !== undefined && !validRevision(platformRevision)) ||
+      (contextTeamId != null && (type !== 'account' || !validId(contextTeamId) || !validRevision(contextTeamRevision))) ||
+      (contextTeamId == null && contextTeamRevision != null)) throw invalidPolicyScope();
+    const state = JSON.stringify(validateScopedAiPolicy(policy));
+    const parentRevisions = new Map();
+    if (platformRevision !== undefined) parentRevisions.set(PLATFORM_AI_RECORD, platformRevision);
+    if (contextTeamId != null) parentRevisions.set(scopedPolicyKey('team', contextTeamId), contextTeamRevision);
+    return protect(async () => {
+      await initialize();
+      return transaction(async sql => {
+        // Synchronize with both policy writers and reservations, including
+        // the first write when no policy row exists to lock.
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${AI_POLICY_LOCK}, 0))`;
+        if (!await readAiPolicyTarget(sql, type, id, true)) throw missingPolicyTarget();
+        if (contextTeamId != null && !await hasActiveAiTeam(sql, contextTeamId, id)) {
+          throw new CloudDatabaseError(409, 'AI_POLICY_CONTEXT_CHANGED',
+            'This account’s team access changed. Review the policy again before saving.');
+        }
+        if (parentRevisions.size) {
+          const checked = await sql`SELECT workspace_id, version FROM academy_workspaces
+            WHERE workspace_id = ANY(${[...parentRevisions.keys()]}::text[])`;
+          for (const [parent, expected] of parentRevisions) {
+            if (storedRevision(checked.find(row => row.workspace_id === parent)) !== expected) throw aiRevisionConflict();
+          }
+        }
+        const [row] = await sql`WITH created AS (
+          INSERT INTO academy_workspaces (workspace_id, state, version)
+          SELECT ${key}, ${state}::jsonb, 1 WHERE ${revision}::bigint = 0
+          ON CONFLICT (workspace_id) DO NOTHING RETURNING state, version
+        ), edited AS (
+          UPDATE academy_workspaces
+          SET state = ${state}::jsonb, version = version + 1, updated_at = clock_timestamp()
+          WHERE workspace_id = ${key} AND version = ${revision}::bigint AND version > 0
+          RETURNING state, version
+        ), changed AS (
+          SELECT state, version FROM created UNION ALL SELECT state, version FROM edited
+        ), audited AS (
+          INSERT INTO academy_admin_audit (id, actor_user_id, target_user_id, action, reason, details)
+          SELECT ${randomUUID()}, ${actorId}, ${type === 'account' ? id : actorId}, 'update-scoped-ai-policy', '',
+            jsonb_build_object('scopeType', ${type}::text, 'scopeId', ${id}::text, 'revision', version, 'policy', state)
+          FROM changed RETURNING id
+        )
+        SELECT changed.state, changed.version FROM changed CROSS JOIN audited`;
+        if (!row) throw aiRevisionConflict();
+        return scopedPolicyResult(row);
+      });
+    });
+  }
+
+  async function readEffectiveAiPolicy(sql, { accountId, teamId, defaults }) {
+    const accountKey = scopedPolicyKey('account', accountId);
+    const teamKey = teamId == null ? null : scopedPolicyKey('team', teamId);
+    const keys = [PLATFORM_AI_RECORD, accountKey];
+    if (teamKey) keys.push(teamKey);
+    const rows = await sql`SELECT workspace_id, state - 'scenarios' AS state, version FROM academy_workspaces
+      WHERE workspace_id = ANY(${keys}::text[])`;
+    const platformRow = rows.find(row => row.workspace_id === PLATFORM_AI_RECORD);
+    const platform = platformRow ? validatePlatformAiSettings({ ...platformRow.state, scenarios: [] }) : defaults;
+    const account = scopedPolicyResult(rows.find(row => row.workspace_id === accountKey)).policy;
+    const team = teamKey ? scopedPolicyResult(rows.find(row => row.workspace_id === teamKey)).policy : null;
+    return resolveScopedAiPolicy(platform, account, team);
+  }
+
+  async function effectiveAiPolicy({ accountId, teamId, defaults = platformAiDefaults({ textModel: env.GEMINI_MODEL }) }) {
+    return protect(async () => {
+      await initialize();
+      return readEffectiveAiPolicy(getSql(), { accountId, teamId, defaults });
+    });
+  }
+
+  async function getAiPolicyUsage({ accountId, teamId } = {}) {
+    if ((accountId != null && !validId(accountId)) || (teamId != null && !validId(teamId))) throw invalidPolicyScope();
+    const accountKey = accountId == null ? null : ACCOUNT_AI_USAGE_PREFIX + tokenHash(accountId);
+    const teamKey = teamId == null ? null : TEAM_AI_USAGE_PREFIX + tokenHash(teamId);
+    return protect(async () => {
+      await initialize();
+      const sql = getSql();
+      const [row] = await sql`WITH today AS (SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date AS usage_day)
+        SELECT (SELECT requests FROM academy_daily_usage WHERE usage_day = today.usage_day) AS requests,
+          (SELECT requests FROM academy_rate_usage WHERE workspace_id = ${accountKey}
+            AND usage_minute = (today.usage_day::timestamp AT TIME ZONE 'UTC')) AS account_requests,
+          (SELECT requests FROM academy_rate_usage WHERE workspace_id = ${teamKey}
+            AND usage_minute = (today.usage_day::timestamp AT TIME ZONE 'UTC')) AS team_requests
+        FROM today`;
+      return {
+        requests: Number(row?.requests ?? 0),
+        accountRequests: accountKey ? Number(row?.account_requests ?? 0) : null,
+        teamRequests: teamKey ? Number(row?.team_requests ?? 0) : null,
+      };
     });
   }
 
@@ -274,36 +489,39 @@ export function createCloudDatabase({ sql: suppliedSql, transaction: suppliedTra
     });
   }
 
-  async function reservePlatformRequest(sql, { dailyLimit, accountId, kind }) {
-    // Hold the saved policy through the reservation and use one UTC day for
-    // both limits, even if the transaction crosses midnight.
-    const [policy] = await sql`WITH saved_policy AS MATERIALIZED (
-      SELECT (state->>'dailyLimit')::integer AS daily_limit,
-        (state->>'perAccountDailyLimit')::integer AS account_limit,
-        (state->>'textEnabled')::boolean AS text_enabled,
-        (state->>'liveEnabled')::boolean AS live_enabled
-      FROM academy_workspaces WHERE workspace_id = ${PLATFORM_AI_RECORD} FOR SHARE
-    )
-    SELECT (transaction_timestamp() AT TIME ZONE 'UTC')::date::text AS usage_day, saved_policy.*
-    FROM (SELECT 1) AS seed LEFT JOIN saved_policy ON true`;
-    if (!policy?.usage_day) throw unavailable();
-    const limit = policy.daily_limit ?? dailyLimit;
-    if (limit === 0) throw dailyLimitReached(true);
-    if ((kind === 'text' && policy.text_enabled === false) || (kind === 'live' && policy.live_enabled === false)) {
-      throw channelPaused(kind);
-    }
-    const accountLimit = Math.min(limit, policy.account_limit || limit);
-    const accountKey = ACCOUNT_AI_USAGE_PREFIX + tokenHash(accountId);
-    // Counters also accrue when the account inherits the shared limit. A
-    // later policy change therefore uses the actual usage for this UTC day.
-    const [account] = await sql`INSERT INTO academy_rate_usage (workspace_id, usage_minute, requests)
-      VALUES (${accountKey}, (${policy.usage_day}::date::timestamp AT TIME ZONE 'UTC'), 1)
+  async function incrementScopedUsage(sql, { key, day, limit }) {
+    const [row] = await sql`INSERT INTO academy_rate_usage (workspace_id, usage_minute, requests)
+      VALUES (${key}, (${day}::date::timestamp AT TIME ZONE 'UTC'), 1)
       ON CONFLICT (workspace_id, usage_minute) DO UPDATE SET requests = academy_rate_usage.requests + 1
-      WHERE academy_rate_usage.requests < ${accountLimit}
+      WHERE academy_rate_usage.requests < ${limit}
       RETURNING requests`;
-    if (!account) throw accountLimit < limit ? accountDailyLimitReached() : dailyLimitReached();
+    return row ? Number(row.requests) : null;
+  }
+
+  async function reservePlatformRequest(sql, { accountId, teamId, kind, task, defaults, expectedLiveModel }) {
+    await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${AI_POLICY_LOCK}, 0))`;
+    if (teamId != null && !await hasActiveAiTeam(sql, teamId, accountId)) {
+      throw new CloudDatabaseError(403, 'CLOUD_AI_TEAM_ACCESS_CHANGED', 'Your access to this team changed. Return to your workspace before starting practice.');
+    }
+    const policy = await readEffectiveAiPolicy(sql, { accountId, teamId, defaults });
+    const denied = scopedAiDenial(policy, { kind, task });
+    if (denied) throw new CloudDatabaseError(429, denied.code, denied.message);
+    if (expectedLiveModel != null && expectedLiveModel !== policy.liveModel) {
+      throw new CloudDatabaseError(409, 'CLOUD_AI_POLICY_CHANGED', 'The live voice model changed. Start the call again.');
+    }
+    const [{ usage_day: day }] = await sql`SELECT (transaction_timestamp() AT TIME ZONE 'UTC')::date::text AS usage_day`;
+    const { dailyLimit: limit, accountDailyLimit: accountLimit, teamDailyLimit: teamLimit } = policy;
+    // Keep the same UTC day and lock order throughout. Any limit failure
+    // rolls back all earlier increments, including inherited counters.
+    const accountRequests = await incrementScopedUsage(sql, { key: ACCOUNT_AI_USAGE_PREFIX + tokenHash(accountId), day, limit: accountLimit });
+    if (accountRequests == null) throw accountLimit < limit ? accountDailyLimitReached() : dailyLimitReached();
+    let teamRequests = null;
+    if (teamId != null) {
+      teamRequests = await incrementScopedUsage(sql, { key: TEAM_AI_USAGE_PREFIX + tokenHash(teamId), day, limit: teamLimit });
+      if (teamRequests == null) throw teamLimit < limit ? teamDailyLimitReached() : dailyLimitReached();
+    }
     const [shared] = await sql`INSERT INTO academy_daily_usage (usage_day, requests)
-      VALUES (${policy.usage_day}::date, 1)
+      VALUES (${day}::date, 1)
       ON CONFLICT (usage_day) DO UPDATE SET requests = academy_daily_usage.requests + 1
       WHERE academy_daily_usage.requests < ${limit}
       RETURNING requests`;
@@ -312,21 +530,24 @@ export function createCloudDatabase({ sql: suppliedSql, transaction: suppliedTra
     // workspace rate rows and the shared usage ledger are unaffected.
     if (Number(shared.requests) === 1) {
       await sql`DELETE FROM academy_rate_usage
-        WHERE workspace_id LIKE ${ACCOUNT_AI_USAGE_PREFIX + '%'}
-          AND usage_minute < (${policy.usage_day}::date::timestamp AT TIME ZONE 'UTC')`;
+        WHERE (workspace_id LIKE ${ACCOUNT_AI_USAGE_PREFIX + '%'} OR workspace_id LIKE ${TEAM_AI_USAGE_PREFIX + '%'})
+          AND usage_minute < (${day}::date::timestamp AT TIME ZONE 'UTC')`;
     }
-    return { requests: Number(shared.requests), limit, accountRequests: Number(account.requests), accountLimit };
+    return { requests: Number(shared.requests), limit, accountRequests, accountLimit, teamRequests, teamLimit, policy };
   }
 
-  async function reserveRequest({ dailyLimit = 60, enforcePlatformLimit = false, accountId, kind } = {}) {
+  async function reserveRequest({ dailyLimit = 60, enforcePlatformLimit = false, accountId, teamId, kind, task, defaults, expectedLiveModel } = {}) {
     if (!Number.isInteger(dailyLimit) || dailyLimit < 0 || dailyLimit > 100000) throw new CloudDatabaseError(400, 'CLOUD_INVALID_LIMIT', 'The demo usage limit could not be checked.');
     if (enforcePlatformLimit) {
-      if (!validId(accountId) || !['text', 'live'].includes(kind)) {
+      if (!validId(accountId) || (teamId != null && !validId(teamId)) || !['text', 'live'].includes(kind) ||
+        (task != null && !['practice', 'coaching', 'tools'].includes(task)) ||
+        (expectedLiveModel != null && (kind !== 'live' || typeof expectedLiveModel !== 'string'))) {
         throw new CloudDatabaseError(400, 'CLOUD_INVALID_AI_RESERVATION', 'The Academy could not confirm this account’s AI usage.');
       }
       return protect(async () => {
         await initialize();
-        return transaction(sql => reservePlatformRequest(sql, { dailyLimit, accountId, kind }));
+        const fallback = defaults ?? { ...platformAiDefaults({ textModel: env.GEMINI_MODEL }), dailyLimit };
+        return transaction(sql => reservePlatformRequest(sql, { accountId, teamId, kind, task, defaults: fallback, expectedLiveModel }));
       });
     }
     if (dailyLimit === 0) throw dailyLimitReached(true);
@@ -396,5 +617,7 @@ export function createCloudDatabase({ sql: suppliedSql, transaction: suppliedTra
   return {
     initialize, ping, acquireLease, releaseLease, persistence, issueTicket, consumeTicket, reserveRequest,
     getPlatformAiSettings, savePlatformAiSettings, aiRequestsToday, rateRequest, accountWorkspace, close,
+    listAiPolicyTargets, getAiPolicyTarget, listAiPolicyContexts, getScopedAiPolicy, saveScopedAiPolicy,
+    effectiveAiPolicy, getAiPolicyUsage,
   };
 }

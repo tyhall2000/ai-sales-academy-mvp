@@ -200,6 +200,7 @@ export async function createAppServer({
   liveMaxCallSeconds,
   hostedLiveModel,
   liveAiEnabled = true,
+  getAiPolicy,
   starterScenarios,
   persistence,
   allowedOrigins,
@@ -259,7 +260,8 @@ export async function createAppServer({
   let liveManager;
 
   const key = () => envKey || config.apiKey || '';
-  const modelFor = task => {
+  const modelFor = (task, policy) => {
+    if (policy) return task === 'coaching' ? policy.coachingModel : task === 'tools' ? policy.toolsModel : policy.textModel;
     const override = task === 'coaching' ? envCoachingModel : task === 'tools' ? envToolsModel : null;
     return validateModel(override) ? override : config.model;
   };
@@ -283,30 +285,38 @@ export async function createAppServer({
   const lastLive = () => [...state.sessions].reverse().find((session) => session.mode === 'live' && session.assessment);
   const nextExercise = (session = lastLive()) => learning.chooseNextExercise(state.profile, session);
 
-  async function reserveProviderRequest(kind = 'text') {
+  async function reserveProviderRequest(kind = 'text', context = {}) {
     if (!key()) throw new ProviderError('KEY_REQUIRED', 'Connect your Google AI Studio key to start a live practice.', 409);
     if (state.usage?.date !== day()) state.usage = { date: day(), requests: 0 };
     if (!reserveExternalRequest && state.usage.requests >= dailyRequestLimit) {
       throw new HttpError(429, 'LOCAL_DAILY_LIMIT', `This prototype has a ${dailyRequestLimit}-request daily safety limit. Use the walkthrough or return tomorrow.`);
     }
+    let admission;
     if (reserveExternalRequest) {
-      try { await reserveExternalRequest(kind); }
+      try { admission = await reserveExternalRequest(kind, context); }
       catch (error) {
         if (error?.code === 'CLOUD_AI_PAUSED') throw new HttpError(429, 'HOSTED_AI_PAUSED', 'The owner has paused AI requests. You can still use the sample walkthrough.');
-        if (error?.code === 'CLOUD_TEXT_AI_PAUSED') throw new HttpError(429, 'HOSTED_TEXT_AI_PAUSED', 'The owner has paused text AI, coaching, and AI tools. You can still review saved practice.');
+        if (error?.code === 'CLOUD_TEXT_AI_PAUSED') throw new HttpError(429, 'HOSTED_TEXT_AI_PAUSED', 'Text AI is paused for this practice. You can still review saved sessions.');
         if (error?.code === 'CLOUD_LIVE_AI_PAUSED') throw new HttpError(429, 'HOSTED_LIVE_AI_PAUSED', 'The owner has paused new live voice calls.');
         if (error?.code === 'CLOUD_ACCOUNT_DAILY_LIMIT') throw new HttpError(429, 'HOSTED_ACCOUNT_LIMIT', 'You have reached the AI request limit for your account today. You can still use the sample walkthrough.');
+        if (error?.code === 'CLOUD_TEAM_DAILY_LIMIT') throw new HttpError(429, 'HOSTED_TEAM_LIMIT', 'This team’s AI request allowance is unavailable for today. You can still review saved practice.');
+        if (error?.code === 'CLOUD_COACHING_AI_PAUSED') throw new HttpError(429, 'HOSTED_COACHING_AI_PAUSED', 'Coaching is paused for this practice. The transcript is saved.');
+        if (error?.code === 'CLOUD_TOOLS_AI_PAUSED') throw new HttpError(429, 'HOSTED_TOOLS_AI_PAUSED', 'AI tools are paused in this workspace.');
+        if (error?.code === 'CLOUD_AI_POLICY_CHANGED') throw new HttpError(409, 'HOSTED_AI_POLICY_CHANGED', 'The AI call settings changed. Start a new call connection.');
+        if (error?.code === 'CLOUD_AI_TEAM_ACCESS_CHANGED') throw new HttpError(403, 'TEAM_ACCESS_CHANGED', 'Your team access changed. Reopen Teams to continue.');
+        if (error?.code === 'CLOUD_STORAGE_UNAVAILABLE') throw new HttpError(503, 'HOSTED_USAGE_UNAVAILABLE', 'The Academy could not check usage limits. Try again shortly.');
         if (error?.status === 429) throw new HttpError(429, 'HOSTED_USAGE_LIMIT', 'This demo has reached its shared usage limit. Return later or use the clearly labeled walkthrough.');
         throw error;
       }
     }
     state.usage.requests += 1;
     await persist();
+    return admission;
   }
 
-  async function providerCall(options, task = 'practice') {
-    await reserveProviderRequest();
-    return callGemini({ ...options, apiKey: key(), model: modelFor(task), fetchImpl });
+  async function providerCall(options, task = 'practice', teamId) {
+    const admitted = await reserveProviderRequest('text', { task, teamId });
+    return callGemini({ ...options, apiKey: key(), model: modelFor(task, admitted?.policy), fetchImpl });
   }
 
   function publicTool(tool) {
@@ -485,13 +495,16 @@ export async function createAppServer({
           usage: { requestsToday: state.usage?.date === day() ? state.usage.requests : 0, dailyLimit: dailyRequestLimit },
         });
         if (pathname === '/api/workspace/access' && req.method === 'GET') return json(200, await teamsApi.capabilities());
-        if (pathname === '/api/academy/calls/transcribe' && req.method === 'POST') {
-          await teamsApi.authorizeAuthoring();
+        const sharedAudioImport = /^\/api\/teams\/([a-zA-Z0-9_-]+)\/library\/calls\/transcribe$/.exec(pathname);
+        if ((pathname === '/api/academy/calls/transcribe' || sharedAudioImport) && req.method === 'POST') {
+          const teamId = sharedAudioImport?.[1];
+          if (teamId) await teamsApi.authorizeLibrary(teamId);
+          else await teamsApi.authorizeAuthoring();
           if (liveManager.isActive()) throw new HttpError(409, 'LIVE_CALL_ACTIVE', 'Hang up your call before importing another recording.');
           const body = await bodyJson(req, 4 * 1024 * 1024 + 4096);
           validateCallAudio(body);
-          await reserveProviderRequest();
-          return json(200, await transcribeCallAudio({ apiKey: key(), model: modelFor('tools'), audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs: body.durationMs, permissionConfirmed: body.permissionConfirmed, fetchImpl }));
+          const admitted = await reserveProviderRequest('text', { task: 'tools', teamId });
+          return json(200, await transcribeCallAudio({ apiKey: key(), model: modelFor('tools', admitted?.policy), audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs: body.durationMs, permissionConfirmed: body.permissionConfirmed, fetchImpl }));
         }
         if (pathname === '/api/academy' || pathname.startsWith('/api/academy/')) {
           const result = await academyApi.handle({ pathname, method: req.method, body: req.method === 'GET' ? {} : await bodyJson(req, 100 * 1024), query: parsed.searchParams });
@@ -503,18 +516,27 @@ export async function createAppServer({
         }
         if (pathname === '/api/live/config' && req.method === 'GET') return json(200, liveConfig);
         if (pathname === '/api/voice/config' && req.method === 'GET') return json(200, VOICE_CONFIG);
+        const voiceSession = async id => {
+          if (id === undefined) return null;
+          const session = state.sessions.find(item => item.id === id);
+          if (!session) throw new HttpError(404, 'SESSION_NOT_FOUND', 'This saved practice could not be found.');
+          await teamsApi.authorizeSession(session);
+          return session;
+        };
         if (pathname === '/api/voice/transcribe' && req.method === 'POST') {
           const body = await bodyJson(req, hosted ? 4 * 1024 * 1024 : 7 * 1024 * 1024);
           if (typeof body.audioBase64 !== 'string' || !body.audioBase64 || body.audioBase64.length > Math.ceil(VOICE_CONFIG.maxAudioBytes / 3) * 4 + 4 || typeof body.mimeType !== 'string') throw new HttpError(400, 'INVALID_AUDIO', 'Record a short audio response first.');
-          await reserveProviderRequest();
-          const result = await transcribeAudio({ apiKey: key(), model: config.model, audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs: body.durationMs, fetchImpl });
+          const session = await voiceSession(body.sessionId);
+          const admitted = await reserveProviderRequest('text', { task: 'tools', teamId: session?.teamAssignment?.teamId });
+          const result = await transcribeAudio({ apiKey: key(), model: modelFor('tools', admitted?.policy), audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs: body.durationMs, fetchImpl });
           return json(200, result);
         }
         if (pathname === '/api/voice/speak' && req.method === 'POST') {
           const body = await bodyJson(req);
           const text = cleanText(body.text, 'Spoken response', hosted ? 500 : VOICE_CONFIG.maxSpeechCharacters);
           if (!text) throw new HttpError(400, 'EMPTY_SPEECH', 'Choose some text to read aloud.');
-          await reserveProviderRequest();
+          const session = await voiceSession(body.sessionId);
+          await reserveProviderRequest('text', { task: session?.assessment ? 'coaching' : 'tools', teamId: session?.teamAssignment?.teamId });
           const configuredTtsModel = VOICE_CONFIG.ttsModels.some((entry) => entry.id === process.env.GEMINI_TTS_MODEL) ? process.env.GEMINI_TTS_MODEL : undefined;
           const result = await synthesizeSpeech({ apiKey: key(), text, voice: body.voice, model: body.model ?? configuredTtsModel, fetchImpl });
           if (hosted && result.audioBase64.length > 4 * 1024 * 1024) throw new VoiceError('VOICE_RESPONSE_TOO_LARGE', 'The spoken response was too long to deliver. The complete coaching is available in the written review.', 502);
@@ -678,7 +700,7 @@ export async function createAppServer({
           if (req.method === 'POST' && ['message', 'assess', 'retry', 'live'].includes(action)) await teamsApi.authorizeSession(session);
           if (action === 'live' && req.method === 'POST') {
             if (inFlight.has(session.id)) throw new HttpError(409, 'SESSION_BUSY', 'Wait for the current response before connecting the live call.');
-            if (!liveAiEnabled) throw new HttpError(429, 'HOSTED_LIVE_AI_PAUSED', 'The owner has paused new live voice calls.');
+            if (!getAiPolicy && !liveAiEnabled) throw new HttpError(429, 'HOSTED_LIVE_AI_PAUSED', 'The owner has paused new live voice calls.');
             const body = await bodyJson(req);
             const ticket = await liveManager.issueTicket(session, body);
             if (demoMode) ticket.websocketPath += '&demo=1';
@@ -724,7 +746,7 @@ export async function createAppServer({
                   // the API history with the learner's first turn (a user role).
                   messages: transcript.slice(1).map((item) => ({ role: item.role === 'buyer' ? 'assistant' : 'user', text: item.text })),
                   maxOutputTokens: 1024,
-                });
+                }, 'practice', session.teamAssignment?.teamId);
                 if (response.text.length > 6000) throw new ProviderError('BUYER_TOO_LONG', 'The buyer returned an unusually long response. No new turn was saved; try again.', 502);
                 session.transcript.push(turn, { id: randomUUID(), role: 'buyer', text: response.text, at: now() });
                 session.updatedAt = now();
@@ -743,7 +765,7 @@ export async function createAppServer({
                   text: typeof prompt === 'string' ? prompt : prompt.text ?? prompt.prompt,
                   schema: learning.ASSESSMENT_SCHEMA ?? prompt.schema,
                   maxOutputTokens: 8192, temperature: 0.2,
-                }, 'coaching');
+                }, 'coaching', session.teamAssignment?.teamId);
                 let raw = response.data;
                 if (!raw && response.text) {
                   try { raw = JSON.parse(response.text); } catch { /* Invalid output is rejected below. */ }
@@ -796,7 +818,10 @@ export async function createAppServer({
   });
   liveManager = createLiveManager({
     getApiKey: key,
-    reserveRequest: () => reserveProviderRequest('live'),
+    reserveRequest: (session, ticket) => reserveProviderRequest('live', {
+      teamId: session.teamAssignment?.teamId, expectedLiveModel: ticket.model,
+    }),
+    ...(getAiPolicy ? { policyForSession: session => getAiPolicy(session.teamAssignment?.teamId ?? null) } : {}),
     getSession: (sessionId) => state.sessions.find((session) => session.id === sessionId),
     authorizeSession: session => teamsApi.authorizeSession(session),
     getSystemInstruction: (session) => learning.buildBuyerPrompt({ scenario: scenarioForSession(session), context: session.context, profile: state.profile, focusSkill: session.focusSkill, buyerSettings: session.buyerSettings }) + practiceGuidance(session),

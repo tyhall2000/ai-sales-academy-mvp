@@ -13,6 +13,7 @@ import { AcademyTeamsError } from '../cloud-teams.mjs';
 import { createTeamsApi } from '../teams-api.mjs';
 import { createAcademyLibrary } from '../academy-library.mjs';
 import { SKILLS } from '../learning.mjs';
+import { resolveScopedAiPolicy, scopedAiDenial } from '../scoped-ai-policy.mjs';
 
 const ORIGIN = 'https://teams-fixture.example';
 const KEY = 'AQ.fixture_team_api_key_not_a_real_secret_12345';
@@ -73,19 +74,34 @@ class FakeGoogle extends EventEmitter {
   close() { if (this.readyState === WebSocket.CLOSED) return; this.readyState = WebSocket.CLOSED; queueMicrotask(() => this.emit('close', 1000)); }
 }
 
-async function fixture(t) {
+async function fixture(t, policies) {
   const teams = fakeTeams(), states = new Map(), leases = new Map(), tickets = new Map();
   const mappings = new Map([[USER_A.id, randomUUID()], [USER_B.id, randomUUID()]]);
+  const admissions = [], models = [];
   let reservations = 0;
   const database = { states, leases,
     async initialize() {}, async accountWorkspace(userId) { return mappings.get(userId); },
     async acquireLease(workspaceId, holder) { if (leases.has(workspaceId)) return false; leases.set(workspaceId, holder); return true; },
     async releaseLease(workspaceId, holder) { if (leases.get(workspaceId) === holder) leases.delete(workspaceId); },
     persistence(workspaceId, holder) { return { async readState(fallback) { return structuredClone(states.get(workspaceId) ?? fallback); }, async writeState(state) { assert.equal(leases.get(workspaceId), holder); states.set(workspaceId, structuredClone(state)); } }; },
-    async reserveRequest() { reservations++; return { requests: reservations, limit: 60 }; }, async rateRequest() {},
+    async reserveRequest(options) {
+      const policy = policies ? await database.effectiveAiPolicy(options) : undefined;
+      const refusal = policy && scopedAiDenial(policy, options);
+      if (refusal) throw Object.assign(new Error(refusal.message), { code: refusal.code, status: 429 });
+      admissions.push(options);
+      reservations++;
+      return { requests: reservations, limit: 60, policy };
+    },
+    async rateRequest() {},
     async issueTicket(workspaceId, ticket) { const token = randomUUID().replaceAll('-', '') + randomUUID().slice(0, 11).replaceAll('-', 'x'); tickets.set(token, { workspaceId, ticket }); return token; },
     async consumeTicket(workspaceId, token) { const found = tickets.get(token); if (!found || found.workspaceId !== workspaceId) return null; tickets.delete(token); return found.ticket; },
   };
+  if (policies) {
+    database.getScopedAiPolicy = async (type, id) => ({ policy: policies[type]?.[id] ?? {}, revision: 0 });
+    database.effectiveAiPolicy = async ({ accountId, teamId, defaults }) => resolveScopedAiPolicy(defaults,
+      (await database.getScopedAiPolicy('account', accountId)).policy,
+      teamId ? (await database.getScopedAiPolicy('team', teamId)).policy : null);
+  }
   const apps = [], upstreams = [], providerRequests = [], clients = [];
   const users = { a: USER_A, b: USER_B };
   const identityFor = req => { const selected = req.headers.cookie?.match(/(?:^|;\s*)fixture_actor=([ab])(?:;|$)/)?.[1]; return selected ? { user: users[selected], session: { id: `verified-session-${selected}`, userId: users[selected].id, expiresAt: new Date(Date.now() + 3600000).toISOString() } } : null; };
@@ -95,7 +111,8 @@ async function fixture(t) {
     env: { APP_ORIGIN: ORIGIN, ACADEMY_SESSION_SECRET: 'fictional-team-fixture-signing-secret-32-characters', GEMINI_API_KEY: KEY, GEMINI_MODEL: 'gemini-flash-lite-latest' }, sessionCheckMs: 10, disconnectGraceMs: 10,
     liveConnector: () => { const upstream = new FakeGoogle(); upstreams.push(upstream); return upstream; },
     appFactory: async config => {
-      const app = await createAppServer({ ...config, fetchImpl: async (_url, options) => {
+      const app = await createAppServer({ ...config, fetchImpl: async (url, options) => {
+        models.push(/models\/([^:]+):/.exec(url)?.[1]);
         const request = JSON.parse(options.body); providerRequests.push(request);
         if (request.generationConfig.responseJsonSchema?.properties?.skills) {
           const current = [...states.values()].flatMap(state => state.sessions).find(session => session.status === 'assessing');
@@ -146,8 +163,45 @@ async function fixture(t) {
     const assessed = await api(`/api/sessions/${id}/assess`, { requestId: 'team-assessment' }); assert.equal(assessed.status, 200);
     return assessed.body.session;
   }
-  return { api, connect, assigned, completeAssigned, teams, database, states, mappings, providerRequests, upstreams, get reservations() { return reservations; } };
+  return { api, connect, assigned, completeAssigned, teams, database, states, mappings, providerRequests, upstreams, admissions, models, get reservations() { return reservations; } };
 }
+
+test('hosted personal and assigned practice use their own model and shared account permissions', async t => {
+  const policy = {
+    account: { [USER_A.id]: { textModel: 'gemini-flash-lite-latest', dailyLimit: 10, maxCallSeconds: 90 } },
+    team: { [TEAM_ID]: { textModel: 'gemini-2.5-flash-lite', dailyLimit: 8, maxCallSeconds: 60 } },
+  };
+  const f = await fixture(t, policy);
+  f.teams.controls.role = 'owner';
+  const { body: { session: teamCall } } = await f.assigned('scoped-call');
+  const { body: { session: personalCall } } = await f.api('/api/sessions', { mode: 'live', requestId: 'personal-scoped-call' });
+  for (const [name, call] of [['team', teamCall], ['personal', personalCall]]) {
+    const sent = await f.api(`/api/sessions/${call.id}/message`, { requestId: `scoped-${name}-message`, text: 'Who handles scheduling today?' });
+    assert.equal(sent.status, 200, sent.body.error?.message);
+  }
+  assert.deepEqual(f.models, ['gemini-2.5-flash-lite', 'gemini-flash-lite-latest']);
+  assert.deepEqual(f.admissions.map(({ accountId, teamId, task }) => [accountId, teamId, task]), [
+    [USER_A.id, TEAM_ID, 'practice'], [USER_A.id, undefined, 'practice'],
+  ]);
+  const ticket = await f.api(`/api/sessions/${teamCall.id}/live`, {});
+  assert.equal(ticket.status, 201);
+  assert.equal(ticket.body.config.maxCallSeconds, 60);
+  const live = await f.connect(ticket.body);
+  assert.equal((await live.wait('ready')).config.maxCallSeconds, 60);
+  assert.deepEqual(f.admissions.at(-1).teamId, TEAM_ID);
+  assert.equal(f.admissions.at(-1).expectedLiveModel, ticket.body.config.defaultModel);
+  live.client.send(JSON.stringify({ type: 'hangup' }));
+  await live.wait('ended');
+  await until(() => f.database.leases.size === 0);
+
+  policy.account[USER_A.id].textEnabled = false;
+  const blocked = await f.api(`/api/sessions/${teamCall.id}/message`, { requestId: 'paused-scoped-message', text: 'When is your busiest day?' });
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.body.error.code, 'HOSTED_TEXT_AI_PAUSED');
+  const saved = await f.api(`/api/sessions/${teamCall.id}`);
+  assert.equal(saved.status, 200);
+  assert.ok(saved.body.session.transcript.some(turn => turn.text === 'Who handles scheduling today?'));
+});
 
 test('local teams explain login requirements, and hosted team routes require verified-account, CSRF, and same-origin access', async t => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'teams-local-'));

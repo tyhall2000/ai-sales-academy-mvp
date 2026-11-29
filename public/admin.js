@@ -24,15 +24,20 @@
   if (!el('admin-console')) return;
   const state = { access: null, csrfToken: '', emailEnabled: false, users: [], page: 1, pages: 1, auditPage: 1, auditPages: 1, search: '', target: null, action: null, loading: false, mutating: false, sequence: 0, auditSequence: 0, epoch: 0 };
   const aiAction = 'update-ai-settings';
-  const ownerAI = window.AcademyOwnerAI?.create({
-    api,
-    onSaved: () => { void loadAudit(1).catch(() => {}); },
-  });
+  const scopedAiAction = 'update-scoped-ai-policy';
+  const refreshHistory = () => { void loadAudit(1).catch(() => {}); };
+  const ownerAI = window.AcademyOwnerAI?.create({ api, onSaved: refreshHistory });
+  const scopedAI = window.AcademyScopedAI?.create({ api, onSaved: refreshHistory });
   const notice = (message = '', failure = false) => { const node = el(failure ? 'admin-error' : 'admin-status'); node.textContent = message; node.hidden = !message; };
   const dialogError = message => { el('admin-action-error').textContent = message; el('admin-action-error').hidden = !message; };
   function hidePrivateView({ preserveAIDraft = false } = {}) {
-    if (preserveAIDraft) ownerAI?.suspend();
-    else ownerAI?.reset();
+    if (preserveAIDraft) {
+      ownerAI?.suspend();
+      scopedAI?.suspend();
+    } else {
+      ownerAI?.reset();
+      scopedAI?.reset();
+    }
     state.access = null; state.csrfToken = ''; state.users = []; state.target = null; state.action = null;
     el('admin-console').hidden = true; el('admin-gate').hidden = false; el('owner-setup-panel').hidden = true;
     el('admin-gate-title').textContent = 'Checking owner access…'; el('admin-gate-description').textContent = 'Account details stay hidden until your owner permissions are confirmed.';
@@ -50,7 +55,7 @@
     return data;
   }
   function date(value) { const parsed = new Date(value); return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
-  function aiAuditSummary(details) {
+  function aiAuditSummary(details, { scoped = false } = {}) {
     if (!details || typeof details !== 'object') return [];
     const modelEntries = [
       ['Text practice', details.textModel],
@@ -62,20 +67,31 @@
       .filter(([, value]) => typeof value === 'string' && value)
       .map(([name, value]) => `${name} · ${value}`);
     const controls = [];
-    if (Number.isInteger(details.dailyLimit)) controls.push(`${details.dailyLimit} shared requests/day`);
+    if (Number.isInteger(details.dailyLimit)) controls.push(`${details.dailyLimit} ${scoped ? '' : 'shared '}requests/day`);
     if (Number.isInteger(details.perAccountDailyLimit)) {
       controls.push(details.perAccountDailyLimit === 0 ? 'accounts use the shared cap' : `${details.perAccountDailyLimit} requests/account/day`);
     }
     if (Number.isInteger(details.maxCallSeconds)) controls.push(`${details.maxCallSeconds}s voice max`);
     if (typeof details.textEnabled === 'boolean') controls.push(details.textEnabled ? 'text AI allowed' : 'text AI paused');
     if (typeof details.liveEnabled === 'boolean') controls.push(details.liveEnabled ? 'live voice allowed' : 'live voice paused');
+    if (typeof details.coachingEnabled === 'boolean') controls.push(details.coachingEnabled ? 'coaching allowed' : 'coaching paused');
+    if (typeof details.toolsEnabled === 'boolean') controls.push(details.toolsEnabled ? 'AI tools allowed' : 'AI tools paused');
     if (Number.isInteger(details.scenarioCount)) controls.push(`${details.scenarioCount} default scenarios`);
     return [models.join(' / '), controls.join(' · ')].filter(Boolean);
+  }
+  function renderAccountControls(user) {
+    const settings = scopedAI ? `<button class="admin-button" type="button" data-user-policy="${safe(user.id)}" aria-label="Edit AI policy for ${safe(user.name || user.email)}">Edit AI policy</button>` : '';
+    if (user.isOwner) return `<div class="admin-account-actions">${settings}</div><span class="admin-note">Protected owner account</span>`;
+    const menuOptions = Object.entries(actions).map(([key, label]) => {
+      const noResetEmail = key === 'send-password-reset' && !state.emailEnabled;
+      return `<option value="${key}"${noResetEmail ? ' disabled' : ''}>${safe(label[0])}${noResetEmail ? ' · setup pending' : ''}</option>`;
+    }).join('');
+    return `<div class="admin-account-actions">${settings}</div><div class="admin-account-actions"><select class="admin-row-action" aria-label="Action for ${safe(user.email)}" data-action-select="${safe(user.id)}"><option value="">Choose an action</option>${menuOptions}</select><button class="admin-button" type="button" data-user-action="${safe(user.id)}">Review action</button></div>`;
   }
   function renderUsers(result) {
     state.users = result.users || []; state.page = result.page || 1; state.pages = Math.max(1, result.pages || 1);
     el('admin-user-count').textContent = `${result.total || 0} matching account${result.total === 1 ? '' : 's'}`;
-    el('admin-users').innerHTML = state.users.length ? state.users.map(user => `<tr><td><strong class="admin-user-name">${safe(user.name || 'Unnamed account')}</strong><span class="admin-user-id">${safe(user.id)}</span>${user.isOwner ? '<span class="admin-badge">Owner · protected</span>' : ''}</td><td>${safe(user.email)}<br><span class="admin-badge ${user.emailVerified ? '' : 'warning'}">${user.emailVerified ? 'Verified' : 'Unverified'}</span></td><td>${safe(date(user.createdAt))}</td><td><span class="admin-badge ${user.status === 'active' ? '' : 'warning'}">${safe(user.status || 'active')}</span><br>${safe(user.planLabel || 'Prototype demo')}${user.reason ? `<p class="admin-note">${safe(user.reason)}</p>` : ''}</td><td>${user.isOwner ? '<span class="admin-note">Protected owner account</span>' : `<select class="admin-row-action" aria-label="Action for ${safe(user.email)}" data-action-select="${safe(user.id)}"><option value="">Choose an action</option>${Object.entries(actions).map(([key, label]) => `<option value="${key}"${key === 'send-password-reset' && !state.emailEnabled ? ' disabled' : ''}>${safe(label[0])}${key === 'send-password-reset' && !state.emailEnabled ? ' · setup pending' : ''}</option>`).join('')}</select><button class="admin-button" type="button" data-user-action="${safe(user.id)}">Review action</button>`}</td></tr>`).join('') : '<tr><td colspan="5" class="admin-empty">No matching accounts.</td></tr>';
+    el('admin-users').innerHTML = state.users.length ? state.users.map(user => `<tr><td><strong class="admin-user-name">${safe(user.name || 'Unnamed account')}</strong><span class="admin-user-id">${safe(user.id)}</span>${user.isOwner ? '<span class="admin-badge">Owner · protected</span>' : ''}</td><td>${safe(user.email)}<br><span class="admin-badge ${user.emailVerified ? '' : 'warning'}">${user.emailVerified ? 'Verified' : 'Unverified'}</span></td><td>${safe(date(user.createdAt))}</td><td><span class="admin-badge ${user.status === 'active' ? '' : 'warning'}">${safe(user.status || 'active')}</span><br>${safe(user.planLabel || 'Prototype demo')}${user.reason ? `<p class="admin-note">${safe(user.reason)}</p>` : ''}</td><td>${renderAccountControls(user)}</td></tr>`).join('') : '<tr><td colspan="5" class="admin-empty">No matching accounts.</td></tr>';
     el('admin-page-label').textContent = `Page ${state.page} of ${state.pages}`; el('admin-prev').disabled = state.page <= 1; el('admin-next').disabled = state.page >= state.pages;
   }
   async function loadUsers(page = state.page) {
@@ -92,8 +108,15 @@
     state.auditPage = result.page || 1; state.auditPages = Math.max(1, result.pages || 1);
     el('admin-audit').innerHTML = result.events?.length ? result.events.map(event => {
       const aiUpdate = event.action === aiAction;
-      const summary = aiUpdate ? aiAuditSummary(event.details).map(line => `<p>${safe(line)}</p>`).join('') : '';
-      return `<article><strong>${safe(aiUpdate ? 'Updated AI controls' : actions[event.action]?.[0] || event.action)}</strong><p>${safe(date(event.createdAt))} · Target: ${safe(aiUpdate ? 'Sitewide settings' : event.targetUserId || 'Owner activation')}</p>${event.reason ? `<p>Reason: ${safe(event.reason)}</p>` : ''}${summary}</article>`;
+      const scopedUpdate = event.action === scopedAiAction;
+      const scope = event.details?.scopeType === 'team' ? 'Team' : 'Account';
+      const title = aiUpdate ? 'Updated AI controls' : scopedUpdate ? `Updated ${scope.toLowerCase()} AI policy` : actions[event.action]?.[0] || event.action;
+      const target = aiUpdate ? 'Sitewide settings' : scopedUpdate && event.details?.scopeId
+        ? `${scope} · ${event.details.scopeId}` : event.targetUserId || 'Owner activation';
+      let lines = aiUpdate ? aiAuditSummary(event.details) : scopedUpdate ? aiAuditSummary(event.details?.policy, { scoped: true }) : [];
+      if (scopedUpdate && !lines.length) lines = ['All settings inherit their defaults.'];
+      const summary = lines.map(line => `<p>${safe(line)}</p>`).join('');
+      return `<article><strong>${safe(title)}</strong><p>${safe(date(event.createdAt))} · Target: ${safe(target)}</p>${event.reason ? `<p>Reason: ${safe(event.reason)}</p>` : ''}${summary}</article>`;
     }).join('') : '<p class="admin-note">No owner actions have been recorded.</p>';
     el('admin-audit-page').textContent = `Page ${state.auditPage} of ${state.auditPages}`; el('admin-audit-prev').disabled = state.auditPage <= 1; el('admin-audit-next').disabled = state.auditPage >= state.auditPages;
   }
@@ -108,10 +131,13 @@
       if (!canManage(state.access)) { el('admin-gate-title').textContent = state.access.ownerAssigned ? 'Owner access is required.' : 'Owner access is not activated.'; el('admin-gate-description').textContent = state.access.ownerAssigned ? 'You are signed in, but this account is not the Academy owner. Your normal Academy access is separate.' : state.access.ownerSetupAvailable ? 'A private, one-time activation is available below. Creating an account does not make it the owner.' : 'The owner has not been assigned. Private activation is not configured yet; no account can grant itself owner access.'; }
       if (canManage(state.access) || state.access.canClaimOwner) {
         const bootstrap = await api('/api/bootstrap'); if (epoch !== state.epoch) return; state.csrfToken = bootstrap.csrfToken;
-        if (canManage(state.access)) ownerAI?.show(bootstrap.account?.id);
+        if (canManage(state.access)) {
+          ownerAI?.show(bootstrap.account?.id);
+          scopedAI?.show(bootstrap.account?.id);
+        }
       }
       if (canManage(state.access)) { const config = await api('/api/auth-config'); if (epoch !== state.epoch) return; state.emailEnabled = config.email?.enabled === true; el('admin-email-note').textContent = state.emailEnabled ? 'Password-reset email is connected. Reset links go to the account’s email address.' : 'Email delivery setup is pending. Password-reset actions are disabled until a verified sender is connected.'; await Promise.all([loadUsers(1), loadAudit(1)]); if (epoch === state.epoch) notice('Owner account management is ready.'); }
-      else { ownerAI?.reset(); notice('Owner permissions have been checked.'); }
+      else { ownerAI?.reset(); scopedAI?.reset(); notice('Owner permissions have been checked.'); }
     } catch (error) { if (epoch === state.epoch) { hidePrivateView(); notice(messageFor(error), true); notice(''); } }
     finally { if (epoch === state.epoch) { state.loading = false; el('admin-refresh').disabled = false; } }
   }
@@ -128,7 +154,20 @@
     el('admin-action-submit').textContent = actions[action][0]; el('admin-action-submit').classList.toggle('danger', action === 'delete-user'); dialogError(''); el('admin-action-dialog').showModal();
   }
   function closeAction() { if (state.mutating) return; el('admin-reauth-password').value = ''; el('admin-delete-confirmation').value = ''; el('admin-action-dialog').close(); state.target = null; state.action = null; }
-  document.addEventListener('click', event => { const button = event.target.closest('[data-user-action]'); if (!button) return; const target = state.users.find(user => user.id === button.dataset.userAction); const select = document.querySelector(`[data-action-select="${CSS.escape(button.dataset.userAction)}"]`); if (!select?.value) { notice('Choose an action before reviewing it.', true); return; } if (target) openAction(target, select.value); });
+  document.addEventListener('click', event => {
+    const policyId = scopedAI && event.target.closest('[data-user-policy]')?.dataset.userPolicy;
+    if (policyId) {
+      const account = state.users.find(user => user.id === policyId);
+      if (account && canManage(state.access)) void scopedAI.open('account', account.id, account.name || account.email);
+      return;
+    }
+    const button = event.target.closest('[data-user-action]');
+    if (!button) return;
+    const target = state.users.find(user => user.id === button.dataset.userAction);
+    const select = document.querySelector(`[data-action-select="${CSS.escape(button.dataset.userAction)}"]`);
+    if (!select?.value) { notice('Choose an action before reviewing it.', true); return; }
+    if (target) openAction(target, select.value);
+  });
   el('admin-action-form').addEventListener('submit', async event => {
     event.preventDefault(); if (state.mutating || !canManage(state.access)) return; const epoch = state.epoch, target = state.target, action = state.action;
     const payload = { action, reason: el('admin-action-reason').value.trim(), planLabel: el('admin-plan-label').value.trim(), confirmation: el('admin-delete-confirmation').value, currentPassword: el('admin-reauth-password').value };

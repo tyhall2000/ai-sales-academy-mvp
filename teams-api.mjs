@@ -82,6 +82,10 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     const allowed = await teams.assignmentForPractice(actor, teamId, assignmentId);
     if (allowed.assignmentVersion !== version) fail(409, 'TEAM_ASSIGNMENT_CHANGED', 'This team exercise changed. Start its current version from Teams. Your earlier transcript remains in your private history.');
   }
+  async function authorizeLibrary(teamId) {
+    const teams = await service();
+    await teams.library(actor, teamId);
+  }
   async function practiceSession(session, body) {
     if (!session?.teamAssignment) fail(400, 'TEAM_ASSIGNMENT_REQUIRED', 'Choose a saved team scenario.');
     const teams = await service();
@@ -108,7 +112,8 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     const adapter = createAcademyApi({
       getState: () => scoped, setState: state => { scoped = state; },
       persist: async () => { const result = await teams.replaceLibrary(actor, teamId, { library: scoped.academyLibrary, operations: scoped.academyOperations, revision }); revision = result.revision; },
-      providerCall, createSession: () => fail(403, 'TEAM_PUBLISH_REQUIRED', 'Publish this saved scenario to the team before starting a practice.'), publicSession, nextExercise,
+      providerCall: (options, task) => providerCall(options, task, teamId),
+      createSession: () => fail(403, 'TEAM_PUBLISH_REQUIRED', 'Publish this saved scenario to the team before starting a practice.'), publicSession, nextExercise,
       locked: (name, key, operation) => locked(`team-library:${teamId}:${name}`, key, operation),
       authorizeAuthoring: async () => { await teams.library(actor, teamId); }, isPracticeActive,
     });
@@ -151,5 +156,5 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     if (area === 'submissions' && itemId && !action && method === 'DELETE') return { status: 200, body: await teams.revokeSubmission(actor, teamId, itemId) };
     fail(404, 'TEAM_NOT_FOUND', 'This team action could not be found.');
   }
-  return { handle, authorizeSession, authorizeAuthoring, capabilities, practiceSession };
+  return { handle, authorizeSession, authorizeAuthoring, authorizeLibrary, capabilities, practiceSession };
 }

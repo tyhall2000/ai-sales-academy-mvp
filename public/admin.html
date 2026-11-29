@@ -1,8 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f8fa"><meta name="referrer" content="no-referrer"><title>Owner console · AI Sales Academy</title><link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/auth.css"><link rel="stylesheet" href="/admin.css?v=owner-ai-2"><script src="/admin-ai.js?v=owner-ai-2" defer></script><script src="/admin.js?v=owner-ai-2" defer></script></head><body class="admin-page"><header class="admin-header"><a class="auth-brand" href="/">AI SALES <strong>ACADEMY ↗</strong></a><nav aria-label="Owner navigation"><a href="/academy">Open Academy</a><a href="/">Home</a></nav></header><main class="admin-main"><div class="admin-heading"><div><h1>Owner Dashboard</h1><p>Manage account access, AI settings, and default practice scenarios.</p></div><button id="admin-refresh" class="admin-button" type="button">Refresh</button></div><p id="admin-error" class="auth-error" role="alert" hidden></p><p id="admin-status" class="auth-status" role="status" aria-live="polite">Checking owner access…</p>
+<link rel="stylesheet" href="/auth.css"><link rel="stylesheet" href="/admin.css?v=scoped-ai-1"><script src="/admin-ai.js?v=owner-ai-2" defer></script><script src="/admin-scoped-ai.js?v=scoped-ai-1" defer></script><script src="/admin.js?v=scoped-ai-1" defer></script></head><body class="admin-page"><header class="admin-header"><a class="auth-brand" href="/">AI SALES <strong>ACADEMY ↗</strong></a><nav aria-label="Owner navigation"><a href="/academy">Open Academy</a><a href="/">Home</a></nav></header><main class="admin-main"><div class="admin-heading"><div><h1>Owner Dashboard</h1><p>Manage accounts, team AI policies, and default practice scenarios.</p></div><button id="admin-refresh" class="admin-button" type="button">Refresh</button></div><p id="admin-error" class="auth-error" role="alert" hidden></p><p id="admin-status" class="auth-status" role="status" aria-live="polite">Checking owner access…</p>
 <section id="admin-gate" class="admin-panel" aria-labelledby="admin-gate-title"><h2 id="admin-gate-title">Owner access is being checked.</h2><p id="admin-gate-description">Log in with the owner’s account to use account management.</p><a class="admin-inline-link" href="/login">Log in</a></section>
 <section id="owner-setup-panel" class="admin-panel owner-setup" aria-labelledby="owner-setup-title" hidden><p class="auth-eyebrow">PRIVATE, ONE-TIME ACTIVATION</p><h2 id="owner-setup-title">Activate the owner account.</h2><p>This action requires a verified email, the private setup code, and your current Academy password. Signing up does not grant owner privileges. Activation becomes unavailable once an owner is assigned.</p><p id="owner-setup-note" class="admin-note"></p><form id="owner-setup-form"><div class="admin-field"><label for="owner-setup-code">Private owner activation code</label><input id="owner-setup-code" type="password" autocomplete="off" maxlength="200" required></div><div class="admin-field"><label for="owner-current-password">Current Academy password</label><input id="owner-current-password" type="password" autocomplete="current-password" maxlength="128" required><small>Use this Academy account’s password. Never enter your Google password here. Google-only accounts may need to set an Academy password through recovery first.</small></div><p id="owner-setup-error" class="auth-error" role="alert" hidden></p><button id="owner-setup-submit" class="admin-button primary" type="submit" disabled>Activate owner access</button><a class="admin-inline-link" href="/verify-email">Verify account email</a></form></section>
 <div id="admin-console" hidden>
+<nav class="admin-section-nav" aria-label="Dashboard sections">
+  <a href="#admin-ai-controls">Sitewide controls</a>
+  <a href="#admin-account-directory">Accounts</a>
+  <a href="#admin-team-policies">Team AI policies</a>
+  <a href="#admin-action-history">History</a>
+</nav>
 <section class="admin-panel admin-demo-panel" aria-labelledby="admin-demo-title">
   <div class="admin-section-heading">
     <div>
@@ -15,7 +21,7 @@
 <section id="admin-ai-controls" class="admin-panel admin-ai-panel" aria-labelledby="admin-ai-title" hidden>
   <div class="admin-section-heading admin-ai-heading">
     <div>
-      <h2 id="admin-ai-title">AI controls</h2>
+      <h2 id="admin-ai-title">Sitewide AI controls</h2>
       <p>Choose sitewide models and limits for new AI requests and calls.</p>
     </div>
     <button type="button" class="admin-button" id="admin-ai-reload" hidden>Reload latest settings</button>
@@ -153,6 +159,63 @@
     </form>
   </dialog>
 </section>
-<section class="admin-panel"><div class="admin-section-heading"><div><p class="auth-eyebrow">ACCOUNT DIRECTORY</p><h2>People using the Academy.</h2></div><p id="admin-user-count" class="admin-note"></p></div><form id="admin-search-form" class="admin-search"><label for="admin-search">Find by name or email</label><div><input id="admin-search" type="search" maxlength="200" placeholder="Search accounts" autocomplete="off"><button class="admin-button" type="submit">Search</button></div></form><p id="admin-email-note" class="admin-note"></p><div class="admin-table-wrap"><table><caption class="admin-sr-only">Account directory and owner actions</caption><thead><tr><th scope="col">Account</th><th scope="col">Email</th><th scope="col">Created</th><th scope="col">Access / label</th><th scope="col">Action</th></tr></thead><tbody id="admin-users"></tbody></table></div><div class="admin-pagination"><button id="admin-prev" class="admin-button" type="button" disabled>Previous</button><span id="admin-page-label">Page 1</span><button id="admin-next" class="admin-button" type="button" disabled>Next</button></div><p class="admin-note">Access controls and plan labels do not create or cancel a payment subscription. Owner accounts are protected from account-management actions.</p></section>
-<section class="admin-panel"><div class="admin-section-heading"><div><p class="auth-eyebrow">SECURITY HISTORY</p><h2>Recent owner actions.</h2></div><button id="admin-audit-refresh" class="admin-button" type="button">Refresh history</button></div><div id="admin-audit" class="admin-audit"></div><div class="admin-pagination"><button id="admin-audit-prev" class="admin-button" type="button" disabled>Previous</button><span id="admin-audit-page">Page 1</span><button id="admin-audit-next" class="admin-button" type="button" disabled>Next</button></div></section></div>
-</main><dialog id="admin-action-dialog" aria-labelledby="admin-action-title"><form id="admin-action-form"><div class="admin-dialog-header"><h2 id="admin-action-title">Confirm action</h2><button type="button" id="admin-action-close" class="admin-close" aria-label="Close action dialog">×</button></div><p id="admin-action-target" class="admin-target"></p><p id="admin-action-description"></p><div id="admin-reason-field" class="admin-field"><label for="admin-action-reason">Reason for this action</label><textarea id="admin-action-reason" rows="3" maxlength="500"></textarea></div><div id="admin-plan-field" class="admin-field" hidden><label for="admin-plan-label">Prototype plan label</label><input id="admin-plan-label" maxlength="60"><small>A label only. This does not change billing or create a paid entitlement.</small></div><div id="admin-delete-fields" hidden><div class="admin-field"><label id="admin-confirmation-label" for="admin-delete-confirmation">Type the deletion confirmation exactly</label><input id="admin-delete-confirmation" type="text" autocomplete="off" spellcheck="false" maxlength="270"></div><div class="admin-field"><label for="admin-reauth-password">Your current Academy password</label><input id="admin-reauth-password" type="password" autocomplete="current-password" maxlength="128"><small>This confirms your owner identity before permanent deletion. Never enter a Google password.</small></div></div><p id="admin-action-error" class="auth-error" role="alert" hidden></p><div class="admin-dialog-actions"><button id="admin-action-cancel" class="admin-button" type="button">Cancel</button><button id="admin-action-submit" class="admin-button primary" type="submit">Confirm action</button></div></form></dialog></body></html>
+<section id="admin-account-directory" class="admin-panel" aria-labelledby="admin-account-title"><div class="admin-section-heading"><div><p class="auth-eyebrow">ACCOUNT DIRECTORY</p><h2 id="admin-account-title">People using the Academy.</h2></div><p id="admin-user-count" class="admin-note"></p></div><form id="admin-search-form" class="admin-search"><label for="admin-search">Find by name or email</label><div><input id="admin-search" type="search" maxlength="200" placeholder="Search accounts" autocomplete="off"><button class="admin-button" type="submit">Search</button></div></form><p id="admin-email-note" class="admin-note"></p><div class="admin-table-wrap"><table><caption class="admin-sr-only">Account directory and owner actions</caption><thead><tr><th scope="col">Account</th><th scope="col">Email</th><th scope="col">Created</th><th scope="col">Access / label</th><th scope="col">Controls</th></tr></thead><tbody id="admin-users"></tbody></table></div><div class="admin-pagination"><button id="admin-prev" class="admin-button" type="button" disabled>Previous</button><span id="admin-page-label">Page 1</span><button id="admin-next" class="admin-button" type="button" disabled>Next</button></div><p class="admin-note">Access controls and plan labels do not create or cancel a payment subscription. Owner accounts are protected from account-management actions.</p></section>
+<section id="admin-team-policies" class="admin-panel" aria-labelledby="admin-team-policies-title" hidden>
+  <div class="admin-section-heading">
+    <div><h2 id="admin-team-policies-title">Team AI policies</h2><p class="admin-note">Set models, shared usage budgets, and feature permissions for each team.</p></div>
+    <p id="admin-team-count" class="admin-note" role="status"></p>
+  </div>
+  <form id="admin-team-search-form" class="admin-search">
+    <label for="admin-team-search">Find by team name</label>
+    <div><input id="admin-team-search" type="search" maxlength="120" placeholder="Search teams" autocomplete="off"><button class="admin-button" type="submit">Search</button></div>
+  </form>
+  <p id="admin-team-error" class="auth-error" role="alert" hidden></p>
+  <ul id="admin-team-list" class="admin-team-list" aria-label="Teams"></ul>
+  <div class="admin-pagination" id="admin-team-pagination" hidden>
+    <button id="admin-team-prev" class="admin-button" type="button" disabled>Previous</button>
+    <span id="admin-team-page">Page 1</span>
+    <button id="admin-team-next" class="admin-button" type="button" disabled>Next</button>
+  </div>
+</section>
+<section id="admin-action-history" class="admin-panel" aria-labelledby="admin-action-history-title"><div class="admin-section-heading"><div><p class="auth-eyebrow">SECURITY HISTORY</p><h2 id="admin-action-history-title">Recent owner actions.</h2></div><button id="admin-audit-refresh" class="admin-button" type="button">Refresh history</button></div><div id="admin-audit" class="admin-audit"></div><div class="admin-pagination"><button id="admin-audit-prev" class="admin-button" type="button" disabled>Previous</button><span id="admin-audit-page">Page 1</span><button id="admin-audit-next" class="admin-button" type="button" disabled>Next</button></div></section></div>
+</main>
+<dialog id="admin-policy-dialog" aria-labelledby="admin-policy-title">
+  <form id="admin-policy-form">
+    <header class="admin-dialog-header">
+      <div>
+        <p class="auth-eyebrow" id="admin-policy-kind">AI POLICY</p>
+        <h2 id="admin-policy-title">AI policy</h2>
+        <p class="admin-note admin-policy-meta" id="admin-policy-target"></p>
+      </div>
+      <button type="button" class="admin-close" id="admin-policy-close" aria-label="Close AI policy editor">×</button>
+    </header>
+    <p id="admin-policy-status" class="auth-status" role="status" hidden></p>
+    <p id="admin-policy-error" class="auth-error" role="alert" hidden></p>
+    <button type="button" class="admin-button" id="admin-policy-reload" hidden>Reload latest settings</button>
+    <div id="admin-policy-editor" hidden>
+      <p id="admin-policy-description" class="admin-note"></p>
+      <div class="admin-policy-layout">
+        <div class="admin-policy-fields">
+          <fieldset><legend>Models</legend><div id="admin-policy-models" class="admin-policy-field-grid"></div></fieldset>
+          <fieldset><legend>Usage limits</legend><div id="admin-policy-limits" class="admin-policy-field-grid"></div><p class="admin-note">Leave a limit blank to inherit. Zero requests pauses new AI activity for this scope. Daily allowances reset at midnight UTC.</p></fieldset>
+          <fieldset><legend>Feature permissions</legend><div id="admin-policy-permissions" class="admin-policy-field-grid"></div><p class="admin-note">A pause takes precedence over Allow. Pausing text practice also pauses coaching and AI tools.</p></fieldset>
+        </div>
+        <section class="admin-policy-preview" aria-labelledby="admin-policy-preview-title">
+          <h3 id="admin-policy-preview-title">Effective policy</h3>
+          <div id="admin-policy-context-field" class="admin-field" hidden>
+            <label for="admin-policy-context">Practice workspace to preview</label>
+            <select id="admin-policy-context"></select>
+          </div>
+          <p id="admin-policy-preview-help" class="admin-note"></p>
+          <dl id="admin-policy-preview-values"></dl>
+        </section>
+      </div>
+    </div>
+    <footer class="admin-dialog-actions admin-policy-actions">
+      <button type="button" class="admin-button" id="admin-policy-cancel">Close</button>
+      <button type="button" class="admin-button" id="admin-policy-preview-button" disabled>Preview policy</button>
+      <button type="submit" class="admin-button primary" id="admin-policy-save" disabled>Save policy</button>
+    </footer>
+  </form>
+</dialog>
+<dialog id="admin-action-dialog" aria-labelledby="admin-action-title"><form id="admin-action-form"><div class="admin-dialog-header"><h2 id="admin-action-title">Confirm action</h2><button type="button" id="admin-action-close" class="admin-close" aria-label="Close action dialog">×</button></div><p id="admin-action-target" class="admin-target"></p><p id="admin-action-description"></p><div id="admin-reason-field" class="admin-field"><label for="admin-action-reason">Reason for this action</label><textarea id="admin-action-reason" rows="3" maxlength="500"></textarea></div><div id="admin-plan-field" class="admin-field" hidden><label for="admin-plan-label">Prototype plan label</label><input id="admin-plan-label" maxlength="60"><small>A label only. This does not change billing or create a paid entitlement.</small></div><div id="admin-delete-fields" hidden><div class="admin-field"><label id="admin-confirmation-label" for="admin-delete-confirmation">Type the deletion confirmation exactly</label><input id="admin-delete-confirmation" type="text" autocomplete="off" spellcheck="false" maxlength="270"></div><div class="admin-field"><label for="admin-reauth-password">Your current Academy password</label><input id="admin-reauth-password" type="password" autocomplete="current-password" maxlength="128"><small>This confirms your owner identity before permanent deletion. Never enter a Google password.</small></div></div><p id="admin-action-error" class="auth-error" role="alert" hidden></p><div class="admin-dialog-actions"><button id="admin-action-cancel" class="admin-button" type="button">Cancel</button><button id="admin-action-submit" class="admin-button primary" type="submit">Confirm action</button></div></form></dialog></body></html>
