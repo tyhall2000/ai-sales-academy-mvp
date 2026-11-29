@@ -1,5 +1,6 @@
 /** Original draft curriculum and transparent practice rules; no trainer endorsement or outcome validation. */
 import { SKILLS, validateAssessment } from './learning.mjs';
+import { SKILL_LABELS, CALL_TYPES } from './practice-tracks.mjs';
 
 const SKILL_IDS = new Set(SKILLS.map(skill => skill.id));
 const STATUSES = new Set(['demonstrated', 'developing', 'needs_practice', 'not_observed']);
@@ -193,8 +194,9 @@ const publicLesson = item => ({ ...clone(item), quiz: { requiredCorrect: item.qu
 export function learningCatalog() {
   return {
     version: 1, notice: NOTICE, skills: SKILLS.map(({ id, label }) => ({ id, label })),
+    skillLabels: SKILL_LABELS, callTypes: Object.fromEntries(Object.entries(CALL_TYPES).map(([id, entry]) => [id, { label: entry.label, markets: [...entry.markets] }])),
     profileOptions: {
-      markets: [{ id: 'b2b', label: 'Selling to businesses' }, { id: 'b2c', label: 'Selling to individuals' }],
+      markets: [{ id: 'b2b', label: 'Selling to businesses' }, { id: 'b2c', label: 'Selling to individuals' }, { id: 'retail', label: 'Retail and customer service' }],
       experiences: [{ id: 'new', label: 'New to sales' }, { id: 'some', label: 'Some sales experience' }, { id: 'experienced', label: 'Experienced in sales' }],
       roles: [{ id: 'individual', label: 'Independent seller' }, { id: 'founder', label: 'Founder or owner' }, { id: 'sales_rep', label: 'Sales representative' }, { id: 'team_lead', label: 'Team lead or manager' }],
       weeklyPracticeGoal: { min: 1, max: 14, default: 3 },
@@ -258,7 +260,7 @@ export function normalizeAcademyLearning(value) {
   const output = createAcademyLearning();
   if (!plain(value) || value.version !== 1) return output;
   const input = plain(value.onboarding) ? value.onboarding : {};
-  output.onboarding = { market: ['b2b', 'b2c'].includes(input.market) ? input.market : null, role: text(input.role, 80), industry: text(input.industry, 120), experience: ['new', 'some', 'experienced'].includes(input.experience) ? input.experience : null, goals: Array.isArray(input.goals) ? [...new Set(input.goals.slice(0, 4).filter(id => SKILL_IDS.has(id)))] : [], weeklyPracticeGoal: Number.isInteger(input.weeklyPracticeGoal) && input.weeklyPracticeGoal >= 1 && input.weeklyPracticeGoal <= 14 ? input.weeklyPracticeGoal : 3, completedAt: timestamp(input.completedAt) };
+  output.onboarding = { market: ['b2b', 'b2c', 'retail'].includes(input.market) ? input.market : null, role: text(input.role, 80), industry: text(input.industry, 120), experience: ['new', 'some', 'experienced'].includes(input.experience) ? input.experience : null, goals: Array.isArray(input.goals) ? [...new Set(input.goals.slice(0, 4).filter(id => SKILL_IDS.has(id)))] : [], weeklyPracticeGoal: Number.isInteger(input.weeklyPracticeGoal) && input.weeklyPracticeGoal >= 1 && input.weeklyPracticeGoal <= 14 ? input.weeklyPracticeGoal : 3, completedAt: timestamp(input.completedAt) };
   if (!output.onboarding.market || !output.onboarding.role || !output.onboarding.experience || !output.onboarding.goals.length) output.onboarding.completedAt = null;
   if (plain(value.diagnostic)) {
     const answers = normalizeAnswers(value.diagnostic.answers, DIAGNOSTIC), completedAt = timestamp(value.diagnostic.completedAt);
@@ -296,7 +298,7 @@ export function updateLearningProfile(state, input, now) {
   fullState(state);
   if (!plain(input) || Object.keys(input).some(key => !['market', 'role', 'industry', 'experience', 'goals', 'weeklyPracticeGoal'].includes(key))) fail('Use the listed learner-profile fields.');
   const learning = normalizeAcademyLearning(state.academyLearning), merged = { ...learning.onboarding, ...input };
-  if (!['b2b', 'b2c'].includes(merged.market) || !['new', 'some', 'experienced'].includes(merged.experience)) fail('Choose a market and experience level.');
+  if (!['b2b', 'b2c', 'retail'].includes(merged.market) || !['new', 'some', 'experienced'].includes(merged.experience)) fail('Choose a market and experience level.');
   if (typeof merged.role !== 'string' || !merged.role.trim() || merged.role.length > 80 || typeof merged.industry !== 'string' || merged.industry.length > 120 || /[\x00-\x1f]/.test(merged.role + merged.industry)) fail('Use a role under 80 characters and an industry under 120 characters.');
   if (!Array.isArray(merged.goals) || merged.goals.length < 1 || merged.goals.length > 4 || new Set(merged.goals).size !== merged.goals.length || merged.goals.some(id => !SKILL_IDS.has(id))) fail('Choose one to four different practice skills.');
   if (!Number.isInteger(merged.weeklyPracticeGoal) || merged.weeklyPracticeGoal < 1 || merged.weeklyPracticeGoal > 14) fail('Choose a weekly goal between one and fourteen practices.');

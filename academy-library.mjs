@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { MARKETS, ALL_CALL_TYPES, ATTITUDES, callTypeFits, defaultCallType, isRetail } from './practice-tracks.mjs';
 
 export class AcademyLibraryError extends Error {
   constructor(status, code, message) { super(message); this.name = 'AcademyLibraryError'; this.status = status; this.code = code; }
@@ -82,11 +83,16 @@ function scenarioRecord(input, existing, at) {
   const previousSettings = existing?.buyerSettings || {};
   const focusSkill = input.focusSkill === undefined ? existing?.focusSkill ?? null : input.focusSkill;
   if (focusSkill !== null && !SKILLS.has(focusSkill)) fail(400, 'ACADEMY_INVALID_INPUT', 'Choose one of the four practice skills.');
+  const market = option(input.market, MARKETS, existing?.market || 'b2b', 'market');
+  // Switching between sales and retail resets an incompatible saved conversation type to that track's default.
+  const requestedCallType = input.callType ?? (callTypeFits(market, existing?.callType) ? existing.callType : defaultCallType(market));
+  const callType = option(requestedCallType, ALL_CALL_TYPES, defaultCallType(market), 'call type');
+  if (!callTypeFits(market, callType)) fail(400, 'ACADEMY_INVALID_INPUT', isRetail(market) ? 'Choose the sales floor, the checkout, or the service desk for retail practice.' : 'Choose a cold call or a discovery call for sales practice.');
   return {
     ...base(existing, at),
     title: text(input.title, 'Scenario title', 120, { required: true, fallback: existing?.title }),
-    market: option(input.market, ['b2b', 'b2c'], existing?.market || 'b2b', 'market'),
-    callType: option(input.callType, ['cold', 'discovery'], existing?.callType || 'cold', 'call type'),
+    market,
+    callType,
     focusSkill,
     ...scenarioLinks(input, existing),
     context: {
@@ -95,7 +101,7 @@ function scenarioRecord(input, existing, at) {
       objective: text(providedContext.objective, 'Call objective', 400, { required: true, fallback: previousContext.objective }),
     },
     buyerSettings: {
-      attitude: option(providedSettings.attitude, ['friendly', 'neutral', 'skeptical'], previousSettings.attitude || 'neutral', 'buyer attitude'),
+      attitude: option(providedSettings.attitude, ATTITUDES, previousSettings.attitude || 'neutral', 'buyer attitude'),
       difficulty: option(providedSettings.difficulty, ['beginner', 'intermediate', 'advanced'], previousSettings.difficulty || 'intermediate', 'practice difficulty'),
       background: text(providedSettings.background === undefined ? input.background : providedSettings.background, 'Buyer background', 1200, { fallback: previousSettings.background || '' }),
     },
@@ -524,5 +530,5 @@ export function objectionForPractice(state, selectedId, input = {}) {
   if (approach !== null && (!Number.isInteger(approach) || approach < 0 || approach >= objection.responses.length)) fail(400, 'ACADEMY_INVALID_INPUT', 'Choose one saved response approach.');
   const context = input.context === undefined ? {} : object(input.context, 'Objection practice context');
   const selected = approach === null ? null : objection.responses[approach];
-  return { ...(buyer ? { buyerProfile: { name: buyer.name, role: buyer.role, companyName: library.companies.find(item => item.id === buyer.companyId)?.name || '', fictional: true } } : {}), market: option(input.market, ['b2b', 'b2c'], 'b2b', 'market'), callType: 'discovery', exercise: 'objection', focusSkill: 'objections', objectionText: objection.statement, savedObjectionId: objection.id, scenarioTitle: objection.title, ...(selected ? { responseApproach: { label: selected.label, text: selected.text } } : {}), context: { offer: text(context.offer, 'Offer', 600, { required: true, fallback: offer ? `${offer.title}. ${offer.promise}`.slice(0, 600) : 'A fictional service matching the saved objection' }), buyer: text(context.buyer, 'Buyer', 400, { required: true, fallback: buyer ? `${buyer.name}, ${buyer.role}`.slice(0, 400) : 'A fictional buyer raising the saved objection' }), objective: text(context.objective, 'Practice objective', 400, { required: true, fallback: 'Explore the concern and try a relevant response without pressuring the buyer.' }) }, buyerSettings: { attitude: 'skeptical', difficulty: 'intermediate', background: [buyer?.priorities, buyer?.personality, buyer?.objections].filter(Boolean).join('\n').slice(0, 1200) } };
+  return { ...(buyer ? { buyerProfile: { name: buyer.name, role: buyer.role, companyName: library.companies.find(item => item.id === buyer.companyId)?.name || '', fictional: true } } : {}), market: option(input.market, MARKETS, 'b2b', 'market'), callType: isRetail(input.market) ? 'service' : 'discovery', exercise: 'objection', focusSkill: 'objections', objectionText: objection.statement, savedObjectionId: objection.id, scenarioTitle: objection.title, ...(selected ? { responseApproach: { label: selected.label, text: selected.text } } : {}), context: { offer: text(context.offer, 'Offer', 600, { required: true, fallback: offer ? `${offer.title}. ${offer.promise}`.slice(0, 600) : 'A fictional service matching the saved objection' }), buyer: text(context.buyer, 'Buyer', 400, { required: true, fallback: buyer ? `${buyer.name}, ${buyer.role}`.slice(0, 400) : 'A fictional buyer raising the saved objection' }), objective: text(context.objective, 'Practice objective', 400, { required: true, fallback: 'Explore the concern and try a relevant response without pressuring the buyer.' }) }, buyerSettings: { attitude: 'skeptical', difficulty: 'intermediate', background: [buyer?.priorities, buyer?.personality, buyer?.objections].filter(Boolean).join('\n').slice(0, 1200) } };
 }

@@ -384,3 +384,27 @@ The Claude Code rebuild began from an independent source copy of commit `eb589ac
 The baseline checks before any changes: Node.js v24.21.0; `npm test` at 305 total, 300 passed, 0 failed, 5 optional database checks skipped, all against simulated providers.
 
 The files `REBUILD-BRIEF.md`, `BASELINE-CHECKS.md`, `HANDOFF-BASELINE.json` and `START-CLAUDE.txt` held this hand-off. They are retired now that the rebuild has shipped to `main`.
+
+## Retail and customer-service practice track (29 November 2026, branch `retail-track`)
+
+Retail is the first practice track beyond sales calls. It covers sales associates, cashiers, brand ambassadors and customer-service representatives practising with a fictional customer.
+
+- **Conversation types:** on the sales floor, at the checkout, and at the service desk or support line. The server rejects a retail conversation type on a sales scenario and the reverse. A retail conversation type on its own implies the retail track.
+- **Customer behaviour:** the AI plays an individual customer. It keeps to the products, prices, promotions, coupon terms and policies the learner supplies, and does not invent exceptions. A new **upset** attitude, available on every track, starts frustrated and calms down when treated well. It never swears, insults, threatens or uses slurs, and it respects a request to pause or end.
+- **Feedback:** the same four skill slots, worded and judged for retail: greeting & rapport, understanding the need, pushback & upset customers, and recommendation & close (including add-ons and loyalty offers made without pressure). The assessment schema, progress, adaptive practice and team analytics are unchanged. A person who practises both sales and retail shares one profile across the matching slots; separate per-track profiles are possible later.
+- **Interface:**
+  - the scenario chooser has a Retail section, with five fictional retail starter scenarios;
+  - the builder uses customer wording and retail skill names;
+  - Quick practice has a Retail preset;
+  - the call studio says "Customer brief" and "Start conversation";
+  - team assignments and practice preferences offer the retail track.
+- **Tests:** `tests/retail-track.test.mjs` (9 tests) covers:
+  - conversation-type and track validation;
+  - the bounded upset attitude;
+  - the retail buyer, assessor and live-voice framing;
+  - unchanged sales prompts;
+  - saved scenarios and starters;
+  - a full retail session through the server with a simulated provider.
+
+  The chooser heading assertion in `academy-learning-page.test.mjs` was updated to the new wording.
+- **Not verified:** real AI text or voice with a retail customer, the call-studio wording during a live retail call, and retail team assignments with real hosted accounts.

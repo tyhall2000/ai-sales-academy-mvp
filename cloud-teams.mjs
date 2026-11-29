@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createCloudPostgresPool } from './cloud-pg.mjs';
 import { validateAssessment } from './learning.mjs';
 import { normalizeAcademyLibrary } from './academy-library.mjs';
+import { MARKETS, ALL_CALL_TYPES, ATTITUDES, callTypeFits, defaultCallType } from './practice-tracks.mjs';
 
 export class AcademyTeamsError extends Error {
   constructor(status = 503, code = 'TEAM_UNAVAILABLE', message = 'Team practice is temporarily unavailable. Your personal practice is unchanged.') { super(message); this.name = 'AcademyTeamsError'; this.status = status; this.code = code; }
@@ -41,17 +42,20 @@ function snapshot(input, previous = {}) {
   const suppliedApproach = input.responseApproach === undefined ? previous.responseApproach : input.responseApproach;
   const responseApproach = suppliedApproach === undefined ? undefined : object(suppliedApproach);
   if (responseApproach && exercise !== 'objection') fail(400, 'TEAM_INVALID_ASSIGNMENT', 'Response approaches belong to an objection drill.');
+  const market = option(input.market, MARKETS, previous.market || 'b2b');
+  const callType = option(input.callType ?? (callTypeFits(market, previous.callType) ? previous.callType : undefined), ALL_CALL_TYPES, defaultCallType(market));
+  if (!callTypeFits(market, callType)) fail(400, 'TEAM_INVALID_ASSIGNMENT', 'Choose a conversation type that matches the practice track.');
   return {
     title: text(input.title, 'Assignment title', 120, previous.title, true), focusSkill,
-    market: option(input.market, ['b2b', 'b2c'], previous.market || 'b2b'),
-    callType: option(input.callType, ['cold', 'discovery'], previous.callType || 'cold'),
+    market,
+    callType,
     context: {
       offer: text(context.offer, 'Offer', 600, oldContext.offer, true),
       buyer: text(context.buyer, 'Buyer', 400, oldContext.buyer, true),
       objective: text(context.objective, 'Call objective', 400, oldContext.objective, true),
     },
     buyerSettings: {
-      attitude: option(settings.attitude, ['friendly', 'neutral', 'skeptical'], oldSettings.attitude || 'neutral'),
+      attitude: option(settings.attitude, ATTITUDES, oldSettings.attitude || 'neutral'),
       difficulty: option(settings.difficulty, ['beginner', 'intermediate', 'advanced'], oldSettings.difficulty || 'intermediate'),
       background: text(settings.background, 'Buyer background', 1200, oldSettings.background || ''),
     },

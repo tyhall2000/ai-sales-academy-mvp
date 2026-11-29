@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { MARKETS, ALL_CALL_TYPES, ATTITUDES } from './practice-tracks.mjs';
 import { STARTER_SCENARIOS } from './academy-scenarios.mjs';
 import { LIVE_CONFIG } from './live.mjs';
 import { DEFAULT_MODEL, validateModel } from './provider.mjs';
@@ -88,8 +89,8 @@ function validateScenario(input, index) {
     id,
     title: text(scenario.title, `The title for ${label}`, 120, true),
     summary: text(scenario.summary, `The summary for ${label}`, 240),
-    market: choice(scenario.market, ['b2b', 'b2c'], `market for ${label}`),
-    callType: choice(scenario.callType, ['cold', 'discovery'], `call type for ${label}`),
+    market: choice(scenario.market, MARKETS, `market for ${label}`),
+    callType: choice(scenario.callType, ALL_CALL_TYPES, `call type for ${label}`),
     focusSkill: choice(scenario.focusSkill, ['opening', 'discovery', 'objections', 'next_step'], `focus skill for ${label}`),
     context: {
       offer: text(context.offer, `The offer for ${label}`, 600, true),
@@ -97,7 +98,7 @@ function validateScenario(input, index) {
       objective: text(context.objective, `The objective for ${label}`, 400, true),
     },
     buyerSettings: {
-      attitude: choice(buyerSettings.attitude, ['friendly', 'neutral', 'skeptical'], `buyer attitude for ${label}`),
+      attitude: choice(buyerSettings.attitude, ATTITUDES, `buyer attitude for ${label}`),
       difficulty: choice(buyerSettings.difficulty, ['beginner', 'intermediate', 'advanced'], `difficulty for ${label}`),
       background: text(buyerSettings.background, `The buyer background for ${label}`, 1200),
     },

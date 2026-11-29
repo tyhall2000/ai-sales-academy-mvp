@@ -540,3 +540,7 @@ body[data-demo-mode] .topbar-tools {
     font-size: var(--text-small);
   }
 }
+
+/* Four Quick practice presets (Agency, SaaS, Consumer, Retail): one row on wide screens, two on phones. */
+.preset-group { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 560px) { .preset-group { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

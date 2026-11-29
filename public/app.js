@@ -145,7 +145,9 @@ function renderCallState() {
   $('#session-view').dataset.callState = state.sending ? 'thinking' : listening ? 'listening' : completed ? 'complete' : 'ready';
 }
 
-function skillName(id) {
+const retailSkillNames = { opening: 'Greeting & rapport', discovery: 'Understanding the need', objections: 'Pushback & upset customers', next_step: 'Recommendation & close' };
+function skillName(id, market = state.session?.market) {
+  if (market === 'retail' && retailSkillNames[id]) return retailSkillNames[id];
   return state.skills.find(skill => skill.id === id)?.label || ({ opening: 'Opening', discovery: 'Discovery', objections: 'Objection handling', next_step: 'Securing a next step' }[id]) || 'Sales conversation';
 }
 
@@ -381,11 +383,29 @@ async function bootstrap() {
 const scenarioPresets = {
   agency: ['Website design and automated lead follow-up for small home-service businesses. The service helps turn missed inquiries into booked appointments.', 'A busy plumbing business owner with a small crew. Most work comes from referrals, and they are skeptical about marketing agencies.', 'Book a 15-minute discovery meeting to understand how they currently handle new inquiries.'],
   saas: ['Scheduling software for small service businesses. It helps coordinate jobs and keeps the team updated when a schedule changes.', 'An operations manager who already uses a spreadsheet and worries that switching systems will take too much time.', 'Understand the current scheduling process and, if relevant, agree on a short demonstration.'],
+  retail: ['A fictional home-goods store. The customer’s 25%-off coupon expired yesterday and the register cannot accept it. Store policy: expired coupons cannot be honored. Anyone who joins the free loyalty programme today gets 10% off this purchase.', 'A regular customer at the checkout who made a special trip to use the coupon.', 'Explain kindly and clearly that the coupon cannot be used, offer the fair alternative, and keep the customer’s goodwill.'],
   consumer: ['A residential HVAC maintenance plan with routine tune-ups and priority scheduling. It does not guarantee savings or prevent every breakdown.', 'A homeowner who has requested information about maintenance options and wants to understand the cost before deciding.', 'Learn about their maintenance needs and, if useful, agree on a no-pressure estimate appointment.']
 };
 
+const salesTypes = [['cold', 'Cold call · an unexpected introduction'], ['discovery', 'Discovery call · a scheduled conversation']];
+const retailTypes = [['floor', 'On the sales floor · a browsing customer'], ['checkout', 'At the checkout · promotions, coupons and add-ons'], ['service', 'Service desk or support line · questions and complaints']];
+let setupMarket = null;
+/** Switch Quick practice between sales and retail wording and conversation types. */
+function setSetupTrack(retail) {
+  const next = retail ? 'retail' : null;
+  if (next === setupMarket && $('#call-type').options.length) return;
+  setupMarket = next;
+  const types = retail ? retailTypes : salesTypes;
+  $('#call-type').innerHTML = types.map(([id, text]) => `<option value="${id}">${escapeHTML(text)}</option>`).join('');
+  $('#offer-label').textContent = retail ? 'What’s in play? Products, promotions and store policies' : 'What are you selling?';
+  $('#buyer-label').textContent = retail ? 'Who’s the customer?' : 'Who’s on the other end?';
+  $('#objective-label').textContent = retail ? 'What’s your goal for this conversation?' : 'What’s your next step?';
+}
+
 function useExample(preset = 'agency', focus = true) {
   const selected = scenarioPresets[preset] || scenarioPresets.agency;
+  setSetupTrack(preset === 'retail');
+  if (preset === 'retail') { $('#call-type').value = 'checkout'; $('#buyer-attitude').value = 'upset'; }
   [$('#offer').value, $('#buyer').value, $('#objective').value] = selected;
   adjustCallObjective();
   $$('[data-preset]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.preset === preset)));
@@ -434,10 +454,11 @@ async function startSession(event, walkthrough = false) {
   try {
     const context = walkthrough ? {} : { offer: $('#offer').value.trim(), buyer: $('#buyer').value.trim(), objective: $('#objective').value.trim() };
     const callType = $('#call-type')?.value || 'cold';
+    const market = setupMarket === 'retail' ? { market: 'retail' } : {};
     const buyerSettings = buyerSettingsFromForm();
     const signature = JSON.stringify({ ...context, walkthrough, callType, buyerSettings });
     if (state.pendingStart?.signature !== signature) state.pendingStart = { signature, requestId: requestId() };
-    const result = await api('/api/sessions', { method: 'POST', body: { ...context, callType, buyerSettings, mode: walkthrough ? 'walkthrough' : 'live', stage: 'baseline', requestId: state.pendingStart.requestId } });
+    const result = await api('/api/sessions', { method: 'POST', body: { ...context, ...market, callType, buyerSettings, mode: walkthrough ? 'walkthrough' : 'live', stage: 'baseline', requestId: state.pendingStart.requestId } });
     updateEnvelope(result);
     state.pendingStart = null;
     state.pendingMessage = null;
@@ -454,13 +475,19 @@ async function startSession(event, walkthrough = false) {
   finally { busy(false); }
 }
 
-const attitudeLabels = { friendly: 'Friendly', neutral: 'Neutral', skeptical: 'Skeptical' };
+const attitudeLabels = { friendly: 'Friendly', neutral: 'Neutral', skeptical: 'Skeptical', upset: 'Upset' };
 const difficultyLabels = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' };
 function buyerSettingsFromForm(prefix = 'buyer') {
   return { attitude: $(`#${prefix}-attitude`)?.value || 'neutral', difficulty: $(`#${prefix}-difficulty`)?.value || 'intermediate', background: $(`#${prefix}-background`)?.value.trim() || '' };
 }
 function renderBuyerBrief(session) {
   const options = session.buyerSettings || {};
+  const retail = session.market === 'retail';
+  // Same call studio for every track; only the wording changes for a retail customer.
+  if ($('#brief-title')) $('#brief-title').textContent = retail ? 'Customer brief' : 'Buyer brief';
+  if ($('#brief-offer-label')) $('#brief-offer-label').textContent = retail ? 'PRODUCTS & POLICIES' : 'YOUR OFFER';
+  if ($('#brief-buyer-label')) $('#brief-buyer-label').textContent = retail ? 'YOUR CUSTOMER' : 'YOUR BUYER';
+  if ($('#dial-call-label')) $('#dial-call-label').textContent = retail ? 'Start conversation' : 'Call buyer';
   const attitude = attitudeLabels[options.attitude] || attitudeLabels.neutral;
   const difficulty = difficultyLabels[options.difficulty] || difficultyLabels.intermediate;
   $('#brief-settings').innerHTML = `<span class="brief-chip">${escapeHTML(attitude)}</span><span class="brief-chip">${escapeHTML(difficulty)}</span>`;
@@ -468,7 +495,7 @@ function renderBuyerBrief(session) {
   $('#brief-background').textContent = background;
   $('#brief-background').hidden = !background;
   $('#brief-background-label').hidden = !background;
-  const approach = { friendly: 'Build on their openness. Ask questions before assuming fit.', neutral: 'Earn their attention with a relevant question and a clear reason for calling.', skeptical: 'Acknowledge their caution. Clarify the concern and offer only supportable evidence.' }[options.attitude] || 'Earn their attention with a relevant question and a clear reason for calling.';
+  const approach = { friendly: 'Build on their openness. Ask questions before assuming fit.', neutral: 'Earn their attention with a relevant question and a clear reason for calling.', skeptical: 'Acknowledge their caution. Clarify the concern and offer only supportable evidence.', upset: 'Stay calm. Acknowledge the problem before explaining, and offer what you genuinely can.' }[options.attitude] || 'Earn their attention with a relevant question and a clear reason for calling.';
   $('#brief-approach').textContent = `${approach} ${options.difficulty === 'advanced' ? 'Expect layered concerns and requests for specifics.' : options.difficulty === 'beginner' ? 'You have more room to explore and recover.' : 'Expect practical questions and realistic resistance.'}`;
   if (session.teamAdaptation) $('#brief-approach').textContent += ` Personal focus: ${skillName(session.teamAdaptation.focusSkill)}. Your team’s scenario settings stay in place.`;
   if (session.difficultyRecommendation?.source === 'automatic') $('#brief-approach').textContent += ` Automatic level: ${session.difficultyRecommendation.reason}`;
@@ -476,7 +503,7 @@ function renderBuyerBrief(session) {
 
 function transcriptHTML(transcript = []) {
   if (!transcript.length) return '<p class="section-description">Your conversation will appear here.</p>';
-  return transcript.map(turn => `<div class="message${turn.role === 'learner' ? ' user' : ''}"><span class="message-label">${turn.role === 'learner' ? 'You' : 'AI buyer'}</span><div class="message-bubble">${escapeHTML(turn.text)}</div></div>`).join('');
+  return transcript.map(turn => `<div class="message${turn.role === 'learner' ? ' user' : ''}"><span class="message-label">${turn.role === 'learner' ? 'You' : state.session?.market === 'retail' ? 'AI customer' : 'AI buyer'}</span><div class="message-bubble">${escapeHTML(turn.text)}</div></div>`).join('');
 }
 
 function renderSession() {

@@ -12,7 +12,7 @@ export function isAcademyError(error) {
 }
 const fail = (status, code, message) => { throw new AcademyApiError(status, code, message); };
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
-const defaultContext = market => market === 'b2c' ? STARTER_SCENARIOS[5].context : STARTER_SCENARIOS[0].context;
+const defaultContext = market => market === 'retail' ? STARTER_SCENARIOS.find(item => item.market === 'retail').context : market === 'b2c' ? STARTER_SCENARIOS[5].context : STARTER_SCENARIOS[0].context;
 const timestamp = () => new Date().toISOString();
 
 /** Account/workspace ownership and CSRF are enforced by the existing router.
