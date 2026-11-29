@@ -13,6 +13,7 @@ import { normalizeAcademyLearning, recordAcademyCall, recommendDifficulty, callP
 import { normalizeAcademyLibrary } from './academy-library.mjs';
 import { referenceContext } from './academy-scenarios.mjs';
 import { createTeamsApi, isTeamsError } from './teams-api.mjs';
+import { demoLibraryFixtures } from './demo-fixtures.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BODY = 32000;
@@ -199,6 +200,7 @@ export async function createAppServer({
   allowedOrigins,
   csrfToken: injectedCsrfToken,
   hosted = false,
+  demoMode = false,
   account,
   accountAccess,
   reserveExternalRequest,
@@ -225,6 +227,7 @@ export async function createAppServer({
   if (!validateModel(config.model)) config.model = DEFAULT_MODEL;
   const fallbackState = {
     version: 1, profile: learning.createProfile(), sessions: [], usage: { date: day(), requests: 0 },
+    ...(demoMode ? { academyLibrary: demoLibraryFixtures() } : {}),
   };
   let state = persistence ? await persistence.readState(clone(fallbackState)) : await readJsonFile(statePath, fallbackState);
   if (state.version !== 1 || !Array.isArray(state.sessions) || !state.profile) {
@@ -422,7 +425,7 @@ export async function createAppServer({
   }
 
   const academyApi = createAcademyApi({ getState: () => state, setState: value => { state = value; }, persist, providerCall, createSession, publicSession, nextExercise, locked, authorizeAuthoring: () => teamsApi.authorizeAuthoring(), isPracticeActive: () => liveManager?.isActive() ?? false });
-  const teamsApi = createTeamsApi({ getTeams, account, getState: () => state, setState: value => { state = value; }, persist, providerCall, createSession, publicSession, nextExercise, academySnapshot: academyApi.snapshot, locked, isPracticeActive: () => liveManager?.isActive() ?? false });
+  const teamsApi = createTeamsApi({ getTeams, account: demoMode ? null : account, getState: () => state, setState: value => { state = value; }, persist, providerCall, createSession, publicSession, nextExercise, academySnapshot: academyApi.snapshot, locked, isPracticeActive: () => liveManager?.isActive() ?? false });
 
   const server = http.createServer(async (req, res) => {
     const securityHeaders = {
@@ -457,7 +460,7 @@ export async function createAppServer({
         }
         if (pathname === '/api/health' && req.method === 'GET') return json(200, { ok: true, localOnly: !hosted, hosted });
         if (pathname === '/api/bootstrap' && req.method === 'GET') return json(200, {
-          csrfToken, hosted, ...(hosted && account ? { account: { id: account.id, name: account.name, email: account.email, emailVerified: account.emailVerified === true }, accountAccess } : {}), settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: [], workspaceAccess: await teamsApi.capabilities(),
+          csrfToken, hosted, ...(demoMode ? { demoMode: true } : {}), ...(hosted && account ? { account: { id: account.id, name: account.name, email: account.email, emailVerified: account.emailVerified === true }, accountAccess } : {}), settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: [], workspaceAccess: await teamsApi.capabilities(),
           profile: state.profile, sessions: state.sessions.map(sessionSummary).reverse(), nextExercise: nextExercise(),
           academy: academyApi.snapshot(),
           workspace: state.workspace, voice: VOICE_CONFIG, callImport: CALL_IMPORT_CONFIG, live: { ...LIVE_CONFIG, maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds) },
@@ -658,7 +661,9 @@ export async function createAppServer({
           if (action === 'live' && req.method === 'POST') {
             if (inFlight.has(session.id)) throw new HttpError(409, 'SESSION_BUSY', 'Wait for the current response before connecting the live call.');
             const body = await bodyJson(req);
-            return json(201, await liveManager.issueTicket(session, body));
+            const ticket = await liveManager.issueTicket(session, body);
+            if (demoMode) ticket.websocketPath += '&demo=1';
+            return json(201, ticket);
           }
           if (req.method === 'POST' && ['message', 'assess', 'retry'].includes(action)) {
             if (liveManager.isActive(session.id)) throw new HttpError(409, 'LIVE_CALL_ACTIVE', 'Hang up the live phone call before sending text, starting another exercise, or requesting feedback.');

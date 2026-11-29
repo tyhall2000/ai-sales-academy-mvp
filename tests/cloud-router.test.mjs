@@ -98,8 +98,8 @@ async function fixture(t, options = {}) {
       res.writeHead(404); res.end();
     },
   };
-  const statuses = new Map();
-  const accessFor = identity => ({ allowed: !statuses.has(identity.user.id), status: statuses.get(identity.user.id) || 'active', isOwner: false, ownerAssigned: false, ownerSetupAvailable: false });
+  const statuses = new Map(), owners = new Set();
+  const accessFor = identity => ({ allowed: !statuses.has(identity.user.id), status: statuses.get(identity.user.id) || 'active', isOwner: owners.has(identity.user.id), ownerAssigned: owners.size > 0, ownerSetupAvailable: false });
   const administration = { getAccess: async identity => { adminCalls.push('getAccess'); return accessFor(identity); }, async handle(req,res,identity) { adminCalls.push('handle'); res.writeHead(req.url === '/api/admin/access' ? 200 : 403, { 'content-type': 'application/json' }); res.end(JSON.stringify(req.url === '/api/admin/access' ? { access: accessFor(identity) } : { error: { code: 'OWNER_REQUIRED' } })); } };
   const server = createHostedServer({
     database: trackedDatabase, authentication, administration, teams: { list: async () => ({ teams: [] }) }, env, disconnectGraceMs: 5, sessionCheckMs: 10,
@@ -149,7 +149,12 @@ async function fixture(t, options = {}) {
     return { cookie, token, account: user, csrf: response.data.csrfToken, id: database.accounts.get(userId), boot: response.data };
   }
   const expire = visitor => { const record = identities.get(visitor.token); if (record) record.expiresAt = Date.now() - 1; };
-  const api = (visitor, route, body, method = 'POST', headers = {}) => request(route, { method, body, headers: { cookie: visitor.cookie, 'x-csrf-token': visitor.csrf, ...headers } });
+  const api = (visitor, route, body, method = 'POST', headers = {}) => request(route, { method, body, headers: { cookie: visitor.cookie, 'x-csrf-token': visitor.csrf, ...(visitor.demo ? { 'x-academy-demo': '1' } : {}), ...headers } });
+  async function demoBrowser(owner) {
+    const response = await api(owner, '/api/bootstrap', undefined, 'GET', { 'x-academy-demo': '1' });
+    assert.equal(response.status, 200);
+    return { ...owner, demo: true, csrf: response.data.csrfToken, boot: response.data };
+  }
   function connect(visitor, ticket, headers = {}) {
     const client = new WebSocket(`ws://127.0.0.1:${port}${ticket.websocketPath}`, { origin: 'https://demo.example', headers: { host: 'demo.example', cookie: visitor.cookie, ...headers } });
     clients.push(client);
@@ -167,8 +172,121 @@ async function fixture(t, options = {}) {
     const response = await api(visitor, `/api/sessions/${call.id}/live`, {});
     assert.equal(response.status, 201); return response.data;
   };
-  return { database, databaseCalls, authCalls, adminCalls, env, server, request, rawRequest, browser, api, session, ticket, connect, expire, upstreams, statuses, get factoryCalls() { return factoryCalls; }, get providerCalls() { return providerCalls; } };
+  return { database, databaseCalls, authCalls, adminCalls, env, server, request, rawRequest, browser, demoBrowser, api, session, ticket, connect, expire, upstreams, statuses, owners, get factoryCalls() { return factoryCalls; }, get providerCalls() { return providerCalls; } };
 }
+
+test('owner demo bootstrap and durable practice stay separate from the owner’s real workspace and CSRF context', async t => {
+  const app = await fixture(t, { verified: true }), owner = await app.browser();
+  app.owners.add(owner.account.id);
+  assert.equal((await app.api(owner, '/api/workspace', { name: 'Owner’s private playbook', playbook: 'Private account context.', rubricGuidance: '' }, 'PUT')).status, 200);
+  const normalCall = await app.session(owner);
+  const demo = await app.demoBrowser(owner);
+  assert.equal(demo.boot.demoMode, true);
+  assert.equal(demo.boot.account.name, 'Demo workspace');
+  assert.ok(!demo.boot.account.email, 'The display identity must not disclose the owner’s email.');
+  assert.equal(JSON.stringify(demo.boot).includes(owner.account.email), false);
+  assert.equal(demo.boot.accountAccess.isOwner, false, 'Demo presentation must not expose owner-console capabilities.');
+  assert.deepEqual(demo.boot.workspaceAccess.teams, []);
+  assert.notEqual(demo.csrf, owner.csrf);
+  for (const kind of ['offers', 'companies', 'buyers', 'scenarios', 'objections']) {
+    assert.ok(demo.boot.academy.library[kind].length > 0, `Fictional demo ${kind} should be ready to explore.`);
+  }
+  assert.equal((await app.api(demo, `/api/sessions/${normalCall.id}`, undefined, 'GET')).status, 404);
+  assert.equal((await app.api(demo, '/api/workspace', { name: 'Wrong real-workspace token' }, 'PUT', { 'x-csrf-token': owner.csrf })).status, 403);
+  assert.equal((await app.api(owner, '/api/workspace', { name: 'Wrong demo token' }, 'PUT', { 'x-csrf-token': demo.csrf })).status, 403);
+  assert.equal((await app.api(demo, '/api/workspace', { name: 'Fictional demo playbook', playbook: 'Ask about fictional scheduling.', rubricGuidance: '' }, 'PUT')).status, 200);
+  const demoCall = await app.session(demo);
+  assert.equal((await app.api(owner, `/api/sessions/${demoCall.id}`, undefined, 'GET')).status, 404);
+  assert.equal((await app.api(owner, '/api/workspace', undefined, 'GET')).data.workspace.name, 'Owner’s private playbook');
+  const resumedOwner = await app.browser(owner.account.id), resumedDemo = await app.demoBrowser(resumedOwner);
+  assert.notEqual(resumedDemo.csrf, demo.csrf, 'Demo CSRF is bound to the current authenticated session.');
+  assert.equal((await app.api(resumedDemo, '/api/workspace', undefined, 'GET')).data.workspace.name, 'Fictional demo playbook');
+  assert.equal((await app.api(resumedDemo, `/api/sessions/${demoCall.id}`, undefined, 'GET')).status, 200);
+  assert.equal((await app.api(resumedOwner, `/api/sessions/${normalCall.id}`, undefined, 'GET')).status, 200);
+  assert.equal(app.database.accounts.size, 1, 'A demo namespace must not create another authentication identity.');
+  const demoIds = [...app.database.states.keys()].filter(id => id !== owner.id);
+  assert.equal(demoIds.length, 1);
+  assert.match(demoIds[0], /^owner-demo-[a-f0-9]{64}$/);
+  assert.equal(app.providerCalls, 0);
+});
+
+test('demo context requires the current owner and cannot access account administration', async t => {
+  const app = await fixture(t, { verified: true }), owner = await app.browser(), learner = await app.browser();
+  app.owners.add(owner.account.id);
+  const denied = await app.api(learner, '/api/bootstrap', undefined, 'GET', { 'x-academy-demo': '1' });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.data.error.code, 'OWNER_REQUIRED');
+  assert.equal(app.database.states.has(learner.id), false, 'Rejected demo entry must not create demo state.');
+  const anonymous = await app.request('/api/bootstrap', { headers: { 'x-academy-demo': '1' } });
+  assert.equal(anonymous.status, 401);
+  const demo = await app.demoBrowser(owner);
+  const handles = app.adminCalls.filter(call => call === 'handle').length;
+  for (const route of ['/api/admin/access', '/api/admin/users', '/api/admin/audit']) {
+    assert.equal((await app.api(demo, route, undefined, 'GET')).status, 403, route);
+  }
+  assert.equal((await app.api(demo, '/api/admin/claim-owner', { setupCode: 'ordinary-fictional-demo-code', currentPassword: 'fictional-demo-password' })).status, 403);
+  assert.equal(app.adminCalls.filter(call => call === 'handle').length, handles, 'Demo requests must stop before entering the account-management handler.');
+  const normalAccess = await app.api(owner, '/api/admin/access', undefined, 'GET');
+  assert.equal(normalAccess.status, 200); assert.equal(normalAccess.data.access.isOwner, true);
+  app.owners.delete(owner.account.id);
+  const revoked = await app.api(demo, '/api/bootstrap', undefined, 'GET');
+  assert.equal(revoked.status, 403); assert.equal(revoked.data.error.code, 'OWNER_REQUIRED');
+  assert.equal((await app.api(owner, '/api/bootstrap', undefined, 'GET')).status, 200, 'Removing owner privilege does not delete ordinary learner access.');
+});
+
+test('owner demo permission is rechecked before a waiting write can change the isolated workspace', async t => {
+  let gate, resume;
+  const app = await fixture(t, { verified: true, beforeFactory: async () => { if (gate) await gate; } });
+  const owner = await app.browser(); app.owners.add(owner.account.id);
+  const demo = await app.demoBrowser(owner);
+  gate = new Promise(resolve => { resume = resolve; });
+  const pending = app.api(demo, '/api/workspace', { name: 'Must not persist after owner removal' }, 'PUT');
+  try { await until(() => app.database.leases.size > 0); app.owners.delete(owner.account.id); }
+  finally { gate = null; resume(); }
+  const result = await pending;
+  assert.equal(result.status, 403); assert.equal(result.data.error.code, 'OWNER_REQUIRED');
+  assert.equal(app.database.leases.size, 0);
+  for (const snapshot of app.database.states.values()) assert.notEqual(snapshot.workspace?.name, 'Must not persist after owner removal');
+});
+
+test('owner demo live tickets stay in their context and an active call ends when owner access is removed', async t => {
+  const app = await fixture(t, { verified: true }), owner = await app.browser(), learner = await app.browser();
+  app.owners.add(owner.account.id);
+  const demo = await app.demoBrowser(owner), call = await app.session(demo), ticket = await app.ticket(demo, call);
+  const url = new URL(ticket.websocketPath, 'https://demo.example');
+  assert.equal(url.searchParams.get('demo'), '1');
+  url.searchParams.delete('demo');
+  assert.equal(await app.connect(owner, { websocketPath: url.pathname + url.search }).rejected(), 401);
+  assert.equal(await app.connect(learner, ticket).rejected(), 403);
+  assert.equal(app.database.requests, 0, 'Rejected contexts must not contact a voice provider.');
+  const live = app.connect(owner, ticket); await live.wait('ready');
+  app.upstreams[0].emit('message', Buffer.from(JSON.stringify({ serverContent: { inputTranscription: { text: 'How do you schedule fictional repair jobs?' }, outputTranscription: { text: 'We use a fictional shared calendar.' } } })));
+  await live.wait('inputTranscript');
+  app.owners.delete(owner.account.id);
+  await live.wait('ended'); await until(() => app.database.leases.size === 0);
+  assert.equal(app.upstreams[0].readyState, 3);
+  assert.equal((await app.api(demo, `/api/sessions/${call.id}`, undefined, 'GET')).status, 403);
+  assert.equal((await app.api(owner, `/api/sessions/${call.id}`, undefined, 'GET')).status, 404);
+  app.owners.add(owner.account.id);
+  const restored = await app.api(demo, `/api/sessions/${call.id}`, undefined, 'GET');
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.session.liveCall.active, false);
+  assert.ok(restored.data.session.transcript.some(turn => turn.text === 'How do you schedule fictional repair jobs?'));
+  assert.equal(app.database.requests, 1);
+});
+
+test('a demo connection cannot consume the owner’s ordinary live ticket', async t => {
+  const app = await fixture(t, { verified: true }), owner = await app.browser(); app.owners.add(owner.account.id);
+  const call = await app.session(owner), ticket = await app.ticket(owner, call);
+  const demoPath = `${ticket.websocketPath}&demo=1`;
+  assert.equal(await app.connect(owner, { websocketPath: demoPath }).rejected(), 401);
+  assert.equal(app.database.requests, 0);
+  const live = app.connect(owner, ticket); await live.wait('ready');
+  live.client.send('{"type":"hangup"}');
+  await live.wait('ended'); await until(() => app.database.leases.size === 0);
+  assert.equal(app.database.requests, 1);
+  assert.equal((await app.api(owner, `/api/sessions/${call.id}`, undefined, 'GET')).status, 200);
+});
 
 test('migration maintenance blocks every private/auth path and WebSocket before any account or database initialization', async t => {
   const app = await fixture(t, { env: { ACADEMY_MAINTENANCE: 'true' } });

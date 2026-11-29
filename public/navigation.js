@@ -49,8 +49,9 @@
   function isBusy() { return core.getState().sending || document.body.getAttribute('aria-busy') === 'true'; }
   function setHash(path, replace = false) {
     const hash = `#${path}`;
-    if (window.location.hash === hash && !window.location.search) return;
-    window.history[replace ? 'replaceState' : 'pushState'](null, '', `${window.location.pathname}${hash}`);
+    const search = core.getState().demoRequested ? '?demo=1' : '';
+    if (window.location.hash === hash && window.location.search === search) return;
+    window.history[replace ? 'replaceState' : 'pushState'](null, '', `${window.location.pathname}${search}${hash}`);
   }
   function updateNavigation(route) {
     current = route;
@@ -71,7 +72,10 @@
     $('breadcrumb-current').textContent = route.title;
     const author = window.AcademyLearning?.getAccess?.().canAuthor !== false;
     const context = destinations.filter(item => item.group === route.group && (!item.authorOnly || author) && (!item.contextual || item.path === route.path));
-    for (const link of document.querySelectorAll('[data-primary-group]')) link.hidden = !author && ['offers','library'].includes(link.dataset.primaryGroup);
+    for (const link of document.querySelectorAll('[data-primary-group]')) {
+      const groupId = link.dataset.primaryGroup;
+      link.hidden = (!author && ['offers','library'].includes(groupId)) || (core.getState().demoMode === true && groupId === 'teams');
+    }
     $('context-navigation').hidden = context.length < 2;
     $('context-navigation').innerHTML = context.map(item => `<a href="#${item.path}" data-route="${item.path}"${item.path === route.path ? ' aria-current="page"' : ''}>${h(item.title)}</a>`).join('');
     $('al-tabs')?.setAttribute('aria-hidden', 'true');
@@ -102,6 +106,7 @@
     if (applying) { queued = { path, replace, writeHash }; return; }
     let route = routes.get(path);
     if (!route) return;
+    if (core.getState().demoMode === true && route.group === 'teams') route = routes.get('/home');
     if (route.authorOnly && window.AcademyLearning?.getAccess?.().canAuthor === false) route = routes.get('/practice/scenarios');
     if (isBusy()) { core.notice('Wait for the current response to finish before changing sections.'); if (current) setHash(current.path, true); return; }
     const scenarioAnchor = window.location.hash === '#scenario-form' && path === '/practice/new';
@@ -160,7 +165,7 @@
     if (!drawerOpen) return;
     if (event.key === 'Escape') { event.preventDefault(); setDrawer(false); }
     else if (event.key === 'Tab') {
-      const focusable = [...$('app-navigation').querySelectorAll('a,button')].filter(e => !e.disabled), first = focusable[0], last = focusable.at(-1);
+      const focusable = [...$('app-navigation').querySelectorAll('a,button')].filter(e => !e.disabled && !e.hidden), first = focusable[0], last = focusable.at(-1);
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }

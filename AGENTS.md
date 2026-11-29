@@ -38,6 +38,7 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
   - scenario suggestions, which are saved only when the user explicitly saves them.
 - Preserve the Home overview, transcript-linked coaching, bookmarks, progress, evidence-based adaptive practice, and retained-strength review. A practice score is not proof of revenue and not an employment assessment.
 - Preserve the SOP builder, script improvement, call preparation, saved and editable tool documents, and approved private reference notes.
+- Keep the platform owner's demo workspace separate from personal practice, account management, and shared teams. It starts with fictional practice records. Require a verified, current owner session on the server and scope demo call tickets to that workspace.
 - Roles:
   - Solo users author their own personal libraries.
   - Team owners and managers author company libraries, publish assignments, and see team analytics.

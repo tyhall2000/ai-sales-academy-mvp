@@ -1,9 +1,11 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 
 const COOKIE_NAME = 'academy_workspace';
 const WORKSPACE_SECONDS = 30 * 24 * 60 * 60;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const OWNER_DEMO_ID = /^owner-demo-[0-9a-f]{64}$/;
+const ACCOUNT_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 const SIGNED_WORKSPACE = /^([0-9a-f-]{36})\.([0-9]{1,12})\.([A-Za-z0-9_-]{43})$/;
 
 function requireSecret(secret) {
@@ -88,10 +90,16 @@ export function readWorkspaceCookie(cookieHeader, secret, now = Date.now()) {
   return workspaceId;
 }
 
-/** Purpose separation keeps CSRF tokens distinct from cookie signatures. */
+/** This namespace cannot be reached by a normal account or legacy workspace mapping. */
+export function ownerDemoWorkspaceId(userId) {
+  if (typeof userId !== 'string' || !ACCOUNT_ID.test(userId)) throw new Error('A valid owner account is required.');
+  return `owner-demo-${createHash('sha256').update(userId).digest('hex')}`;
+}
+
+/** Purpose and workspace separation bind mutations to the active session and workspace. */
 export function csrfForWorkspace(workspaceId, secret, sessionId) {
   requireSecret(secret);
-  if (typeof workspaceId !== 'string' || !UUID_V4.test(workspaceId)) throw new Error('A valid demo workspace is required.');
-  if (sessionId !== undefined && (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(sessionId))) throw new Error('A valid account session is required.');
+  if (typeof workspaceId !== 'string' || !(UUID_V4.test(workspaceId) || OWNER_DEMO_ID.test(workspaceId))) throw new Error('A valid demo workspace is required.');
+  if ((sessionId !== undefined || OWNER_DEMO_ID.test(workspaceId)) && (typeof sessionId !== 'string' || !ACCOUNT_ID.test(sessionId))) throw new Error('A valid account session is required.');
   return digest(secret, 'workspace-csrf', sessionId ? `${workspaceId}:${sessionId}` : workspaceId, 'hex');
 }

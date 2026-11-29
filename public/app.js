@@ -4,6 +4,8 @@ const $ = (selector, parent = document) => parent.querySelector(selector);
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const state = { csrfToken: '', settings: {}, skills: [], lessons: [], scenarios: [], profile: null, sessions: [], nextExercise: null, studioNextExercise: null, session: null, activeSession: null, drafts: new Map(), view: 'setup', sending: false, booted: false, hosted: false, account: null, accountAccess: null, workspaceAccess: null, connectionChecked: false, pendingStart: null, pendingMessage: null, pendingAssessment: null, pendingRetry: null };
+state.demoRequested = new URLSearchParams(window.location.search).getAll('demo').includes('1');
+state.demoMode = false;
 const statusLabels = { not_observed: 'Not observed', needs_practice: 'Needs practice', developing: 'Developing', demonstrated: 'Demonstrated' };
 const viewNames = { setup: 'Your next conversation', session: 'Practice conversation', feedback: 'Your call feedback', plan: 'Your practice focus', history: 'Your practice history' };
 const requestId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -18,15 +20,27 @@ try { if (typeof window.BroadcastChannel === 'function') authChannel = new windo
 async function api(path, options = {}) {
   const method = options.method || 'GET';
   const headers = { 'Content-Type': 'application/json' };
+  if (state.demoRequested) headers['X-Academy-Demo'] = '1';
   if (method !== 'GET') headers['X-CSRF-Token'] = state.csrfToken;
   const response = await fetch(path, { method, headers, credentials: 'same-origin', ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}) });
+  if (state.demoRequested && response.ok && response.headers.get('X-Academy-Demo') !== '1') {
+    const message = 'The server could not verify a separate demo workspace. Try again or exit the demo.';
+    showDemoUnavailable(message, { retry: true });
+    throw new Error(message);
+  }
   let result;
   try { result = await response.json(); } catch { throw new Error('The app returned an unreadable response. Please try again.'); }
   if (!response.ok) {
     const error = new Error(result.error?.message || result.message || 'That request could not be completed. Please try again.');
     error.code = result.error?.code || result.code;
-    if (response.status === 401 && error.code === 'AUTH_REQUIRED') { redirectToLogin(); }
-    if (response.status === 403 && ['EMAIL_NOT_VERIFIED','ACCOUNT_SUSPENDED','ACCOUNT_ACCESS_CANCELED'].includes(error.code)) { redirectToAccountPage(error.code === 'EMAIL_NOT_VERIFIED' ? '/verify-email' : '/access-restricted'); }
+    const accountBlocked = ['EMAIL_NOT_VERIFIED','ACCOUNT_SUSPENDED','ACCOUNT_ACCESS_CANCELED'].includes(error.code);
+    if (state.demoRequested) {
+      if (response.status === 401) showDemoUnavailable('Your owner session ended. Sign in again to reopen the demo.', { signIn: true });
+      else if (response.status === 403 && (accountBlocked || error.code === 'OWNER_REQUIRED')) showDemoUnavailable('Demo mode requires access from the verified owner account.');
+    } else {
+      if (response.status === 401 && error.code === 'AUTH_REQUIRED') redirectToLogin();
+      if (response.status === 403 && accountBlocked) redirectToAccountPage(error.code === 'EMAIL_NOT_VERIFIED' ? '/verify-email' : '/access-restricted');
+    }
     throw error;
   }
   return result;
@@ -190,6 +204,18 @@ function setAppVisibility(visible, message = 'Opening your practice studio…') 
   $('#app-startup').hidden = visible;
   $('#app-startup-message').textContent = message;
   $('#app-startup-retry').hidden = true;
+  $('#demo-startup-actions').hidden = !state.demoRequested;
+}
+
+function showDemoUnavailable(message, { retry = false, signIn = false } = {}) {
+  authReloading = true;
+  state.booted = false;
+  state.csrfToken = '';
+  window.AcademyFeatures?.stopVoice?.();
+  window.AcademyCallStudio?.leave?.();
+  setAppVisibility(false, message);
+  $('#app-startup-retry').hidden = !retry;
+  $('#demo-sign-in').hidden = !signIn;
 }
 
 function redirectToAccountPage(path) {
@@ -213,12 +239,16 @@ function redirectToLogin() {
 
 function renderAccount() {
   const account = state.account;
-  $('#account-control').hidden = !state.hosted || !account;
+  $('#demo-banner').hidden = !state.demoMode;
+  document.body.toggleAttribute('data-demo-mode', state.demoMode);
+  $('#academy-brand').setAttribute('href', state.demoMode ? '#/home' : '/');
+  $('#account-control').hidden = state.demoMode || !state.hosted || !account;
   const ownerLink = $('#owner-dashboard-link'); if (ownerLink) ownerLink.hidden = !state.accountAccess?.isOwner;
+  $('#owner-demo-link').hidden = !state.accountAccess?.isOwner;
   $('#online-profile').hidden = state.hosted;
   $('#account-menu').hidden = true;
   $('#account-toggle').setAttribute('aria-expanded', 'false');
-  if (!account) return;
+  if (!account || state.demoMode) return;
   const name = account.name || account.email || 'Your profile';
   $('#account-initial').textContent = [...name.trim()][0]?.toLocaleUpperCase() || 'A';
   $('#account-toggle-name').textContent = account.name || 'Profile';
@@ -247,6 +277,16 @@ function checkAccountSession() {
   setAppVisibility(false, 'Checking your profile…');
   accountCheckPromise = (async () => {
     try {
+      if (state.demoRequested) {
+        const result = await api('/api/bootstrap');
+        if (authReloading) return;
+        if (result.demoMode !== true || result.account?.id !== state.account.id) {
+          showDemoUnavailable('The owner session changed. Retry to verify your demo workspace.', { retry: true });
+          return;
+        }
+        setAppVisibility(true);
+        return;
+      }
       const response = await fetch('/api/auth/get-session', { credentials: 'same-origin', cache: 'no-store' });
       if (!response.ok) throw new Error('Session check unavailable.');
       const result = await response.json();
@@ -291,6 +331,11 @@ async function bootstrap() {
   try {
     const result = await api('/api/bootstrap');
     if (authReloading) return;
+    if (state.demoRequested && (result.demoMode !== true || !result.account?.id)) {
+      showDemoUnavailable('The server could not verify a separate demo workspace. Try again or exit the demo.', { retry: true });
+      return;
+    }
+    state.demoMode = result.demoMode === true;
     state.csrfToken = result.csrfToken;
     state.skills = result.skills || [];
     state.lessons = result.lessons || [];
@@ -315,9 +360,14 @@ async function bootstrap() {
     window.AcademyLearning?.onBootstrap?.(result.academy);
     window.AcademyTeams?.onBootstrap?.();
     await window.AcademyNavigation?.onBootstrap?.();
+    if (authReloading) return;
     setAppVisibility(true);
     if (!state.settings.keyConfigured) notice(state.hosted ? 'Your studio is ready. The demo owner needs to connect AI for live practice; you can explore the clearly labeled sample below.' : 'Your studio is ready. Connect a free AI key for live practice, or explore the clearly labeled sample below.');
   } catch (error) {
+    if (state.demoRequested) {
+      if (!authReloading) showDemoUnavailable('The demo workspace could not be opened. Try again or exit the demo.', { retry: true });
+      return;
+    }
     if (['AUTH_REQUIRED','EMAIL_NOT_VERIFIED','ACCOUNT_SUSPENDED','ACCOUNT_ACCESS_CANCELED'].includes(error.code)) return;
     const local = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
     if (local && !state.hosted) { setAppVisibility(true); renderAccount(); }
@@ -397,7 +447,10 @@ async function startSession(event, walkthrough = false) {
     window.AcademyFeatures?.onSessionStarted?.();
     if (walkthrough) notice('SAMPLE WALKTHROUGH · This fixed conversation illustrates the experience. Its feedback is not evidence of your ability.');
     else $('#message-input').focus({ preventScroll: true });
-  } catch (error) { fieldError('#setup-error', error.message); }
+  } catch (error) {
+    if (state.view === 'setup') fieldError('#setup-error', error.message);
+    else notice(error.message, true);
+  }
   finally { busy(false); }
 }
 
@@ -832,6 +885,13 @@ $('#scenario-form').addEventListener('submit', event => startSession(event));
 $('#call-type').addEventListener('change', adjustCallObjective);
 $('#use-example').addEventListener('click', () => useExample());
 $('#explore-example').addEventListener('click', event => startSession(event, true));
+$('#demo-sample-call').addEventListener('click', event => {
+  if (window.AcademyCallStudio?.active?.() || state.sending) {
+    notice('Finish the current conversation before opening the sample.', true);
+    return;
+  }
+  startSession(event, true);
+});
 $('#message-form').addEventListener('submit', sendMessage);
 $('#end-session').addEventListener('click', assessSession);
 $('#new-practice').addEventListener('click', newPractice);
@@ -861,7 +921,7 @@ window.AcademyCore = Object.freeze({
 });
 $('#account-toggle').addEventListener('click', () => {
   const open = $('#account-menu').hidden; $('#account-menu').hidden = !open; $('#account-toggle').setAttribute('aria-expanded', String(open));
-  if (open) $('#account-sign-out').focus();
+  if (open) $('#account-menu').querySelector('a, button')?.focus();
 });
 $('#account-sign-out').addEventListener('click', signOut);
 $('#app-startup-retry').addEventListener('click', () => window.location.reload());

@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="/teams.css">
   <link rel="stylesheet" href="/navigation.css">
   <link rel="stylesheet" href="/academy-light.css">
-  <script src="/app.js" defer></script>
+  <script src="/app.js?v=owner-demo" defer></script>
   <script src="/voice.js" defer></script>
   <script src="/live-call.js" defer></script>
   <script src="/device-check.js" defer></script>
@@ -27,15 +27,23 @@
   <script src="/team-analytics.js" defer></script>
   <script src="/teams.js" defer></script>
   <script src="/home.js" defer></script>
-  <script src="/navigation.js" defer></script>
+  <script src="/navigation.js?v=owner-demo" defer></script>
 </head>
 <body>
   <a href="#main" class="skip-link">Skip to content</a>
-  <div id="app-startup" class="app-startup" role="status"><strong>AI SALES ACADEMY ↗</strong><p id="app-startup-message">Opening your practice studio…</p><button type="button" id="app-startup-retry" hidden>Try again</button></div>
+  <div id="app-startup" class="app-startup" role="status">
+    <strong>AI SALES ACADEMY ↗</strong>
+    <p id="app-startup-message">Opening your practice studio…</p>
+    <button type="button" id="app-startup-retry" hidden>Try again</button>
+    <div id="demo-startup-actions" class="demo-startup-actions" hidden>
+      <a id="demo-sign-in" href="/login" hidden>Sign in</a>
+      <a href="/academy">Exit demo</a>
+    </div>
+  </div>
   <noscript><p class="app-startup">Enable JavaScript to open the practice studio.</p></noscript>
   <div class="app-shell" hidden>
     <aside class="sidebar app-navigation" id="app-navigation" aria-label="Main navigation">
-      <a class="navigation-brand" href="/" aria-label="AI Sales Academy home"><svg viewBox="0 0 42 42" aria-hidden="true"><path d="M5 32 19 7h6l12 25H25l-4-10-5 10H5Z"/></svg><span>AI Sales<br><strong>Academy</strong></span></a>
+      <a id="academy-brand" class="navigation-brand" href="/" aria-label="AI Sales Academy home"><svg viewBox="0 0 42 42" aria-hidden="true"><path d="M5 32 19 7h6l12 25H25l-4-10-5 10H5Z"/></svg><span>AI Sales<br><strong>Academy</strong></span></a>
       <p class="navigation-label">WORKSPACE</p>
       <nav class="primary-navigation" id="primary-navigation" aria-label="Academy sections"></nav>
       <div class="navigation-bottom"><button type="button" class="navigation-settings" data-action="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-1 3-3 1 1 3-1 3 3 1 1 3h4l1-3 3-1-1-3 1-3-3-1-1-3H9Z"/><circle cx="11" cy="10" r="3"/></svg><span>AI connection</span></button><a href="/privacy">Data &amp; privacy</a><span class="navigation-version">Working prototype</span></div>
@@ -45,7 +53,17 @@
     <div class="workspace">
       <header class="topbar">
         <button type="button" class="navigation-menu" id="navigation-menu" aria-label="Open navigation" aria-expanded="false" aria-controls="app-navigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button><div class="topbar-brand">AI SALES <strong>ACADEMY<span>↗</span></strong><span class="topbar-divider"></span><span class="studio-label" id="navigation-group-label">Your academy</span></div>
-        <div class="topbar-tools"><button class="connection-pill" id="connection-button" data-action="settings"><span class="status-dot" id="status-dot"></span><span id="connection-label">Checking connection</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button><a id="online-profile" class="online-profile" href="https://ai-sales-academy-mvp.vercel.app/login" target="_blank" rel="noopener noreferrer" hidden>Online profile ↗</a><div class="account-control" id="account-control" hidden><button type="button" class="account-toggle" id="account-toggle" aria-label="Your profile" aria-expanded="false" aria-controls="account-menu"><span class="account-avatar" id="account-initial" aria-hidden="true">A</span><span class="account-toggle-name" id="account-toggle-name">Profile</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4 3 3 3-3"/></svg></button><div class="account-menu" id="account-menu" role="region" aria-label="Your profile" hidden><p class="account-menu-label">YOUR PROFILE</p><p class="account-menu-name" id="account-name"></p><p class="account-menu-email" id="account-email"></p><p class="account-menu-note">Your saved scenarios, calls, and progress stay with your account.</p><a class="online-profile" href="/" style="display:block;margin-bottom:12px">Academy website ↗</a><a class="online-profile" id="owner-dashboard-link" href="/admin" style="display:block;margin-bottom:12px" hidden>Owner dashboard ↗</a><button type="button" class="account-sign-out" id="account-sign-out"><span id="account-sign-out-label">Sign out</span><span aria-hidden="true">↗</span></button></div></div></div>
+        <div class="topbar-tools"><button class="connection-pill" id="connection-button" data-action="settings"><span class="status-dot" id="status-dot"></span><span id="connection-label">Checking connection</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button><a id="online-profile" class="online-profile" href="https://ai-sales-academy-mvp.vercel.app/login" target="_blank" rel="noopener noreferrer" hidden>Online profile ↗</a><div class="account-control" id="account-control" hidden><button type="button" class="account-toggle" id="account-toggle" aria-label="Your profile" aria-expanded="false" aria-controls="account-menu"><span class="account-avatar" id="account-initial" aria-hidden="true">A</span><span class="account-toggle-name" id="account-toggle-name">Profile</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4 3 3 3-3"/></svg></button><div class="account-menu" id="account-menu" role="region" aria-label="Your profile" hidden><p class="account-menu-label">YOUR PROFILE</p><p class="account-menu-name" id="account-name"></p><p class="account-menu-email" id="account-email"></p><p class="account-menu-note">Your saved scenarios, calls, and progress stay with your account.</p><a class="online-profile" href="/" style="display:block;margin-bottom:12px">Academy website ↗</a><a class="online-profile" id="owner-dashboard-link" href="/admin" style="display:block;margin-bottom:12px" hidden>Owner dashboard ↗</a><a class="online-profile" id="owner-demo-link" href="/academy?demo=1" style="display:block;margin-bottom:12px" hidden>Open demo workspace</a><button type="button" class="account-sign-out" id="account-sign-out"><span id="account-sign-out-label">Sign out</span><span aria-hidden="true">↗</span></button></div></div></div>
+        <div id="demo-banner" class="demo-banner" role="region" aria-label="Demo mode" hidden>
+          <div class="demo-banner-copy">
+            <strong>Demo workspace</strong>
+            <span>Fictional data · Solo practice</span>
+          </div>
+          <div class="demo-banner-actions">
+            <button type="button" id="demo-sample-call" class="button button-secondary">Sample call</button>
+            <a class="button button-secondary" href="/academy">Exit demo</a>
+          </div>
+        </div>
       </header>
 
       <main id="main" tabindex="-1">

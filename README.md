@@ -189,4 +189,10 @@ Owner activation is intentionally pending until the user chooses an account:
 
 Choose one activation method; never put a setup secret in a public page or repository. A Google-only owner needs a credential password for sensitive reauthentication; once email delivery is ready, the password-reset flow can establish that password. No owner has been assigned automatically.
 
+### Demo workspace
+
+After platform owner access is assigned to a verified account, choose **Open demo workspace** from the owner console or Academy account menu. The demo starts with a fictional dispatch manager and a saved discovery scenario. It also includes a related offer, company, and objection with two responses to try. Use the sample walkthrough to present without an AI connection, or run text and voice practice when the hosted provider is available.
+
+Demo work is saved separately from personal practice. Choose **Exit demo** to return to the regular Academy. The server requires current owner access on demo requests and live calls. Shared teams and account administration use the regular workspace. Live demo practice shares the hosted AI allowance.
+
 The local server remains a separate offline-capable workspace. Its **Online profile** link opens the hosted login page. Do not expose the local server as the hosted account application.

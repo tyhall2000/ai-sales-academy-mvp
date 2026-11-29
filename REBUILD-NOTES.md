@@ -1,4 +1,33 @@
-# Claude Code rebuild — interface pass
+# AI Sales Academy changes
+
+## Owner demo workspace · 29 November 2026
+
+The local review branch `owner-demo-workspace` starts from `c08c417`, the
+verified production and GitHub main commit at the time of this change. It adds
+**Open demo workspace** to the owner console and account menu. The demo includes
+seeded fictional Solo records, a sample call shortcut, and **Exit demo**.
+
+The same verified owner sign-in authorizes the demo on each request. Demo
+practice is saved under a reserved workspace identifier using the existing
+storage, rate, and call ticket mechanisms. Browser navigation preserves the
+mode. API responses confirm the mode before the browser uses their contents.
+The demo excludes the account directory, actual team data, and shared team
+actions. Voice tickets stay scoped to demo or personal practice and an active
+demo call ends when the owner session loses access.
+
+The account-management console and the existing server-side owner binding
+remain the activation path. For release, verify the intended account through
+its current Google sign-in and bind its existing account ID. The staged review
+uses a fictional owner and did not configure the real account or publish.
+
+Verification on this branch: 325 tests, 320 passed, zero failed, five optional
+database checks skipped. Browser preview checked going from the owner console
+to a seeded scenario, completing the sample walkthrough and transcript review,
+exiting to personal practice, and denying demo access to a fictional learner.
+Mock voice tests exercised ticket isolation and owner revocation. Live Google
+sign-in, production storage, and the real voice provider remain release checks.
+
+## Claude Code rebuild — interface pass
 
 Date: 9 November 2026. Source baseline: commit `eb589ac7bb5cefb74cf3bbcb0f5023cd0cbec5e2`.
 Local preview: `PORT=4318 npm start` → http://127.0.0.1:4318

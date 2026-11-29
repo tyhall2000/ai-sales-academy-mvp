@@ -466,3 +466,77 @@ dialog h2 { font-size: var(--text-h2); }
 .ws-metrics small, .today-small { color: var(--ink-muted); }
 .feature-steps li > span { color: var(--ink-faint); font-weight: 600; }
 .ws-scope-note { font-size: var(--text-small); color: var(--ink-faint); }
+.topbar .demo-banner[hidden],
+.demo-startup-actions[hidden] {
+  display: none;
+}
+
+body[data-demo-mode] .topbar {
+  background: var(--surface-accent);
+  border-color: var(--line-accent);
+}
+
+body[data-demo-mode] .topbar-brand,
+body[data-demo-mode] .topbar-tools {
+  display: none;
+}
+
+.demo-banner {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.demo-banner-copy {
+  display: grid;
+  gap: var(--space-1);
+  line-height: 1.2;
+  color: var(--ink-accent);
+}
+
+.demo-banner-copy span {
+  font-size: var(--text-small);
+  color: var(--ink-muted);
+}
+
+.demo-banner-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.demo-banner-actions .button {
+  min-height: 44px;
+  padding-inline: var(--space-3);
+  white-space: nowrap;
+}
+
+.demo-startup-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.demo-startup-actions a {
+  color: var(--ink-accent);
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 540px) {
+  body[data-demo-mode] .topbar {
+    gap: var(--space-2);
+  }
+
+  body[data-demo-mode] .navigation-menu > span {
+    display: none;
+  }
+
+  .demo-banner-actions .button {
+    padding-inline: var(--space-2);
+    font-size: var(--text-small);
+  }
+}
