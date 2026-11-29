@@ -111,7 +111,10 @@
     if (isBusy()) { core.notice('Wait for the current response to finish before changing sections.'); if (current) setHash(current.path, true); return; }
     const scenarioAnchor = window.location.hash === '#scenario-form' && path === '/practice/new';
     core.rememberDraft(); setDrawer(false); applying = true;
+    const previous = current;
     try {
+      // Mark the destination before awaiting its data, so the sidebar and tabs never lag behind the page content.
+      updateNavigation(route);
       if (route.view === 'learning') await window.AcademyLearning.open(route.section);
       else if (route.view === 'teams') await window.AcademyTeams.open();
       else if (['objections', 'toolkit', 'manager'].includes(route.view)) await window.AcademyFeatures.open(route.view);
@@ -130,7 +133,7 @@
       else core.showView('setup');
       updateNavigation(route); if (writeHash) setHash(route.path, replace); else if (window.location.hash !== `#${route.path}` && !scenarioAnchor) setHash(route.path, true);
       if (scenarioAnchor) $('scenario-form')?.scrollIntoView();
-    } catch (err) { core.notice(err.message || 'That section could not be opened. Try again.', true); if (current) setHash(current.path, true); }
+    } catch (err) { core.notice(err.message || 'That section could not be opened. Try again.', true); if (previous) updateNavigation(previous); if (current) setHash(current.path, true); }
     finally { applying = false; if (queued) { const pending = queued; queued = null; apply(pending.path, pending).catch(err => core.notice(err.message, true)); } }
   }
   async function applyFallback(path) { applying = false; await apply(path, { replace: true }); }
