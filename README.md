@@ -181,13 +181,13 @@ The `/admin` console supports paginated account search, suspension and reinstate
 
 There are **no paid subscriptions or billing integration**. Canceling access affects Academy access only; a plan label is descriptive prototype metadata, not proof of payment or a billing change. Owners cannot read plaintext passwords or use a master password. Password assistance sends the real reset flow only after email delivery is enabled.
 
-Owner activation is intentionally pending until the user chooses an account:
+Production owner access uses the existing Google sign-in for the verified account selected by Ty. The server binds the role to that account's ID. For a new installation, assign an owner as follows:
 
 1. Create the intended account. To bind by email, the address must be verified; an unverified matching email never grants ownership.
 2. Configure a trusted `ACADEMY_OWNER_USER_ID`, or configure `ACADEMY_OWNER_EMAIL` for a verified matching account. These are server environment bindings, never browser role fields.
 3. Alternatively, configure a private random `ACADEMY_OWNER_SETUP_SECRET` of at least 32 characters. The verified intended account can claim the unassigned owner slot once using that code and its current password. The setup form appears only when this capability is enabled. A claimed owner cannot be replaced through the claim endpoint.
 
-Choose one activation method; never put a setup secret in a public page or repository. A Google-only owner needs a credential password for sensitive reauthentication; once email delivery is ready, the password-reset flow can establish that password. No owner has been assigned automatically.
+Choose one activation method; never put a setup secret in a public page or repository. A Google-only owner needs a credential password for sensitive reauthentication; once email delivery is ready, the password-reset flow can establish that password.
 
 ### Demo workspace
 

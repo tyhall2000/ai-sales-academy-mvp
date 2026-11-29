@@ -110,7 +110,7 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
 ## Truthful limits
 
 - Paid subscriptions and seat billing are not implemented. Access capabilities come from membership roles.
-- The global owner account is intentionally unassigned.
+- Production platform ownership is assigned to Ty's existing verified Google account by account ID. Changing that assignment requires Ty's explicit approval.
 - Email delivery waits on a verified, owned sender domain. Leave it off.
 - There is no real dialing, CRM integration, audio replay, or calibrated professional assessment.
 - Do not claim that Pinecone or a researched training-content pipeline is integrated.

@@ -17,8 +17,10 @@ demo call ends when the owner session loses access.
 
 The account-management console and the existing server-side owner binding
 remain the activation path. For release, verify the intended account through
-its current Google sign-in and bind its existing account ID. The staged review
-uses a fictional owner and did not configure the real account or publish.
+its current Google sign-in and bind its existing account ID. After Ty approved
+the release, the verified Google-linked account was resolved and its account
+ID was configured as a production-only Vercel environment setting. The review
+copy uses fictional accounts.
 
 Verification on this branch: 325 tests, 320 passed, zero failed, five optional
 database checks skipped. Browser preview checked going from the owner console
