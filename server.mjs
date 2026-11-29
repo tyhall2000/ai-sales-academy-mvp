@@ -196,6 +196,8 @@ export async function createAppServer({
   dailyRequestLimit = DAILY_REQUEST_LIMIT,
   liveConnector,
   liveMaxCallSeconds,
+  hostedLiveModel,
+  starterScenarios,
   persistence,
   allowedOrigins,
   csrfToken: injectedCsrfToken,
@@ -255,6 +257,11 @@ export async function createAppServer({
 
   const key = () => envKey || config.apiKey || '';
   const settings = () => ({ keyConfigured: Boolean(key()), model: config.model, models: SUPPORTED_MODELS, environmentKey: Boolean(envKey) });
+  const liveConfig = {
+    ...LIVE_CONFIG,
+    defaultModel: hostedLiveModel ?? LIVE_CONFIG.defaultModel,
+    maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds),
+  };
   const persist = () => {
     const snapshot = clone(state);
     persistQueue = persistQueue.then(() => persistence ? persistence.writeState(snapshot) : atomicJson(statePath, snapshot));
@@ -272,12 +279,13 @@ export async function createAppServer({
   async function reserveProviderRequest() {
     if (!key()) throw new ProviderError('KEY_REQUIRED', 'Connect your Google AI Studio key to start a live practice.', 409);
     if (state.usage?.date !== day()) state.usage = { date: day(), requests: 0 };
-    if (state.usage.requests >= dailyRequestLimit) {
+    if (!reserveExternalRequest && state.usage.requests >= dailyRequestLimit) {
       throw new HttpError(429, 'LOCAL_DAILY_LIMIT', `This prototype has a ${dailyRequestLimit}-request daily safety limit. Use the walkthrough or return tomorrow.`);
     }
     if (reserveExternalRequest) {
       try { await reserveExternalRequest(); }
       catch (error) {
+        if (error?.code === 'CLOUD_AI_PAUSED') throw new HttpError(429, 'HOSTED_AI_PAUSED', 'The owner has paused AI requests. You can still use the sample walkthrough.');
         if (error?.status === 429) throw new HttpError(429, 'HOSTED_USAGE_LIMIT', 'This demo has reached its shared usage limit. Return later or use the clearly labeled walkthrough.');
         throw error;
       }
@@ -288,7 +296,7 @@ export async function createAppServer({
 
   async function providerCall(options) {
     await reserveProviderRequest();
-    return callGemini({ apiKey: key(), model: config.model, fetchImpl, ...options });
+    return callGemini({ ...options, apiKey: key(), model: config.model, fetchImpl });
   }
 
   function publicTool(tool) {
@@ -424,7 +432,7 @@ export async function createAppServer({
     };
   }
 
-  const academyApi = createAcademyApi({ getState: () => state, setState: value => { state = value; }, persist, providerCall, createSession, publicSession, nextExercise, locked, authorizeAuthoring: () => teamsApi.authorizeAuthoring(), isPracticeActive: () => liveManager?.isActive() ?? false });
+  const academyApi = createAcademyApi({ getState: () => state, setState: value => { state = value; }, persist, providerCall, createSession, publicSession, nextExercise, locked, starterScenarios, authorizeAuthoring: () => teamsApi.authorizeAuthoring(), isPracticeActive: () => liveManager?.isActive() ?? false });
   const teamsApi = createTeamsApi({ getTeams, account: demoMode ? null : account, getState: () => state, setState: value => { state = value; }, persist, providerCall, createSession, publicSession, nextExercise, academySnapshot: academyApi.snapshot, locked, isPracticeActive: () => liveManager?.isActive() ?? false });
 
   const server = http.createServer(async (req, res) => {
@@ -463,7 +471,7 @@ export async function createAppServer({
           csrfToken, hosted, ...(demoMode ? { demoMode: true } : {}), ...(hosted && account ? { account: { id: account.id, name: account.name, email: account.email, emailVerified: account.emailVerified === true }, accountAccess } : {}), settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: [], workspaceAccess: await teamsApi.capabilities(),
           profile: state.profile, sessions: state.sessions.map(sessionSummary).reverse(), nextExercise: nextExercise(),
           academy: academyApi.snapshot(),
-          workspace: state.workspace, voice: VOICE_CONFIG, callImport: CALL_IMPORT_CONFIG, live: { ...LIVE_CONFIG, maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds) },
+          workspace: state.workspace, voice: VOICE_CONFIG, callImport: CALL_IMPORT_CONFIG, live: liveConfig,
           usage: { requestsToday: state.usage?.date === day() ? state.usage.requests : 0, dailyLimit: dailyRequestLimit },
         });
         if (pathname === '/api/workspace/access' && req.method === 'GET') return json(200, await teamsApi.capabilities());
@@ -483,7 +491,7 @@ export async function createAppServer({
           const result = await teamsApi.handle({ pathname, method: req.method, body: req.method === 'GET' ? {} : await bodyJson(req, pathname.includes('/library/') ? 100 * 1024 : MAX_BODY) });
           return json(result.status, result.body);
         }
-        if (pathname === '/api/live/config' && req.method === 'GET') return json(200, { ...LIVE_CONFIG, maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds) });
+        if (pathname === '/api/live/config' && req.method === 'GET') return json(200, liveConfig);
         if (pathname === '/api/voice/config' && req.method === 'GET') return json(200, VOICE_CONFIG);
         if (pathname === '/api/voice/transcribe' && req.method === 'POST') {
           const body = await bodyJson(req, hosted ? 4 * 1024 * 1024 : 7 * 1024 * 1024);
@@ -810,7 +818,8 @@ export async function createAppServer({
     allowedOrigins,
     liveTicketStore,
     ...(liveConnector ? { connectUpstream: liveConnector } : {}),
-    maxCallSeconds: liveMaxCallSeconds ?? (hosted ? 240 : LIVE_CONFIG.maxCallSeconds),
+    maxCallSeconds: liveConfig.maxCallSeconds,
+    hostedModel: hostedLiveModel,
   });
   liveManager.attach(server);
   server.closeLiveCalls = () => liveManager.close();

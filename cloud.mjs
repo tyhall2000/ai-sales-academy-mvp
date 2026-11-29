@@ -6,6 +6,8 @@ import { createAcademyAuth } from './cloud-auth.mjs';
 import { createAcademyAdmin } from './cloud-admin.mjs';
 import { authConfiguration } from './auth-configuration.mjs';
 import { createAcademyTeams } from './cloud-teams.mjs';
+import { handlePlatformAiSettings } from './platform-ai-api.mjs';
+import { platformAiDefaults } from './platform-ai-settings.mjs';
 import { allowedHostedOrigins, authorizeOrigin, readWorkspaceCookie, csrfForWorkspace, ownerDemoWorkspaceId } from './cloud-security.mjs';
 
 const equal = (a, b) => {
@@ -25,6 +27,7 @@ export function createHostedServer({ database, authentication, administration, t
   const authenticationForRequest = () => auth ??= createAcademyAuth({ env, origins });
   const administrationForRequest = () => admin ??= createAcademyAdmin({ env, sendPasswordReset: body => authenticationForRequest().requestPasswordResetForUser(body) });
   const requiresVerification = authConfiguration(env).email.verificationRequired;
+  const aiDefaults = platformAiDefaults({ textModel: env.GEMINI_MODEL });
   const databaseForRequest = async () => {
     db ??= createCloudDatabase({ env });
     await db.initialize();
@@ -51,7 +54,7 @@ export function createHostedServer({ database, authentication, administration, t
     if (requiresVerification && identity.user.emailVerified !== true) { fail(res, 403, 'EMAIL_NOT_VERIFIED', 'Verify your email address to open the Academy.'); return true; }
     return false;
   }
-  const canUseDemo = (identity, access) => access?.allowed === true && access.isOwner === true && identity?.user.emailVerified === true;
+  const isVerifiedOwner = (identity, access) => access?.allowed === true && access.isOwner === true && identity?.user.emailVerified === true;
   const workspaceFor = (req, database, identity, demoMode) => demoMode
     ? ownerDemoWorkspaceId(identity.user.id)
     : database.accountWorkspace(identity.user.id, readWorkspaceCookie(req.headers.cookie, secret));
@@ -61,6 +64,9 @@ export function createHostedServer({ database, authentication, administration, t
     return current;
   }
   async function appFor(workspaceId, holder, database, identity, access, { demoMode = false, onLiveEnded } = {}) {
+    const ai = typeof database.getPlatformAiSettings === 'function'
+      ? (await database.getPlatformAiSettings(aiDefaults)).settings
+      : aiDefaults;
     return appFactory({
       hosted: true,
       demoMode,
@@ -72,9 +78,12 @@ export function createHostedServer({ database, authentication, administration, t
       accountAccess: demoMode ? { isOwner: false, status: 'active', ownerSetupAvailable: false }
         : { isOwner: access.isOwner, status: access.status, ownerSetupAvailable: access.ownerSetupAvailable },
       envKey: env.GEMINI_API_KEY || '',
-      envModel: env.GEMINI_MODEL || '',
-      liveMaxCallSeconds: 240,
-      reserveExternalRequest: () => database.reserveRequest({ dailyLimit: 60 }),
+      envModel: ai.textModel,
+      hostedLiveModel: ai.liveModel,
+      liveMaxCallSeconds: ai.maxCallSeconds,
+      dailyRequestLimit: ai.dailyLimit,
+      starterScenarios: ai.scenarios.filter(({ enabled }) => enabled),
+      reserveExternalRequest: () => database.reserveRequest({ dailyLimit: ai.dailyLimit, enforcePlatformLimit: true }),
       liveTicketStore: {
         issue: ticket => database.issueTicket(workspaceId, ticket),
         consume: token => database.consumeTicket(workspaceId, token),
@@ -125,9 +134,21 @@ export function createHostedServer({ database, authentication, administration, t
       if (!identity) return fail(res, 401, 'AUTH_REQUIRED', 'Sign in to access your Sales Academy profile.');
       const administration = administrationForRequest();
       const access = await administration.getAccess(identity);
-      if (demoMode && !canUseDemo(identity, access)) return fail(res, 403, 'OWNER_REQUIRED', 'Sign in with the verified owner account to open the demo workspace.');
+      if (demoMode && !isVerifiedOwner(identity, access)) return fail(res, 403, 'OWNER_REQUIRED', 'Sign in with the verified owner account to open the demo workspace.');
       const workspaceId = await workspaceFor(req, database, identity, demoMode);
       const writing = !['GET', 'HEAD'].includes(method);
+      if (pathname === '/api/admin/ai') {
+        return await handlePlatformAiSettings(req, res, {
+          database, defaults: aiDefaults, identity, access,
+          csrfValid: equal(req.headers['x-csrf-token'], csrfForWorkspace(workspaceId, secret, identity.session.id)),
+          exactOrigin: req.headers.origin === `https://${req.headers.host}`,
+          async confirmOwner() {
+            const current = await currentIdentity(req, identity);
+            return current && isVerifiedOwner(current, await administration.getAccess(current));
+          },
+          rateWrite: () => database.rateRequest(workspaceId, 20),
+        });
+      }
       if (pathname.startsWith('/api/admin/')) {
         if (writing) await database.rateRequest(workspaceId, 20);
         return await administration.handle(req, res, identity, {
@@ -161,7 +182,7 @@ export function createHostedServer({ database, authentication, administration, t
       const refreshed = await currentIdentity(req, identity);
       if (!refreshed) { await release(); return fail(res, 401, 'AUTH_REQUIRED', 'Sign in again to continue.'); }
       const refreshedAccess = await administration.getAccess(refreshed);
-      if (demoMode && !canUseDemo(refreshed, refreshedAccess)) { await release(); return fail(res, 403, 'OWNER_REQUIRED', 'Owner access is required to continue in the demo workspace.'); }
+      if (demoMode && !isVerifiedOwner(refreshed, refreshedAccess)) { await release(); return fail(res, 403, 'OWNER_REQUIRED', 'Owner access is required to continue in the demo workspace.'); }
       if (denyAccess(res, refreshedAccess, refreshed)) { await release(); return; }
       if (demoMode) res.setHeader('X-Academy-Demo', '1');
       app.emit('request', req, res);
@@ -208,7 +229,7 @@ export function createHostedServer({ database, authentication, administration, t
       if (!identity) return deny(401);
       const administration = administrationForRequest();
       const access = await administration.getAccess(identity);
-      if (!access.allowed || (requiresVerification && identity.user.emailVerified !== true) || (demoMode && !canUseDemo(identity, access))) return deny(403);
+      if (!access.allowed || (requiresVerification && identity.user.emailVerified !== true) || (demoMode && !isVerifiedOwner(identity, access))) return deny(403);
       const database = await databaseForRequest();
       const workspaceId = await workspaceFor(req, database, identity, demoMode);
       const holder = randomUUID();
@@ -222,7 +243,7 @@ export function createHostedServer({ database, authentication, administration, t
       if (inMaintenance()) { await release(); return deny(503, true); }
       const refreshed = await currentIdentity(req, identity);
       const refreshedAccess = refreshed && await administration.getAccess(refreshed);
-      if (!refreshed || !refreshedAccess?.allowed || (requiresVerification && refreshed.user.emailVerified !== true) || (demoMode && !canUseDemo(refreshed, refreshedAccess))) { await release(); return deny(refreshed ? 403 : 401); }
+      if (!refreshed || !refreshedAccess?.allowed || (requiresVerification && refreshed.user.emailVerified !== true) || (demoMode && !isVerifiedOwner(refreshed, refreshedAccess))) { await release(); return deny(refreshed ? 403 : 401); }
       let checking = false;
       sessionCheck = setInterval(async () => {
         if (checking || socket.destroyed) return;
@@ -237,7 +258,7 @@ export function createHostedServer({ database, authentication, administration, t
           }
           const current = await authentication.getSession(req);
           const access = current && await administration.getAccess(current);
-          if (!current || current.session.id !== identity.session.id || current.user.id !== identity.user.id || !access?.allowed || (requiresVerification && current.user.emailVerified !== true) || (demoMode && !canUseDemo(current, access))) {
+          if (!current || current.session.id !== identity.session.id || current.user.id !== identity.user.id || !access?.allowed || (requiresVerification && current.user.emailVerified !== true) || (demoMode && !isVerifiedOwner(current, access))) {
             stopSessionCheck();
             await app.closeLiveCalls();
           } else await app.authorizeLiveSessions?.();

@@ -23,9 +23,16 @@
   const el = id => document.getElementById(id);
   if (!el('admin-console')) return;
   const state = { access: null, csrfToken: '', emailEnabled: false, users: [], page: 1, pages: 1, auditPage: 1, auditPages: 1, search: '', target: null, action: null, loading: false, mutating: false, sequence: 0, auditSequence: 0, epoch: 0 };
+  const aiAction = 'update-ai-settings';
+  const ownerAI = window.AcademyOwnerAI?.create({
+    api,
+    onSaved: () => { void loadAudit(1).catch(() => {}); },
+  });
   const notice = (message = '', failure = false) => { const node = el(failure ? 'admin-error' : 'admin-status'); node.textContent = message; node.hidden = !message; };
   const dialogError = message => { el('admin-action-error').textContent = message; el('admin-action-error').hidden = !message; };
-  function hidePrivateView() {
+  function hidePrivateView({ preserveAIDraft = false } = {}) {
+    if (preserveAIDraft) ownerAI?.suspend();
+    else ownerAI?.reset();
     state.access = null; state.csrfToken = ''; state.users = []; state.target = null; state.action = null;
     el('admin-console').hidden = true; el('admin-gate').hidden = false; el('owner-setup-panel').hidden = true;
     el('admin-gate-title').textContent = 'Checking owner access…'; el('admin-gate-description').textContent = 'Account details stay hidden until your owner permissions are confirmed.';
@@ -39,7 +46,7 @@
   async function api(path, body, method = 'GET') {
     const response = await fetch(path, { method, credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(method !== 'GET' ? { 'X-CSRF-Token': state.csrfToken } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     let data; try { data = await response.json(); } catch { data = null; }
-    if (!response.ok) { if (response.status === 401) window.location.replace('/login'); const error = new Error('Account request failed'); error.code = data?.error?.code || data?.code; error.status = response.status; throw error; }
+    if (!response.ok) { if (response.status === 401) window.location.replace('/login'); const error = new Error('Account request failed'); error.code = data?.error?.code || data?.code; error.detail = data?.error?.message; error.status = response.status; throw error; }
     return data;
   }
   function date(value) { const parsed = new Date(value); return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
@@ -61,11 +68,11 @@
     const result = await api(`/api/admin/audit?${new URLSearchParams({ page: String(page), pageSize: '15' })}`);
     if (epoch !== state.epoch || sequence !== state.auditSequence || !canManage(state.access)) return;
     state.auditPage = result.page || 1; state.auditPages = Math.max(1, result.pages || 1);
-    el('admin-audit').innerHTML = result.events?.length ? result.events.map(event => `<article><strong>${safe(actions[event.action]?.[0] || event.action)}</strong><p>${safe(date(event.createdAt))} · Target: ${safe(event.targetUserId || 'Owner activation')}</p>${event.reason ? `<p>Reason: ${safe(event.reason)}</p>` : ''}</article>`).join('') : '<p class="admin-note">No owner actions have been recorded.</p>';
+    el('admin-audit').innerHTML = result.events?.length ? result.events.map(event => `<article><strong>${safe(event.action === aiAction ? 'Updated AI controls' : actions[event.action]?.[0] || event.action)}</strong><p>${safe(date(event.createdAt))} · Target: ${safe(event.action === aiAction ? 'Sitewide settings' : event.targetUserId || 'Owner activation')}</p>${event.reason ? `<p>Reason: ${safe(event.reason)}</p>` : ''}</article>`).join('') : '<p class="admin-note">No owner actions have been recorded.</p>';
     el('admin-audit-page').textContent = `Page ${state.auditPage} of ${state.auditPages}`; el('admin-audit-prev').disabled = state.auditPage <= 1; el('admin-audit-next').disabled = state.auditPage >= state.auditPages;
   }
   async function initialize() {
-    const epoch = ++state.epoch; state.loading = true; hidePrivateView(); el('admin-refresh').disabled = true; notice('', true); notice('Checking owner access…');
+    const epoch = ++state.epoch; state.loading = true; hidePrivateView({ preserveAIDraft: true }); el('admin-refresh').disabled = true; notice('', true); notice('Checking owner access…');
     try {
       const result = await api('/api/admin/access'); if (epoch !== state.epoch) return; state.access = result.access || {};
       el('admin-console').hidden = !canManage(state.access); el('admin-gate').hidden = canManage(state.access);
@@ -75,9 +82,10 @@
       if (!canManage(state.access)) { el('admin-gate-title').textContent = state.access.ownerAssigned ? 'Owner access is required.' : 'Owner access is not activated.'; el('admin-gate-description').textContent = state.access.ownerAssigned ? 'You are signed in, but this account is not the Academy owner. Your normal Academy access is separate.' : state.access.ownerSetupAvailable ? 'A private, one-time activation is available below. Creating an account does not make it the owner.' : 'The owner has not been assigned. Private activation is not configured yet; no account can grant itself owner access.'; }
       if (canManage(state.access) || state.access.canClaimOwner) {
         const bootstrap = await api('/api/bootstrap'); if (epoch !== state.epoch) return; state.csrfToken = bootstrap.csrfToken;
+        if (canManage(state.access)) ownerAI?.show(bootstrap.account?.id);
       }
       if (canManage(state.access)) { const config = await api('/api/auth-config'); if (epoch !== state.epoch) return; state.emailEnabled = config.email?.enabled === true; el('admin-email-note').textContent = state.emailEnabled ? 'Password-reset email is connected. Reset links go to the account’s email address.' : 'Email delivery setup is pending. Password-reset actions are disabled until a verified sender is connected.'; await Promise.all([loadUsers(1), loadAudit(1)]); if (epoch === state.epoch) notice('Owner account management is ready.'); }
-      else notice('Owner permissions have been checked.');
+      else { ownerAI?.reset(); notice('Owner permissions have been checked.'); }
     } catch (error) { if (epoch === state.epoch) { hidePrivateView(); notice(messageFor(error), true); notice(''); } }
     finally { if (epoch === state.epoch) { state.loading = false; el('admin-refresh').disabled = false; } }
   }

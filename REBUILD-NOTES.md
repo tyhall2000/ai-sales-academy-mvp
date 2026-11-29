@@ -1,5 +1,26 @@
 # AI Sales Academy changes
 
+## Owner Dashboard AI controls · 29 November 2026
+
+The owner can select supported text and live voice models, adjust the shared
+daily AI request limit and maximum voice call duration, and manage the starter
+scenario catalog. The existing models, 60-request cap, 240-second call limit,
+and built-in scenarios are the defaults. Setting the daily limit to zero
+pauses new provider reservations. The demo shares the cap. Existing saved
+scenarios and the fixed walkthrough remain independent of the starter catalog.
+
+The existing database stores the settings in a reserved record, with revision
+checks and an audit event in the same statement. Quota reservations enforce
+the saved limit at the point of use. Only a verified platform owner can open
+or save the controls. The demo has no access to these settings.
+
+Local browser review covered changing and reloading both models and limits,
+adding a fictional template, opening it in the practice builder, and removing
+the preview template. Isolated PostgreSQL verified saves, audit rollback,
+revision conflicts, and quota enforcement. Router tests used simulated text
+and voice providers. Production provider availability was not part of this
+review.
+
 ## Owner demo workspace · 29 November 2026
 
 The local review branch `owner-demo-workspace` starts from `c08c417`, the

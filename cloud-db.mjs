@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createCloudPostgresPool, postgresSql } from './cloud-pg.mjs';
+import { platformAiDefaults, validatePlatformAiSettings } from './platform-ai-settings.mjs';
 
 export class CloudDatabaseError extends Error {
   constructor(status, code, message) { super(message); this.name = 'CloudDatabaseError'; this.status = status; this.code = code; }
@@ -10,6 +11,21 @@ const conflict = () => new CloudDatabaseError(409, 'CLOUD_STATE_CONFLICT', 'This
 const validId = (value) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const copy = (value) => structuredClone(value);
 const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
+// An internal record in the already private workspace table. Real workspaces
+// use UUIDs, and owner demos use a distinct prefix.
+const PLATFORM_AI_RECORD = 'platform-ai-settings-v1';
+const aiRevisionConflict = () => new CloudDatabaseError(409, 'AI_SETTINGS_CONFLICT', 'These AI settings changed in another session. Reload before saving.');
+const dailyLimitReached = (paused = false) => new CloudDatabaseError(429, paused ? 'CLOUD_AI_PAUSED' : 'CLOUD_DAILY_LIMIT',
+  paused ? 'Live AI is paused. You can still use the sample walkthrough.'
+    : 'The Academy reached its shared daily AI limit. Use the sample walkthrough or try again later.');
+
+function platformSettingsResult(row, defaults) {
+  if (!row) return { revision: 0, settings: copy(defaults) };
+  const revision = Number(row.version);
+  if (!Number.isSafeInteger(revision) || revision < 1 || !Array.isArray(row.state?.scenarios) ||
+      row.state.scenarios.some(scenario => typeof scenario?.id !== 'string')) throw unavailable();
+  return { revision, settings: validatePlatformAiSettings(row.state) };
+}
 
 /** One-shot parameterized SQL; callers own a workspace lease for every mutation. */
 export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env = process.env, createPool = createCloudPostgresPool } = {}) {
@@ -30,7 +46,7 @@ export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env 
     catch (error) { if (error instanceof CloudDatabaseError) throw error; throw unavailable(); }
   };
   const ids = (workspaceId, holder) => {
-    if (!validId(workspaceId) || (holder !== undefined && !validId(holder))) throw new CloudDatabaseError(400, 'CLOUD_INVALID_WORKSPACE', 'The demo workspace could not be identified. Refresh this page.');
+    if (!validId(workspaceId) || workspaceId === PLATFORM_AI_RECORD || (holder !== undefined && !validId(holder))) throw new CloudDatabaseError(400, 'CLOUD_INVALID_WORKSPACE', 'The demo workspace could not be identified. Refresh this page.');
   };
 
   // A trivial read so a scheduled health check counts as database activity
@@ -167,16 +183,96 @@ export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env 
     });
   }
 
-  async function reserveRequest({ dailyLimit = 60 } = {}) {
-    if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 100000) throw new CloudDatabaseError(400, 'CLOUD_INVALID_LIMIT', 'The demo usage limit could not be checked.');
+  async function getPlatformAiSettings(defaults = platformAiDefaults({ textModel: env.GEMINI_MODEL })) {
+    return protect(async () => {
+      await initialize();
+      const sql = getSql();
+      const [row] = await sql`SELECT state, version FROM academy_workspaces WHERE workspace_id = ${PLATFORM_AI_RECORD}`;
+      return platformSettingsResult(row, defaults);
+    });
+  }
+
+  async function savePlatformAiSettings({ revision, settings, actorId }) {
+    if (!Number.isSafeInteger(revision) || revision < 0 || revision >= Number.MAX_SAFE_INTEGER) {
+      throw new CloudDatabaseError(400, 'INVALID_AI_SETTINGS', 'Reload the AI settings before saving.');
+    }
+    if (!validId(actorId)) throw new CloudDatabaseError(403, 'OWNER_REQUIRED', 'A verified owner account is required.');
+    const validated = validatePlatformAiSettings(settings);
+    const state = JSON.stringify(validated);
+    return protect(async () => {
+      await initialize();
+      const sql = getSql();
+      // The first save claims revision zero. Later saves compare the version
+      // before writing, so two owner tabs cannot overwrite each other silently.
+      // The audit insert is in the same statement and rolls back with the change.
+      const [row] = await sql`WITH created AS (
+        INSERT INTO academy_workspaces (workspace_id, state, version)
+        SELECT ${PLATFORM_AI_RECORD}, ${state}::jsonb, 1 WHERE ${revision}::bigint = 0
+        ON CONFLICT (workspace_id) DO NOTHING RETURNING state, version
+      ), edited AS (
+        UPDATE academy_workspaces
+        SET state = ${state}::jsonb, version = version + 1, updated_at = clock_timestamp()
+        WHERE workspace_id = ${PLATFORM_AI_RECORD} AND version = ${revision}::bigint AND version > 0
+        RETURNING state, version
+      ), changed AS (
+        SELECT state, version FROM created UNION ALL SELECT state, version FROM edited
+      ), audited AS (
+        INSERT INTO academy_admin_audit (id, actor_user_id, target_user_id, action, reason, details)
+        SELECT ${randomUUID()}, ${actorId}, ${actorId}, 'update-ai-settings', '',
+          jsonb_build_object(
+            'revision', version, 'textModel', state->>'textModel', 'liveModel', state->>'liveModel',
+            'dailyLimit', state->'dailyLimit', 'maxCallSeconds', state->'maxCallSeconds',
+            'scenarioCount', jsonb_array_length(state->'scenarios'))
+        FROM changed RETURNING id
+      )
+      SELECT changed.state, changed.version FROM changed CROSS JOIN audited`;
+      if (!row) throw aiRevisionConflict();
+      return platformSettingsResult(row);
+    });
+  }
+
+  async function aiRequestsToday() {
+    return protect(async () => {
+      await initialize();
+      const sql = getSql();
+      const [row] = await sql`SELECT requests FROM academy_daily_usage
+        WHERE usage_day = (clock_timestamp() AT TIME ZONE 'UTC')::date`;
+      return Number(row?.requests ?? 0);
+    });
+  }
+
+  async function reserveRequest({ dailyLimit = 60, enforcePlatformLimit = false } = {}) {
+    if (!Number.isInteger(dailyLimit) || dailyLimit < 0 || dailyLimit > 100000) throw new CloudDatabaseError(400, 'CLOUD_INVALID_LIMIT', 'The demo usage limit could not be checked.');
+    if (!enforcePlatformLimit && dailyLimit === 0) throw dailyLimitReached(true);
     return protect(async () => {
       await initialize(); const sql = getSql();
+      if (enforcePlatformLimit) {
+        // Check the saved policy in the same statement that reserves the
+        // request. An existing policy is held while the reservation commits.
+        // An absent policy uses the previously deployed cap until first saved.
+        const [row] = await sql`WITH saved_policy AS MATERIALIZED (
+          SELECT (state->>'dailyLimit')::integer AS daily_limit
+          FROM academy_workspaces WHERE workspace_id = ${PLATFORM_AI_RECORD} FOR SHARE
+        ), policy AS MATERIALIZED (
+          SELECT daily_limit FROM saved_policy
+          UNION ALL SELECT ${dailyLimit}::integer WHERE NOT EXISTS (SELECT 1 FROM saved_policy)
+        ), reserved AS (
+          INSERT INTO academy_daily_usage (usage_day, requests)
+          SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date, 1 FROM policy WHERE daily_limit > 0
+          ON CONFLICT (usage_day) DO UPDATE SET requests = academy_daily_usage.requests + 1
+          WHERE academy_daily_usage.requests < (SELECT daily_limit FROM policy)
+          RETURNING requests
+        )
+        SELECT reserved.requests, policy.daily_limit FROM policy LEFT JOIN reserved ON true`;
+        if (row?.requests == null) throw dailyLimitReached(Number(row?.daily_limit ?? NaN) === 0);
+        return { requests: Number(row.requests), limit: Number(row.daily_limit) };
+      }
       const rows = await sql`INSERT INTO academy_daily_usage (usage_day, requests)
         VALUES ((clock_timestamp() AT TIME ZONE 'UTC')::date, 1)
         ON CONFLICT (usage_day) DO UPDATE SET requests = academy_daily_usage.requests + 1
         WHERE academy_daily_usage.requests < ${dailyLimit}
         RETURNING requests`;
-      if (!rows.length) throw new CloudDatabaseError(429, 'CLOUD_DAILY_LIMIT', 'This demo has reached its shared daily usage limit. Return later or use the clearly labeled walkthrough.');
+      if (!rows.length) throw dailyLimitReached();
       return { requests: Number(rows[0].requests), limit: dailyLimit };
     });
   }
@@ -232,5 +328,8 @@ export function createCloudDatabase({ sql: suppliedSql, pool: suppliedPool, env 
     return closing;
   }
 
-  return { initialize, ping, acquireLease, releaseLease, persistence, issueTicket, consumeTicket, reserveRequest, rateRequest, accountWorkspace, close };
+  return {
+    initialize, ping, acquireLease, releaseLease, persistence, issueTicket, consumeTicket, reserveRequest,
+    getPlatformAiSettings, savePlatformAiSettings, aiRequestsToday, rateRequest, accountWorkspace, close,
+  };
 }

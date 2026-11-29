@@ -8,3 +8,169 @@
   color: var(--ink-accent);
   text-decoration: none;
 }
+
+.admin-ai-heading {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.admin-ai-heading h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--ink);
+  font-size: var(--text-h3);
+}
+
+.admin-ai-heading p {
+  margin: 0;
+}
+
+.admin-ai-settings,
+.admin-ai-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.admin-ai-settings fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.admin-ai-settings legend {
+  padding: 0 var(--space-2);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.admin-ai-settings .admin-field:first-of-type {
+  margin-top: 0;
+}
+
+.admin-ai-settings .admin-field select,
+#admin-ai-dialog .admin-field select {
+  width: 100%;
+  min-height: 43px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.admin-ai-actions,
+.admin-ai-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.admin-ai-actions {
+  margin-top: var(--space-4);
+  gap: var(--space-4);
+}
+
+.admin-ai-actions > p {
+  margin: 0;
+}
+
+.admin-ai-scenarios {
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--line);
+}
+
+.admin-ai-scenario-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-ai-scenario-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+
+.admin-ai-scenario-list strong {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.admin-ai-scenario-list p {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.admin-ai-scenario-list .admin-ai-list-actions {
+  flex: 0 0 auto;
+}
+
+#admin-ai-dialog {
+  width: min(700px, calc(100% - 30px));
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-dialog);
+}
+
+#admin-ai-dialog::backdrop {
+  background: var(--scrim);
+}
+
+.admin-ai-editor-grid {
+  gap: 0 var(--space-4);
+}
+
+.admin-ai-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+  color: var(--ink);
+}
+
+.admin-ai-checkbox input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--a-70);
+}
+
+.admin-ai-dialog-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .admin-ai-settings,
+  .admin-ai-editor-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-ai-scenario-list li {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+
+  #admin-ai-dialog {
+    padding: var(--space-4);
+  }
+
+  .admin-ai-settings .admin-field select,
+  #admin-ai-dialog .admin-field select {
+    font-size: 16px;
+  }
+}

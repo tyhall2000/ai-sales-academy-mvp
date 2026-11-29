@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f8fa"><meta name="referrer" content="no-referrer"><title>Owner console · AI Sales Academy</title><link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/auth.css"><link rel="stylesheet" href="/admin.css"><script src="/admin.js" defer></script></head><body class="admin-page"><header class="admin-header"><a class="auth-brand" href="/">AI SALES <strong>ACADEMY ↗</strong></a><nav aria-label="Owner navigation"><a href="/academy">Open Academy</a><a href="/">Home</a></nav></header><main class="admin-main"><div class="admin-heading"><div><p class="auth-eyebrow">OWNER CONSOLE</p><h1>Accounts, with control.</h1><p>Review account access and security actions. Passwords and private credentials are never displayed.</p></div><button id="admin-refresh" class="admin-button" type="button">Refresh</button></div><p id="admin-error" class="auth-error" role="alert" hidden></p><p id="admin-status" class="auth-status" role="status" aria-live="polite">Checking owner access…</p>
+<link rel="stylesheet" href="/auth.css"><link rel="stylesheet" href="/admin.css?v=owner-ai-1"><script src="/admin-ai.js?v=owner-ai-1" defer></script><script src="/admin.js?v=owner-ai-1" defer></script></head><body class="admin-page"><header class="admin-header"><a class="auth-brand" href="/">AI SALES <strong>ACADEMY ↗</strong></a><nav aria-label="Owner navigation"><a href="/academy">Open Academy</a><a href="/">Home</a></nav></header><main class="admin-main"><div class="admin-heading"><div><h1>Owner Dashboard</h1><p>Manage account access, AI settings, and default practice scenarios.</p></div><button id="admin-refresh" class="admin-button" type="button">Refresh</button></div><p id="admin-error" class="auth-error" role="alert" hidden></p><p id="admin-status" class="auth-status" role="status" aria-live="polite">Checking owner access…</p>
 <section id="admin-gate" class="admin-panel" aria-labelledby="admin-gate-title"><h2 id="admin-gate-title">Owner access is being checked.</h2><p id="admin-gate-description">Log in with the owner’s account to use account management.</p><a class="admin-inline-link" href="/login">Log in</a></section>
 <section id="owner-setup-panel" class="admin-panel owner-setup" aria-labelledby="owner-setup-title" hidden><p class="auth-eyebrow">PRIVATE, ONE-TIME ACTIVATION</p><h2 id="owner-setup-title">Activate the owner account.</h2><p>This action requires a verified email, the private setup code, and your current Academy password. Signing up does not grant owner privileges. Activation becomes unavailable once an owner is assigned.</p><p id="owner-setup-note" class="admin-note"></p><form id="owner-setup-form"><div class="admin-field"><label for="owner-setup-code">Private owner activation code</label><input id="owner-setup-code" type="password" autocomplete="off" maxlength="200" required></div><div class="admin-field"><label for="owner-current-password">Current Academy password</label><input id="owner-current-password" type="password" autocomplete="current-password" maxlength="128" required><small>Use this Academy account’s password. Never enter your Google password here. Google-only accounts may need to set an Academy password through recovery first.</small></div><p id="owner-setup-error" class="auth-error" role="alert" hidden></p><button id="owner-setup-submit" class="admin-button primary" type="submit" disabled>Activate owner access</button><a class="admin-inline-link" href="/verify-email">Verify account email</a></form></section>
 <div id="admin-console" hidden>
@@ -11,6 +11,129 @@
     </div>
     <a href="/academy?demo=1" class="admin-button primary">Open demo workspace</a>
   </div>
+</section>
+<section id="admin-ai-controls" class="admin-panel admin-ai-panel" aria-labelledby="admin-ai-title" hidden>
+  <div class="admin-section-heading admin-ai-heading">
+    <div>
+      <h2 id="admin-ai-title">AI controls</h2>
+      <p>Choose sitewide models and limits for new AI requests and calls.</p>
+    </div>
+    <button type="button" class="admin-button" id="admin-ai-reload" hidden>Reload latest settings</button>
+  </div>
+  <p class="auth-status" id="admin-ai-status" role="status" hidden></p>
+  <p class="auth-error" id="admin-ai-error" role="alert" hidden></p>
+  <div id="admin-ai-content" hidden>
+    <form id="admin-ai-form">
+      <div class="admin-ai-settings">
+        <fieldset>
+          <legend>Models</legend>
+          <div class="admin-field">
+            <label for="admin-ai-text-model">Text model</label>
+            <select id="admin-ai-text-model" required></select>
+            <small>Used for text practice, feedback, and AI tools.</small>
+          </div>
+          <div class="admin-field">
+            <label for="admin-ai-live-model">Live voice model</label>
+            <select id="admin-ai-live-model" required></select>
+            <small>Used for newly started voice calls.</small>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Usage limits</legend>
+          <div class="admin-field">
+            <label for="admin-ai-daily-limit">AI requests per day</label>
+            <input id="admin-ai-daily-limit" type="number" inputmode="numeric" min="0" max="1000" step="1" required aria-describedby="admin-ai-quota-note">
+            <small id="admin-ai-quota-note">The Academy and demo share this limit. It resets at midnight UTC. Set it to 0 to pause new AI activity.</small>
+          </div>
+          <div class="admin-field">
+            <label for="admin-ai-call-limit">Maximum voice call length (seconds)</label>
+            <input id="admin-ai-call-limit" type="number" inputmode="numeric" min="30" max="240" step="1" required>
+          </div>
+        </fieldset>
+      </div>
+      <div class="admin-ai-actions">
+        <button type="submit" class="admin-button primary" id="admin-ai-save" disabled>Save models and limits</button>
+        <p class="admin-note" id="admin-ai-usage"></p>
+      </div>
+    </form>
+    <section class="admin-ai-scenarios" aria-labelledby="admin-ai-scenarios-title">
+      <div class="admin-section-heading admin-ai-heading">
+        <div>
+          <h3 id="admin-ai-scenarios-title">Default role-play scenarios</h3>
+          <p>Visible templates appear in the starter library. Each learner keeps their own saved scenarios.</p>
+        </div>
+        <div class="admin-ai-list-actions">
+          <button type="button" class="admin-button" id="admin-ai-restore">Restore built-in templates</button>
+          <button type="button" class="admin-button primary" id="admin-ai-add">Add scenario</button>
+        </div>
+      </div>
+      <ul class="admin-ai-scenario-list" id="admin-ai-scenario-list"></ul>
+      <p class="admin-note" id="admin-ai-empty" hidden>Add a scenario to make a starting point available to learners.</p>
+    </section>
+  </div>
+  <dialog id="admin-ai-dialog" aria-labelledby="admin-ai-dialog-title">
+    <form id="admin-ai-scenario-form">
+      <div class="admin-dialog-header">
+        <h2 id="admin-ai-dialog-title">Default scenario</h2>
+        <button type="button" class="admin-close" id="admin-ai-dialog-close" aria-label="Close scenario editor">×</button>
+      </div>
+      <div id="admin-ai-scenario-fields">
+        <div class="admin-field">
+          <label for="admin-ai-scenario-title">Scenario title</label>
+          <input id="admin-ai-scenario-title" maxlength="120" required>
+        </div>
+        <div class="admin-field">
+          <label for="admin-ai-summary">Short description (optional)</label>
+          <textarea id="admin-ai-summary" rows="2" maxlength="240"></textarea>
+        </div>
+        <div class="admin-ai-editor-grid">
+          <div class="admin-field">
+            <label for="admin-ai-market">Market</label>
+            <select id="admin-ai-market"><option value="b2b">Business to business</option><option value="b2c">Business to consumer</option></select>
+          </div>
+          <div class="admin-field">
+            <label for="admin-ai-call-type">Call type</label>
+            <select id="admin-ai-call-type"><option value="cold">Cold call</option><option value="discovery">Discovery call</option></select>
+          </div>
+          <div class="admin-field">
+            <label for="admin-ai-skill">Practice focus</label>
+            <select id="admin-ai-skill"><option value="opening">Opening</option><option value="discovery">Discovery</option><option value="objections">Handling objections</option><option value="next_step">Agreeing on a next step</option></select>
+          </div>
+          <div class="admin-field">
+            <label for="admin-ai-attitude">Buyer attitude</label>
+            <select id="admin-ai-attitude"><option value="neutral">Neutral</option><option value="friendly">Friendly</option><option value="skeptical">Skeptical</option></select>
+          </div>
+          <div class="admin-field">
+            <label for="admin-ai-difficulty">Difficulty</label>
+            <select id="admin-ai-difficulty"><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select>
+          </div>
+        </div>
+        <div class="admin-field">
+          <label for="admin-ai-offer">Fictional offer</label>
+          <textarea id="admin-ai-offer" rows="2" maxlength="600" required></textarea>
+        </div>
+        <div class="admin-field">
+          <label for="admin-ai-buyer">Fictional buyer</label>
+          <textarea id="admin-ai-buyer" rows="2" maxlength="400" required></textarea>
+        </div>
+        <div class="admin-field">
+          <label for="admin-ai-objective">Practice objective</label>
+          <textarea id="admin-ai-objective" rows="2" maxlength="400" required></textarea>
+        </div>
+        <div class="admin-field">
+          <label for="admin-ai-background">Buyer background (optional)</label>
+          <textarea id="admin-ai-background" rows="3" maxlength="1200"></textarea>
+        </div>
+        <label class="admin-ai-checkbox"><input id="admin-ai-enabled" type="checkbox" checked> Show in the starter library</label>
+      </div>
+      <p class="admin-note" id="admin-ai-confirm-message" hidden></p>
+      <p class="auth-error" id="admin-ai-dialog-error" role="alert" hidden></p>
+      <div class="admin-dialog-actions admin-ai-dialog-actions">
+        <button type="button" class="admin-button" id="admin-ai-cancel">Cancel</button>
+        <button type="submit" class="admin-button primary" id="admin-ai-scenario-save">Save scenario</button>
+      </div>
+    </form>
+  </dialog>
 </section>
 <section class="admin-panel"><div class="admin-section-heading"><div><p class="auth-eyebrow">ACCOUNT DIRECTORY</p><h2>People using the Academy.</h2></div><p id="admin-user-count" class="admin-note"></p></div><form id="admin-search-form" class="admin-search"><label for="admin-search">Find by name or email</label><div><input id="admin-search" type="search" maxlength="200" placeholder="Search accounts" autocomplete="off"><button class="admin-button" type="submit">Search</button></div></form><p id="admin-email-note" class="admin-note"></p><div class="admin-table-wrap"><table><caption class="admin-sr-only">Account directory and owner actions</caption><thead><tr><th scope="col">Account</th><th scope="col">Email</th><th scope="col">Created</th><th scope="col">Access / label</th><th scope="col">Action</th></tr></thead><tbody id="admin-users"></tbody></table></div><div class="admin-pagination"><button id="admin-prev" class="admin-button" type="button" disabled>Previous</button><span id="admin-page-label">Page 1</span><button id="admin-next" class="admin-button" type="button" disabled>Next</button></div><p class="admin-note">Access controls and plan labels do not create or cancel a payment subscription. Owner accounts are protected from account-management actions.</p></section>
 <section class="admin-panel"><div class="admin-section-heading"><div><p class="auth-eyebrow">SECURITY HISTORY</p><h2>Recent owner actions.</h2></div><button id="admin-audit-refresh" class="admin-button" type="button">Refresh history</button></div><div id="admin-audit" class="admin-audit"></div><div class="admin-pagination"><button id="admin-audit-prev" class="admin-button" type="button" disabled>Previous</button><span id="admin-audit-page">Page 1</span><button id="admin-audit-next" class="admin-button" type="button" disabled>Next</button></div></section></div>

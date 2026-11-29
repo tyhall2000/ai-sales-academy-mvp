@@ -13,8 +13,8 @@ test('the deployed default index is the public website and the Academy initializ
   assert.equal(routes.find(route => route.source === '/academy').destination, '/academy.html');
   const home = pages.get('index.html'), studio = pages.get('academy.html');
   assert.match(home, /<script src="\/marketing\.js"/); assert.match(home, /data-account-start/);
-  assert.doesNotMatch(home, /<script src="\/app\.js"/);
-  assert.match(studio, /<script src="\/app\.js"/); assert.match(studio, /id="scenario-form"/);
+  assert.doesNotMatch(home, /<script src="\/app\.js(?:\?[^"]*)?"/);
+  assert.match(studio, /<script src="\/app\.js(?:\?[^"]*)?"/); assert.match(studio, /id="scenario-form"/);
   assert.doesNotMatch(studio, /<script src="\/marketing\.js"/);
 });
 

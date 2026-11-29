@@ -7,6 +7,7 @@ import WebSocket from 'ws';
 import { createHostedServer } from '../cloud.mjs';
 import { createAppServer } from '../server.mjs';
 import { createWorkspaceCookie } from '../cloud-security.mjs';
+import { validatePlatformAiSettings } from '../platform-ai-settings.mjs';
 
 const SECRET = 'fictional-hosted-test-secret-with-at-least-32-characters';
 const ENV = { APP_ORIGIN: 'https://demo.example', VERCEL_URL: 'preview.example', ACADEMY_SESSION_SECRET: SECRET, GEMINI_API_KEY: 'AQ.fake_router_test_key_not_real_123456789' };
@@ -22,10 +23,23 @@ function memoryDatabase({ quota = Infinity } = {}) {
   const states = new Map(), leases = new Map(), tickets = new Map(), accounts = new Map();
   const acquired = [], released = [], reservations = [], rates = [];
   let requests = 0;
+  let platformAi;
   return {
     states, leases, tickets, accounts, acquired, released, reservations, rates,
     get requests() { return requests; },
     async initialize() {},
+    async getPlatformAiSettings(defaults) {
+      return structuredClone(platformAi ?? { revision: 0, settings: defaults });
+    },
+    async savePlatformAiSettings({ revision, settings }) {
+      const next = validatePlatformAiSettings(settings);
+      if (revision !== (platformAi?.revision ?? 0)) {
+        throw Object.assign(new Error('These settings changed.'), { status: 409, code: 'AI_SETTINGS_CONFLICT' });
+      }
+      platformAi = { revision: revision + 1, settings: next };
+      return structuredClone(platformAi);
+    },
+    async aiRequestsToday() { return requests; },
     async accountWorkspace(userId, legacyId) {
       if (accounts.has(userId)) return accounts.get(userId);
       const candidate = legacyId && ![...accounts.values()].includes(legacyId) ? legacyId : randomUUID();
@@ -51,8 +65,12 @@ function memoryDatabase({ quota = Infinity } = {}) {
     },
     async reserveRequest(options) {
       reservations.push(options);
-      if (requests >= quota) throw Object.assign(new Error('Fake shared quota reached.'), { status: 429, code: 'CLOUD_DAILY_LIMIT' });
-      requests++; return { requests, limit: options.dailyLimit };
+      const limit = options.enforcePlatformLimit && platformAi ? platformAi.settings.dailyLimit : options.dailyLimit;
+      if (requests >= Math.min(quota, limit)) {
+        const code = limit === 0 ? 'CLOUD_AI_PAUSED' : 'CLOUD_DAILY_LIMIT';
+        throw Object.assign(new Error('Fake shared quota reached.'), { status: 429, code });
+      }
+      requests++; return { requests, limit };
     },
     async rateRequest(id, limit) { rates.push({ id, limit }); },
     async issueTicket(id, ticket) {
@@ -138,8 +156,8 @@ async function fixture(t, options = {}) {
     return { request, response };
   }
   const request = (route, options) => rawRequest(route, options).response;
-  async function browser(userId = randomUUID()) {
-    const user = users.get(userId) || { id: userId, name: 'Fictional Learner', email: `demo-${users.size}@example.test`, emailVerified: options.verified === true };
+  async function browser(userId = randomUUID(), { verified = options.verified === true } = {}) {
+    const user = users.get(userId) || { id: userId, name: 'Fictional Learner', email: `demo-${users.size}@example.test`, emailVerified: verified };
     users.set(userId, user);
     const token = randomBytes(32).toString('base64url');
     const identity = { user, session: { id: randomUUID(), userId } };
@@ -428,6 +446,155 @@ test('all browsers share the provider quota, and resetting one workspace cannot 
   assert.equal(app.providerCalls, 1); assert.equal(database.requests, 1);
   const unchanged = (await app.api(second, `/api/sessions/${callB.id}`, undefined, 'GET')).data.session;
   assert.equal(unchanged.transcript.filter(turn => turn.role === 'learner').length, 0);
+});
+
+test('platform AI settings require a verified owner, CSRF, and the current saved revision', async t => {
+  const route = '/api/admin/ai';
+  const app = await fixture(t, { verified: true });
+  const owner = await app.browser(), member = await app.browser();
+  const unverified = await app.browser(undefined, { verified: false });
+  app.owners.add(owner.account.id);
+  app.owners.add(unverified.account.id);
+  const demo = await app.demoBrowser(owner);
+
+  assert.equal((await app.request(route)).status, 401);
+  for (const visitor of [member, unverified, demo]) {
+    assert.equal((await app.api(visitor, route, undefined, 'GET')).status, 403);
+  }
+  const current = await app.api(owner, route, undefined, 'GET');
+  assert.equal(current.status, 200);
+  assert.equal(current.data.revision, 0);
+  assert.equal(current.data.settings.dailyLimit, 60);
+  assert.ok(current.data.choices.textModels.some(model => model.id === current.data.settings.textModel));
+  assert.ok(current.data.choices.liveModels.some(model => model.id === current.data.settings.liveModel));
+  assert.equal(JSON.stringify(current.data).includes(ENV.GEMINI_API_KEY), false);
+  const body = { revision: current.data.revision, settings: { ...current.data.settings, dailyLimit: 10 } };
+  for (const visitor of [member, unverified, demo]) {
+    assert.equal((await app.api(visitor, route, body, 'PUT')).status, 403);
+  }
+  assert.equal((await app.api(owner, route, body, 'PUT', { 'x-csrf-token': member.csrf })).status, 403);
+  assert.equal((await app.api(owner, route, body, 'PUT', { origin: 'https://preview.example' })).status, 403);
+  const wrongType = await app.api(owner, route, body, 'PUT', { 'content-type': 'text/plain' });
+  assert.equal(wrongType.status, 415);
+  assert.equal(wrongType.data.error.code, 'JSON_REQUIRED');
+  const oversized = await app.api(owner, route, { ...body, padding: 'x'.repeat(512 * 1024) }, 'PUT');
+  assert.equal(oversized.status, 413);
+  assert.equal(oversized.data.error.code, 'AI_SETTINGS_TOO_LARGE');
+  const invalid = await app.api(owner, route, { ...body, settings: { ...body.settings, dailyLimit: -1 } }, 'PUT');
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.data.error.code, 'INVALID_AI_SETTINGS');
+  const saved = await app.api(owner, route, body, 'PUT');
+  assert.equal(saved.status, 200);
+  assert.equal(saved.data.revision, 1);
+  assert.equal(saved.data.settings.dailyLimit, 10);
+  const stale = await app.api(owner, route, body, 'PUT');
+  assert.equal(stale.status, 409);
+  assert.equal(stale.data.error.code, 'AI_SETTINGS_CONFLICT');
+  const reopened = await app.browser(owner.account.id);
+  const latest = await app.api(reopened, route, undefined, 'GET');
+  assert.equal(latest.data.revision, 1);
+  assert.equal(latest.data.settings.dailyLimit, 10);
+});
+
+test('published starter changes preserve saved practice and the configured model and limit govern shared provider use', async t => {
+  const route = '/api/admin/ai';
+  const providerPaths = [];
+  const app = await fixture(t, {
+    verified: true,
+    fetchImpl: url => {
+      providerPaths.push(new URL(url).pathname);
+      return candidate('How does fictional delivery scheduling work today?');
+    },
+  });
+  const owner = await app.browser(), learner = await app.browser();
+  app.owners.add(owner.account.id);
+  const demo = await app.demoBrowser(owner);
+  const original = learner.boot.academy.starterScenarios[0];
+  const savedLearnerScenario = await app.api(learner, '/api/academy/scenarios', {
+    ...original, id: undefined, title: 'My saved version of the original template',
+  });
+  assert.equal(savedLearnerScenario.status, 200);
+  const savedId = savedLearnerScenario.data.result.id;
+  const learnerCall = await app.session(learner), demoCall = await app.session(demo);
+  const { data: current } = await app.api(owner, route, undefined, 'GET');
+  const textModel = current.choices.textModels.find(model => model.id !== current.settings.textModel).id;
+  const newTemplate = { ...current.settings.scenarios[0], id: 'dispatch-coaching-default', title: 'Fictional dispatch discovery', enabled: true };
+  const scenarios = [{ ...current.settings.scenarios[0], enabled: false }, newTemplate];
+  const paused = await app.api(owner, route, {
+    revision: current.revision, settings: { ...current.settings, textModel, dailyLimit: 0, scenarios },
+  }, 'PUT');
+  assert.equal(paused.status, 200);
+  const learnerView = await app.api(learner, '/api/bootstrap', undefined, 'GET');
+  assert.deepEqual(learnerView.data.academy.starterScenarios.map(item => item.id), [newTemplate.id]);
+  assert.equal(learnerView.data.settings.model, textModel);
+  const retained = learnerView.data.academy.library.scenarios.find(item => item.id === savedId);
+  assert.equal(retained.title, 'My saved version of the original template');
+  assert.deepEqual(retained.context, original.context);
+
+  const pausedRequest = await app.api(learner, `/api/sessions/${learnerCall.id}/message`, {
+    text: 'What makes your current scheduling process difficult?', requestId: 'paused-ai-request-regression',
+  });
+  assert.equal(pausedRequest.status, 429);
+  assert.equal(pausedRequest.data.error.code, 'HOSTED_AI_PAUSED');
+  assert.equal(providerPaths.length, 0);
+  assert.equal(app.database.requests, 0);
+
+  const resumed = await app.api(owner, route, {
+    revision: paused.data.revision, settings: { ...paused.data.settings, dailyLimit: 1 },
+  }, 'PUT');
+  assert.equal(resumed.status, 200);
+  const first = await app.api(learner, `/api/sessions/${learnerCall.id}/message`, {
+    text: 'How do you share a schedule change with your team?', requestId: 'learner-shared-limit-regression',
+  });
+  assert.equal(first.status, 200);
+  assert.deepEqual(providerPaths, [`/v1beta/models/${textModel}:generateContent`]);
+  const refused = await app.api(demo, `/api/sessions/${demoCall.id}/message`, {
+    text: 'How do you handle a missed appointment?', requestId: 'demo-shared-limit-regression',
+  });
+  assert.equal(refused.status, 429);
+  assert.equal(refused.data.error.code, 'HOSTED_USAGE_LIMIT');
+  assert.equal(providerPaths.length, 1);
+  assert.deepEqual(app.database.reservations, [
+    { dailyLimit: 0, enforcePlatformLimit: true },
+    { dailyLimit: 1, enforcePlatformLimit: true },
+    { dailyLimit: 1, enforcePlatformLimit: true },
+  ]);
+  const after = await app.api(owner, route, undefined, 'GET');
+  assert.equal(after.data.usage.requestsToday, 1);
+  assert.equal(after.data.usage.timezone, 'UTC');
+});
+
+test('hosted voice uses the owner’s saved voice model and duration even from an older browser selection', async t => {
+  const route = '/api/admin/ai';
+  const app = await fixture(t, { verified: true });
+  const owner = await app.browser(), learner = await app.browser();
+  app.owners.add(owner.account.id);
+  const { data: current } = await app.api(owner, route, undefined, 'GET');
+  const liveModel = current.choices.liveModels.find(model => model.id !== current.settings.liveModel).id;
+  const maxCallSeconds = 90;
+  const call = await app.session(learner);
+  const staleTicket = await app.ticket(learner, call);
+  const published = await app.api(owner, route, {
+    revision: current.revision, settings: { ...current.settings, liveModel, maxCallSeconds },
+  }, 'PUT');
+  assert.equal(published.status, 200);
+  const staleLive = app.connect(learner, staleTicket);
+  assert.ok([401, 409].includes(await staleLive.rejected()));
+  assert.equal(app.upstreams.length, 0, 'A stale model ticket must stop before opening the provider.');
+  await until(() => app.database.leases.size === 0);
+
+  const ticket = await app.api(learner, `/api/sessions/${call.id}/live`, { model: current.settings.liveModel, voice: 'Puck' });
+  assert.equal(ticket.status, 201);
+  assert.equal(ticket.data.config.maxCallSeconds, maxCallSeconds);
+  const live = app.connect(learner, ticket.data);
+  const ready = await live.wait('ready');
+  assert.equal(ready.model, liveModel);
+  assert.equal(ready.config.maxCallSeconds, maxCallSeconds);
+  const setup = app.upstreams[0].sent.find(message => message.setup).setup;
+  assert.equal(setup.model, `models/${liveModel}`);
+  assert.equal(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Puck');
+  live.client.send(JSON.stringify({ type: 'hangup' }));
+  await live.wait('ended');
 });
 
 test('an HTTP write holds only its workspace lease and releases it before delivering the response', async t => {

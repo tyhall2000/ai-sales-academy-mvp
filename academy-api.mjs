@@ -18,7 +18,7 @@ const timestamp = () => new Date().toISOString();
 /** Account/workspace ownership and CSRF are enforced by the existing router.
  * This API never accepts a workspace/user ID and never accesses another workspace.
  */
-export function createAcademyApi({ getState, setState, persist, providerCall, createSession, publicSession, nextExercise, locked, isPracticeActive = () => false, authorizeAuthoring = async () => {} }) {
+export function createAcademyApi({ getState, setState, persist, providerCall, createSession, publicSession, nextExercise, locked, starterScenarios = STARTER_SCENARIOS, isPracticeActive = () => false, authorizeAuthoring = async () => {} }) {
   function snapshot(extra = {}) {
     const state = getState(), catalog = learning.learningCatalog();
     // Bookmark evidence and reported outcomes have one public location each.
@@ -34,7 +34,7 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     for (const key of ['completedLessons', 'totalLessons', 'completedCourses', 'totalCourses']) delete dashboard.totals[key];
     delete dashboard.recommendations.courseIds;
     dashboard.nextActions = dashboard.nextActions.filter(action => !['lesson', 'diagnostic'].includes(action.type)).map(({ courseId, lessonId, ...action }) => ({ ...action, ...(action.type === 'onboarding' ? { label: 'Set your practice preferences', reason: 'Choose the market and goals for your practice.' } : {}) }));
-    return { learning: visibleLearning, library: visibleLibrary, catalog: { ...catalog, notice: 'Practice feedback is provisional and limited to the supplied conversation. This is not a course provider or sales certification.', courses: [] }, dashboard, progress: library.progressSummary(state), bookmarks: library.feedbackBookmarks(state, state.sessions || []), starterScenarios: STARTER_SCENARIOS, ...extra };
+    return { learning: visibleLearning, library: visibleLibrary, catalog: { ...catalog, notice: 'Practice feedback is provisional and limited to the supplied conversation. This is not a course provider or sales certification.', courses: [] }, dashboard, progress: library.progressSummary(state), bookmarks: library.feedbackBookmarks(state, state.sessions || []), starterScenarios, ...extra };
   }
   function references(query) {
     return library.retrieveReferences(getState(), String(query ?? '').slice(0, 2000), { limit: 4, budget: 4000 });

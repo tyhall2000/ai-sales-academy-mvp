@@ -1,0 +1,107 @@
+import { randomUUID } from 'node:crypto';
+import { STARTER_SCENARIOS } from './academy-scenarios.mjs';
+import { LIVE_CONFIG } from './live.mjs';
+import { DEFAULT_MODEL, validateModel } from './provider.mjs';
+
+export const PLATFORM_STARTER_LIMIT = 32;
+export const PLATFORM_DAILY_REQUEST_LIMIT = 1000;
+export const PLATFORM_CALL_SECONDS = Object.freeze({ min: 30, max: 240 });
+
+export class PlatformAiSettingsError extends Error {
+  constructor(message, status = 400, code = 'INVALID_AI_SETTINGS') {
+    super(message);
+    this.name = 'PlatformAiSettingsError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function platformAiDefaults({ textModel } = {}) {
+  return {
+    textModel: validateModel(textModel) ? textModel : DEFAULT_MODEL,
+    liveModel: LIVE_CONFIG.defaultModel,
+    dailyLimit: 60,
+    maxCallSeconds: PLATFORM_CALL_SECONDS.max,
+    scenarios: structuredClone(STARTER_SCENARIOS).map(scenario => ({ ...scenario, summary: '', enabled: true })),
+  };
+}
+
+function object(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new PlatformAiSettingsError(`Enter ${label}.`);
+  }
+  return value;
+}
+
+function text(value, label, max, required = false) {
+  if (value === undefined && !required) return '';
+  if (typeof value !== 'string' || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)) {
+    throw new PlatformAiSettingsError(`Enter plain text for ${label}.`);
+  }
+  const result = value.trim();
+  if ((required && !result) || result.length > max) {
+    throw new PlatformAiSettingsError(`${label} must ${required ? 'contain at least one character and ' : ''}fit within ${max} characters.`);
+  }
+  return result;
+}
+
+function choice(value, options, label) {
+  if (!options.includes(value)) throw new PlatformAiSettingsError(`Choose a valid ${label}.`);
+  return value;
+}
+
+function integer(value, min, max, label) {
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new PlatformAiSettingsError(`${label} must be a whole number from ${min} to ${max}.`);
+  }
+  return value;
+}
+
+function validateScenario(input, index) {
+  const label = `scenario ${index + 1}`;
+  const scenario = object(input, label);
+  const context = object(scenario.context, `the context for ${label}`);
+  const buyerSettings = object(scenario.buyerSettings, `the buyer settings for ${label}`);
+  if (typeof scenario.enabled !== 'boolean') throw new PlatformAiSettingsError(`Choose whether to show ${label}.`);
+  const id = scenario.id === undefined ? randomUUID() : scenario.id;
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+    throw new PlatformAiSettingsError(`The identifier for ${label} is invalid.`);
+  }
+  return {
+    id,
+    title: text(scenario.title, `The title for ${label}`, 120, true),
+    summary: text(scenario.summary, `The summary for ${label}`, 240),
+    market: choice(scenario.market, ['b2b', 'b2c'], `market for ${label}`),
+    callType: choice(scenario.callType, ['cold', 'discovery'], `call type for ${label}`),
+    focusSkill: choice(scenario.focusSkill, ['opening', 'discovery', 'objections', 'next_step'], `focus skill for ${label}`),
+    context: {
+      offer: text(context.offer, `The offer for ${label}`, 600, true),
+      buyer: text(context.buyer, `The buyer for ${label}`, 400, true),
+      objective: text(context.objective, `The objective for ${label}`, 400, true),
+    },
+    buyerSettings: {
+      attitude: choice(buyerSettings.attitude, ['friendly', 'neutral', 'skeptical'], `buyer attitude for ${label}`),
+      difficulty: choice(buyerSettings.difficulty, ['beginner', 'intermediate', 'advanced'], `difficulty for ${label}`),
+      background: text(buyerSettings.background, `The buyer background for ${label}`, 1200),
+    },
+    enabled: scenario.enabled,
+  };
+}
+
+export function validatePlatformAiSettings(input) {
+  const settings = object(input, 'the AI settings');
+  if (!validateModel(settings.textModel)) throw new PlatformAiSettingsError('Choose a supported text model.');
+  if (!LIVE_CONFIG.models.some(model => model.id === settings.liveModel)) {
+    throw new PlatformAiSettingsError('Choose a supported live voice model.');
+  }
+  const dailyLimit = integer(settings.dailyLimit, 0, PLATFORM_DAILY_REQUEST_LIMIT, 'The shared daily request limit');
+  const maxCallSeconds = integer(settings.maxCallSeconds, PLATFORM_CALL_SECONDS.min, PLATFORM_CALL_SECONDS.max, 'The live call limit');
+  if (!Array.isArray(settings.scenarios) || settings.scenarios.length > PLATFORM_STARTER_LIMIT) {
+    throw new PlatformAiSettingsError(`Save up to ${PLATFORM_STARTER_LIMIT} default role-play scenarios.`);
+  }
+  const scenarios = settings.scenarios.map(validateScenario);
+  if (new Set(scenarios.map(scenario => scenario.id)).size !== scenarios.length) {
+    throw new PlatformAiSettingsError('Save distinct default role-play scenarios.');
+  }
+  return { textModel: settings.textModel, liveModel: settings.liveModel, dailyLimit, maxCallSeconds, scenarios };
+}

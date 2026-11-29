@@ -179,6 +179,14 @@ For rollback, pause new traffic and drain saves/calls first. **Supabase has now 
 
 The `/admin` console supports paginated account search, suspension and reinstatement, Academy access cancellation, session revocation, password-reset requests, prototype plan labels, permanent account/workspace deletion, and an audit trail. Suspension and cancellation revoke account sessions; open calls recheck access. Permanent deletion requires current-password reauthentication and the exact typed account confirmation, and is refused while the target workspace has an active editing/call lease. The owner cannot suspend or delete their own account through these actions.
 
+### AI controls and default scenarios
+
+From **Owner Dashboard → AI controls**, choose a supported Gemini text model for new text, coaching, and tool requests, and a Gemini Live model for new voice calls. Save the shared daily AI request limit and the maximum duration of new voice calls. The daily limit includes the demo workspace, resets at midnight UTC, and starts at 60. Set it to zero to pause new provider requests. The fixed sample walkthrough is available while AI is paused. Provider quotas still apply.
+
+The **Default role-play scenarios** section manages fictional templates in the Academy scenario builder. Add, edit, hide, remove, or restore the built-in templates. When learners save a template, their own copy is independent. Changes to the starter catalog apply the next time the app loads it. The role-play practice and sample walkthrough already saved in the owner demo are separate from this catalog.
+
+Settings saves require a verified owner session and record an audit entry. Reload the settings if another tab saved a newer version before you. The platform starts with the deployed model, quota, call duration, and built-in templates until the first owner save.
+
 There are **no paid subscriptions or billing integration**. Canceling access affects Academy access only; a plan label is descriptive prototype metadata, not proof of payment or a billing change. Owners cannot read plaintext passwords or use a master password. Password assistance sends the real reset flow only after email delivery is enabled.
 
 Production owner access uses the existing Google sign-in for the verified account selected by Ty. The server binds the role to that account's ID. For a new installation, assign an owner as follows:

@@ -53,6 +53,7 @@ export function createLiveManager({
   getApiKey, reserveRequest, getSession, getSystemInstruction, saveTurn, onStart, onEnd, publicSession,
   connectUpstream = (url) => new WebSocket(url, { maxPayload: 2 * 1024 * 1024, handshakeTimeout: 15000, followRedirects: false }),
   maxCallSeconds = LIVE_CONFIG.maxCallSeconds,
+  hostedModel,
   allowedOrigins,
   liveTicketStore,
   authorizeSession,
@@ -66,7 +67,7 @@ export function createLiveManager({
     if (active) throw new LiveError('LIVE_CALL_ACTIVE', 'Finish the current live call before starting another.');
     if (!getApiKey()) throw new LiveError('KEY_REQUIRED', 'Connect your AI key to start a live phone practice.');
     if (!session || session.mode !== 'live' || session.assessment || session.status !== 'active') throw new LiveError('LIVE_SESSION_UNAVAILABLE', 'Start or resume an unfinished live practice before connecting the phone call.');
-    const model = options.model ?? LIVE_CONFIG.defaultModel;
+    const model = hostedModel ?? options.model ?? LIVE_CONFIG.defaultModel;
     const voice = options.voice ?? 'Kore';
     if (!LIVE_CONFIG.models.some((entry) => entry.id === model)) throw new LiveError('INVALID_LIVE_MODEL', 'Choose one of the listed live audio models.', 400);
     if (!LIVE_CONFIG.voices.includes(voice)) throw new LiveError('INVALID_LIVE_VOICE', 'Choose one of the listed buyer voices.', 400);
@@ -81,7 +82,7 @@ export function createLiveManager({
       tickets.set(token, ticket);
     }
     if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(token)) throw new LiveError('LIVE_TICKET_UNAVAILABLE', 'The private call connection could not be prepared. Try again later.', 503);
-    return { ticket: token, websocketPath: `/api/live?ticket=${token}`, config: { ...LIVE_CONFIG, maxCallSeconds } };
+    return { ticket: token, websocketPath: `/api/live?ticket=${token}`, config: { ...LIVE_CONFIG, defaultModel: hostedModel ?? LIVE_CONFIG.defaultModel, maxCallSeconds } };
   }
 
   function deny(socket, status, reason = 'Connection rejected') {
@@ -105,6 +106,7 @@ export function createLiveManager({
         // Single-use credentials are consumed before any provider request.
         if (token) tickets.delete(token);
         if (!ticket || !Number.isFinite(ticket.expiresAt) || ticket.expiresAt <= Date.now() || !LIVE_CONFIG.models.some((entry) => entry.id === ticket.model) || !LIVE_CONFIG.voices.includes(ticket.voice)) return deny(socket, 401);
+        if (hostedModel && ticket.model !== hostedModel) return deny(socket, 409, 'A new call connection is required');
         if (active) return deny(socket, 409);
         const session = getSession(ticket.sessionId);
         if (!session || session.mode !== 'live' || session.assessment || session.status !== 'active') return deny(socket, 409);
