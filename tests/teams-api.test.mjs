@@ -438,3 +438,21 @@ test('adaptive team practice takes focus from server-observed progress, pins ret
   const objection = await request({ requestId: 'objection-remains-on-topic', adaptiveFocus: true });
   assert.equal(objection.body.session.focusSkill, 'objections');
 });
+
+test('team owners and managers can turn off outside-AI prompts for company library content, enforced on the server', async () => {
+  const f = scopedTeamFixture();
+  const created = await f.route('/objections', { title: 'Status quo', statement: 'We already have a vendor.', responses: [] });
+  const id = created.body.result.id;
+  const allowed = await f.route(`/objections/${id}/prompt`, { target: 'chatgpt', purpose: 'coach' });
+  assert.equal(allowed.status, 200); assert.match(allowed.body.result.prompt, /We already have a vendor/);
+  const off = await f.route('/policy', { externalPrompts: false }, 'PUT');
+  assert.equal(off.body.library.policy.externalPrompts, false);
+  await assert.rejects(f.route(`/objections/${id}/prompt`, { target: 'chatgpt', purpose: 'coach' }), error => error.status === 403 && error.code === 'TEAM_EXTERNAL_PROMPTS_OFF');
+  await assert.rejects(f.route('/policy', { externalPrompts: 'no' }, 'PUT'), error => error.status === 400);
+  f.setRole('learner');
+  await assert.rejects(f.route('/policy', { externalPrompts: true }, 'PUT'), error => error.status === 403);
+  await assert.rejects(f.route(`/objections/${id}/prompt`, { target: 'chatgpt', purpose: 'coach' }), error => error.status === 403);
+  f.setRole('manager');
+  assert.equal((await f.route('/policy', { externalPrompts: true }, 'PUT')).body.library.policy.externalPrompts, true);
+  assert.equal(f.providerCalls, 0);
+});

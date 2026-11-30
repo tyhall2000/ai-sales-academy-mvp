@@ -415,3 +415,29 @@ Retail is the first practice track beyond sales calls. It covers sales associate
 - **Demo workspace:** now includes three retail scenarios in a "Retail floor" folder alongside the sales example. An existing saved demo receives them once (`demoSets`). Personal accounts still start empty and show only what each person saves.
 - **Row actions menu:** scenario and objection rows replace the folder dropdown with a "⋯" More actions menu (Edit settings, Move to folder, Delete). It closes on Escape or an outside click and returns focus to its button.
 - **Tests:** 2 more in `tests/retail-track.test.mjs`. The menu was checked in the local preview: open, Escape, move to a folder and back, and edit.
+
+## "Get a prompt for your AI" in the Objection map (30 November 2026, branch `ai-prompt-export`)
+
+- **What it does:** on any saved objection, learners choose ChatGPT, Claude, Gemini or Microsoft Copilot, and either "help me understand and answer it" or "role-play the customer". The app builds a ready-to-paste prompt from the objection, its linked offer and buyer, the approaches already tried, and optional notes. **No AI is called, and no minutes are used.**
+- **How it's formatted:** `ai-prompts.mjs` follows each provider's published guidance, reviewed 30 November 2026:
+  - **OpenAI:** result first, delimited context, boundaries, each instruction stated once.
+  - **Anthropic:** role, XML-tagged context and instructions, reasons for rules, explicit conciseness.
+  - **Google:** persona, task, context and format, with clear delimiters and the question after the context.
+  - **Microsoft:** goal, context, expectations, then sources last.
+
+  Every prompt keeps honesty boundaries (no pressure, no invented proof) and marks the learner's context as information, not instructions.
+- **Privacy:** a privacy reminder is always shown before copying ("will leave AI Sales Academy; remove names, contact details, anything confidential"). Simple warnings flag email addresses, phone or account numbers, and "confidential" or "internal only" wording.
+- **Copy, not a link:** "Copy prompt" copies the text. "Open ChatGPT", "Open Claude" and so on link to each site's home page only; the prompt is never put in a URL.
+- **Paste the answer back:** a suggestion can be saved as a response approach (up to 1,500 characters, up to 8 per objection). It is stored and shown as plain text, and stays untrusted practice data whenever it reaches the in-app AI.
+- **Company library control:** owners and managers can turn this off for their company library with the "Allow prompts for outside AI assistants" checkbox in the shared library view. The setting is stored as `policy.externalPrompts` inside the team library JSON, so no database migration is needed. The server refuses prompt requests for that library while it's off (`TEAM_EXTERNAL_PROMPTS_OFF`), and learners can't reach the team library or this setting. Team assignments don't offer prompt export at all yet. Nothing stops a person copying text they can see by hand; the setting only removes the app's own export path.
+- **Tests:** `tests/ai-prompts.test.mjs` (6) covers:
+  - each format;
+  - context and boundaries;
+  - retail role-play;
+  - input bounds;
+  - privacy warnings;
+  - the route making no provider call.
+
+  `tests/teams-api.test.mjs` adds 1 test covering the policy, its enforcement and learner denial.
+- **Checked in the local preview:** creating a Claude prompt with notes, a real-click copy ("Prompt copied"), and saving an answer back as plain text. The test approach was removed afterwards.
+- **Not verified:** pasting into the outside assistants themselves, and the team setting with real hosted accounts.

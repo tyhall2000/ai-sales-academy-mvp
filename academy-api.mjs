@@ -3,6 +3,8 @@ import * as learning from './academy-learning.mjs';
 import * as library from './academy-library.mjs';
 import { STARTER_SCENARIOS, scenarioGenerationRequest, referenceContext, offerReviewRequest, callAnalysisRequest } from './academy-scenarios.mjs';
 import { ProviderError } from './provider.mjs';
+import { buildObjectionPrompt, PromptError } from './ai-prompts.mjs';
+import { MARKETS, callTypeFits } from './practice-tracks.mjs';
 
 export class AcademyApiError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -165,6 +167,18 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
       return { status: 200, body: snapshot({ result: outcome.result }) };
     });
   }
+  // Builds a prompt the learner copies to an outside assistant. No AI call, nothing saved, no minutes used.
+  function objectionPrompt(itemId, body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'ACADEMY_INVALID_INPUT', 'Choose an assistant and what you need.');
+    const state = getState(), saved = library.libraryOf(state);
+    const objection = library.getLibraryItem(state, 'objections', itemId);
+    const offer = saved.offers.find(item => item.id === objection.offerId), buyer = saved.buyers.find(item => item.id === objection.buyerId);
+    const company = buyer ? saved.companies.find(item => item.id === buyer.companyId) : null;
+    const market = MARKETS.includes(body.market) ? body.market : state.academyLearning?.onboarding?.market || 'b2b';
+    const callType = typeof body.callType === 'string' && callTypeFits(market, body.callType) ? body.callType : undefined;
+    try { return { status: 200, body: { result: buildObjectionPrompt({ target: body.target, purpose: body.purpose, notes: body.notes, objection, offer, buyer, company, market, callType }) } }; }
+    catch (error) { if (error instanceof PromptError) fail(error.status, error.code, error.message); throw error; }
+  }
   async function handle({ pathname, method, body = {}, query = new URLSearchParams() }) {
     if (pathname === '/api/academy' && method === 'GET') return { status: 200, body: snapshot() };
     if (pathname === '/api/academy/references/search' && method === 'GET') {
@@ -188,13 +202,14 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     }
     if (scenario && scenario[2] === 'practice' && method === 'POST') return practice(body, library.scenarioForPractice(getState(), scenario[1]));
     if (scenario && !scenario[2] && method === 'DELETE') return commit(library.deleteLibraryItem(getState(), 'scenarios', scenario[1]));
-    const item = /^\/api\/academy\/(offers|companies|buyers|calls|objections|folders)(?:\/([a-zA-Z0-9_-]+))?(?:\/(refine|analyze|practice))?$/.exec(pathname);
+    const item = /^\/api\/academy\/(offers|companies|buyers|calls|objections|folders)(?:\/([a-zA-Z0-9_-]+))?(?:\/(refine|analyze|practice|prompt))?$/.exec(pathname);
     if (item) {
       const [, area, itemId, action] = item, key = area === 'calls' ? 'callSources' : area;
       if (!itemId && method === 'POST') return commit(library.saveLibraryItem(getState(), key, body, timestamp()));
       if (itemId && !action && method === 'DELETE') return commit(library.deleteLibraryItem(getState(), key, itemId));
       if (itemId && !action && method === 'GET') return { status: 200, body: { result: library.getLibraryItem(getState(), key, itemId) } };
       if (itemId && action === 'practice' && area === 'objections' && method === 'POST') return practice(body, library.objectionForPractice(getState(), itemId, body));
+      if (itemId && action === 'prompt' && area === 'objections' && method === 'POST') return objectionPrompt(itemId, body);
       if (itemId && method === 'POST' && ((area === 'offers' && action === 'refine') || (area === 'calls' && action === 'analyze'))) return analyzeItem(key, itemId, body);
     }
     if (pathname === '/api/academy/references' && method === 'POST') return commit(library.saveReference(getState(), body, timestamp()));

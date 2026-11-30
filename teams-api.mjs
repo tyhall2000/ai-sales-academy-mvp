@@ -95,6 +95,13 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     suffix = suffix.replace(/^\/callSources(?=\/|$)/, '/calls');
     const saved = await teams.library(actor, teamId);
     if (!suffix && method === 'GET') return { status: 200, body: { library: saved.library, revision: saved.revision } };
+    // Owners and managers (the only roles that reach the team library) decide whether its content may be turned into prompts for outside AI assistants.
+    if (suffix === '/policy' && method === 'PUT') {
+      if (!body || typeof body !== 'object' || typeof body.externalPrompts !== 'boolean') fail(400, 'TEAM_INVALID_INPUT', 'Choose whether prompts for outside AI assistants are allowed.');
+      const result = await teams.replaceLibrary(actor, teamId, { library: { ...saved.library, policy: { externalPrompts: body.externalPrompts } }, operations: saved.operations, revision: saved.revision });
+      return { status: 200, body: { library: result.library, revision: result.revision } };
+    }
+    if (/^\/objections\/[A-Za-z0-9_-]+\/prompt$/.test(suffix) && saved.library.policy?.externalPrompts === false) fail(403, 'TEAM_EXTERNAL_PROMPTS_OFF', 'Your team has turned off prompts for outside AI assistants for company library content.');
     if (!/^\/(offers|companies|buyers|calls|objections|folders|scenarios|references)(?:\/|$)/.test(suffix)) fail(404, 'TEAM_NOT_FOUND', 'Choose a supported shared library action.');
     const assign = /^\/(scenarios|objections)\/([A-Za-z0-9_-]+)\/assign$/.exec(suffix);
     if (assign && method === 'POST') {

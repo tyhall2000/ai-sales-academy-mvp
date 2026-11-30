@@ -337,3 +337,18 @@
 .ws-starter-group { margin-top:var(--space-3); }
 .ws-starter-group > summary { cursor:pointer; font-size:var(--text-small); font-weight:600; color:var(--ink-body); padding:var(--space-2) 0; }
 .ws-starter-group > .ws-starter-grid { margin-top:var(--space-2); }
+
+/* ---- Get a prompt for your AI ---- */
+.ws-ai-prompt { margin-top:var(--space-5); padding:var(--space-4); border:1px solid var(--line); border-radius:var(--radius); background:var(--surface-raised, var(--surface)); }
+.ws-ai-prompt > summary { cursor:pointer; font-weight:600; color:var(--ink); }
+.ws-ai-prompt[open] > summary { margin-bottom:var(--space-3); }
+.ws-radio-group { display:flex; flex-wrap:wrap; gap:var(--space-2); margin:0 0 var(--space-3); padding:0; border:0; }
+.ws-radio-group legend { width:100%; margin-bottom:var(--space-2); font-size:var(--text-small); font-weight:600; color:var(--ink-body); }
+.ws-radio { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface); font-size:var(--text-small); cursor:pointer; }
+.ws-radio:has(input:checked) { border-color:var(--a-30); background:var(--a-10); color:var(--ink-accent); }
+.ws-privacy { margin:var(--space-3) 0; padding:var(--space-3); border-left:3px solid var(--a-40); background:var(--a-05); font-size:var(--text-small); line-height:1.5; color:var(--ink-body); }
+.ws-prompt-result { margin-top:var(--space-4); }
+.ws-prompt-result textarea { width:100%; font-family:var(--font-mono, ui-monospace, Menlo, monospace); font-size:12px; line-height:1.5; }
+.ws-prompt-answer { margin-top:var(--space-4); padding-top:var(--space-4); border-top:1px solid var(--line-quiet); }
+.ws-prompt-answer h4 { margin:0 0 var(--space-1); }
+.ws-scope-policy { display:inline-flex; align-items:center; gap:6px; margin-left:auto; font-size:11px; color:var(--ink-muted); }

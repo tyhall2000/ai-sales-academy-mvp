@@ -52,7 +52,7 @@ function timestamp(value, fallback) {
 }
 function base(existing, at) { return { id: existing?.id || randomUUID(), createdAt: existing?.createdAt || at, updatedAt: at }; }
 function fullState(state) { return object(state, 'The private Academy workspace'); }
-function libraryOf(state) { return normalizeAcademyLibrary(fullState(state).academyLibrary); }
+export function libraryOf(state) { return normalizeAcademyLibrary(fullState(state).academyLibrary); }
 function saved(state, library, result) {
   if (Buffer.byteLength(JSON.stringify(library), 'utf8') > 2_000_000) fail(409, 'ACADEMY_STORAGE_LIMIT', 'This workspace library has reached its prototype storage limit. Remove an old call source or saved item before saving more. Existing items were kept.');
   return { state: { ...state, academyLibrary: library }, result: clone(result) };
@@ -73,7 +73,7 @@ function without(state, key, selectedId) {
   return saved(state, { ...library, [key]: library[key].filter(item => item.id !== chosen) }, { deleted: true, id: chosen });
 }
 
-export function createAcademyLibrary() { return { version: 2, scenarios: [], references: [], progressEntries: [], feedbackBookmarks: [], offers: [], companies: [], buyers: [], callSources: [], objections: [], folders: [] }; }
+export function createAcademyLibrary() { return { version: 2, scenarios: [], references: [], progressEntries: [], feedbackBookmarks: [], offers: [], companies: [], buyers: [], callSources: [], objections: [], folders: [], policy: { externalPrompts: true } }; }
 
 function scenarioRecord(input, existing, at) {
   object(input, 'The scenario');
@@ -243,6 +243,8 @@ export function normalizeAcademyLibrary(value) {
       } catch (error) { if (!(error instanceof AcademyLibraryError)) throw error; }
     }
   }
+  // Team owners and managers can turn off "Get a prompt for your AI" for their company library.
+  if (value.policy && typeof value.policy === 'object' && typeof value.policy.externalPrompts === 'boolean') library.policy = { externalPrompts: value.policy.externalPrompts };
   const folderIds = new Set(library.folders.map(item => item.id));
   for (const key of ['scenarios', 'objections']) for (const item of library[key]) if (item.folderId && !folderIds.has(item.folderId)) delete item.folderId;
   return library;
