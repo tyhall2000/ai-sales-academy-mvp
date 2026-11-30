@@ -95,7 +95,7 @@ Each +100-minute upgrade at $30 costs $8–$12 to deliver.
 - **Who approves purchases:** each business decides. A workspace setting names the billing approver. It defaults to the team owner, who can assign it to another member.
 - **Payment provider:** Stripe or Whop. Recommendation: **Stripe** (see the comparison below).
 - **Free trial:** wanted, but not yet decided. The cost estimate is below.
-- **Text practice:** count it against minutes only if it costs money. It does cost money, though little, so it should count. The proposal is below.
+- **Text practice:** it costs money, so it counts against the allowance. It is charged by actual AI cost, converted to seconds at the voice rate (see below).
 
 ## Text practice cost (estimated 30 November 2026)
 
@@ -107,11 +107,33 @@ Measured from the app's real prompts, a typical 8-reply text practice uses about
 | Google Gemini 3.8 Flash: $0.75 / $3.75 (reported introductory price) | about $0.02 |
 | Google Gemini 3.5 Flash-Lite: $0.30 / $2.50 | about $0.01 |
 
-**Proposal:**
-- One text practice, including its feedback, counts as **1 minute** of allowance. At the $0.08 planning rate that covers `gpt-6-sol` with room for retries.
-- The AI tools (SOPs, scripts, call plans, offer and objection help) use the same rule, at 1 minute per generated draft or review.
+**Proposal (revised): charge text by actual AI cost, converted to seconds.**
 
-The alternative is a separate daily cap on text use, so voice minutes aren't touched.
+A flat "1 minute per text practice" overcharges cheaper models. Instead:
+
+1. **Meter the real tokens on every AI request.** The providers report them with each response: input, cached input, output, and reasoning ("thinking") output. `provider.mjs` already records input and output tokens. It also needs cached and thinking tokens.
+2. **Price them** with a server-side price table per model. The owner can update the table when providers change their prices.
+3. **Convert the cost to seconds at the voice rate:** 1 minute of allowance = $0.08 of AI cost, so 1 second = $0.00133. Round up to the whole second for each request, with a small minimum of 2 seconds per request.
+4. **Deduct from the same pool as voice minutes,** which are already metered per second.
+5. **Show users the effect:** an estimate before they start ("about 15–40 seconds of your allowance"), and the actual seconds used afterwards.
+
+Text then costs the same margin as voice, and cheaper engines cost users less.
+
+Typical 8-reply text practice with feedback (about 13,700 input and 2,000 output tokens):
+
+| Engine | AI cost | Allowance used |
+|---|---:|---:|
+| OpenAI `gpt-6-sol`, no prompt caching | $0.048 | about 36 seconds |
+| OpenAI `gpt-6-sol`, with prompt caching (cached input is $0.20/M vs $2/M; most of each request repeats the previous one) | about $0.026 | about 20 seconds |
+| OpenAI `gpt-6-sol`, 12 replies, no caching | about $0.073 | about 55 seconds |
+| Gemini 3.8 Flash | $0.018 | about 13 seconds |
+| Gemini 3.5 Flash-Lite | $0.009 | about 7 seconds |
+
+Reasoning tokens add to these: for example, 3,000 extra on `gpt-6-sol` feedback is about $0.03, or about 23 seconds. On a 200-minute plan, that is roughly 330–600 OpenAI text practices, or 900+ on Gemini Flash.
+
+**Why not price per typed word?** The learner's own words are a small share of the cost, about 200 of 13,700 input tokens in the example. Most of it is the instructions and conversation history that are re-sent with every reply, plus the written feedback. Real token metering is fairer and harder to game.
+
+The AI tools (SOPs, scripts, call plans, offer and objection help) use the same metering.
 
 ## Voice cost check
 
@@ -144,5 +166,5 @@ Both providers' fees come from third-party and vendor pages. Confirm on [Stripe'
 ## Open decisions
 
 - Free trial: length and allowance (for example, 7 days and 25 minutes), and whether a card is required up front.
-- Text and tool use: confirm the "1 minute each" rule, or choose a separate daily cap.
+- Text and tool use: confirm the $0.08-per-minute conversion rate, the 2-second minimum per request, and whether text should cost less than voice (a lower rate than $0.08).
 - Overage price, for example a 100-minute pack per workspace at the $30 upgrade rate.
