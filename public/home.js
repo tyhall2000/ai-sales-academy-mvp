@@ -56,21 +56,57 @@
     } catch (err) { teams.error = err?.message || 'Team practice could not be loaded.'; teams.loaded = true; }
     finally { teams.loading = false; if (core.getState().view === 'home') render(); }
   }
+  // What the learner practises for. It decides which pages they see; student pages also need student access.
+  let choosing = false, saving = false, chooseError = '';
+  const EXPERIENCES = [['sales', 'Sales conversations', 'Cold and discovery calls, retail and customer service, objections, offers and scripts'], ['student', 'Interviews & presentations', 'Job, internship and program interviews, presentation rehearsals and Q&A'], ['both', 'Both', 'Every practice area']];
+  function experiencePanel() {
+    const state = core.getState(), access = state.studentAccess || {};
+    const current = state.experience;
+    if (current && !choosing) {
+      const label = EXPERIENCES.find(([id]) => id === current)?.[1] || '';
+      return `<p class="home-experience-line">Showing pages for: <strong>${h(label)}</strong> <button type="button" class="text-button" data-home-experience="change">Change</button></p>`;
+    }
+    return `<section class="panel home-experience" aria-labelledby="home-experience-title"><h2 id="home-experience-title">What are you practising for?</h2><p>This sets which pages you see. You can change it any time here on Home.</p>
+      <div class="home-experience-options" role="group" aria-labelledby="home-experience-title">${EXPERIENCES.map(([id, label, detail]) => `<button type="button" class="studio-choice-card" data-home-experience="${id}" aria-pressed="${current === id}"${saving ? ' disabled' : ''}><strong>${h(label)}</strong><span>${h(detail)}</span></button>`).join('')}</div>
+      ${access.enabled === false && access.source === 'switch' ? '<p class="home-experience-note">Interview and presentation practice is turned off for this account by the Academy owner.</p>' : ''}
+      ${chooseError ? `<p class="inline-error" role="alert">${h(chooseError)}</p>` : ''}${current ? '<button type="button" class="text-button" data-home-experience="cancel">Keep my current choice</button>' : ''}</section>`;
+  }
+  async function chooseExperience(experience) {
+    saving = true; chooseError = ''; render();
+    try {
+      const result = await core.api('/api/academy/experience', { method: 'PUT', body: { experience } });
+      const state = core.getState(); state.experience = result.experience; state.studentAccess = result.studentAccess; choosing = false;
+      window.AcademyNavigation?.refresh?.();
+    } catch (err) { chooseError = err.message || 'That choice could not be saved.'; }
+    saving = false; if (core.getState().view === 'home') render();
+  }
+  function studentPanel() {
+    return `<section class="panel home-panel home-next"><div class="home-panel-head"><h2>Interviews &amp; presentations</h2></div><p class="home-student-copy">Rehearse with an AI interviewer, present to an AI professor or investor for a critique against your rubric, or practise the Q&amp;A.</p><div class="home-student-actions">${link('/prep/interview', 'Interview practice', true)}${link('/prep/presentation', 'Presentation rehearsal')}</div></section>`;
+  }
   function render() {
     const state = core.getState(), snap = snapshot(), d = snap.dashboard || {}, library = snap.library || {}, resume = state.activeSession;
     const totals = d.totals || {}, week = d.week || {}, score = d.practiceScore || {}, goal = Math.max(1, Number(week.goal) || 3), done = Number(week.completedCalls) || 0, streak = Number(d.streak?.currentDays) || 0;
-    $('home-content').innerHTML = `<div class="home-tiles">${
+    const studentFirst = state.experience === 'student' && state.studentAccess?.enabled !== false;
+    const showStudent = state.studentAccess?.enabled !== false && state.experience !== 'sales' && window.AcademyLearning?.getAccess?.().canAuthor !== false;
+    $('home-content').innerHTML = `${experiencePanel()}<div class="home-tiles">${
       tile('Calls this week', `${done}<span> / ${goal}</span>`, streak ? `${streak}-day streak` : 'Weekly goal from your preferences', `<div class="home-track"><span style="width:${Math.min(100, Math.round(done / goal * 100))}%"></span></div>`)}${
       tile('Practice calls reviewed', String(Number(totals.completedCalls) || 0), `${Number(totals.observedCalls) || 0} with usable skill evidence`)}${
       tile('Voice practice time', minutes(totals.practiceMinutes), totals.practiceMinutes === null || totals.practiceMinutes === undefined ? 'Measured on voice calls only' : `Across ${Number(totals.measuredVoiceCalls) || 0} measured voice ${totals.measuredVoiceCalls === 1 ? 'call' : 'calls'}`)}${
       tile('Practice score', score.score === null || score.score === undefined ? '—' : `${score.score}<span> / 100</span>`, score.score === null || score.score === undefined ? `Needs all four skills observed (${Number(score.observedSkills) || 0} of 4 so far)` : `${score.evidenceLevel === 'limited' ? 'Limited evidence' : 'Evidence forming'} · a practice rubric, not a revenue forecast`)}
-    </div><div class="home-grid"><div class="home-col">${next(d, resume)}${activity(d.timeSeries)}${libraryPanel(library)}</div><div class="home-col">${skills(d.readiness)}${recent()}</div>${teamPanel()}</div>`;
+    </div><div class="home-grid"><div class="home-col">${studentFirst ? `${resume ? next(d, resume) : ''}${studentPanel()}${activity(d.timeSeries)}` : `${next(d, resume)}${showStudent ? studentPanel() : ''}${activity(d.timeSeries)}${libraryPanel(library)}`}</div><div class="home-col">${skills(d.readiness)}${recent()}</div>${teamPanel()}</div>`;
     loadTeams();
   }
   $('home-view').addEventListener('click', event => {
     const call = event.target.closest('[data-home-call]');
     if (call) { core.openSession(call.dataset.homeCall).catch(err => core.notice(err.message, true)); return; }
     if (event.target.closest('#home-resume')) window.AcademyNavigation?.navigate('/practice/call');
+    const pick = event.target.closest('[data-home-experience]');
+    if (pick && !pick.disabled) {
+      const value = pick.dataset.homeExperience;
+      if (value === 'change') { choosing = true; render(); document.querySelector('[data-home-experience][aria-pressed="true"]')?.focus(); }
+      else if (value === 'cancel') { choosing = false; render(); }
+      else chooseExperience(value);
+    }
   });
   core.addViews({ home: 'Home' });
   window.AcademyHome = Object.freeze({ render });

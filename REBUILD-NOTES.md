@@ -694,3 +694,99 @@ stopped):
 - a real .pptx exported from PowerPoint, Keynote or Google Slides (the test
   builds a minimal deck);
 - PDF materials, which use the existing Gemini PDF extraction.
+
+## Student access and presentation rehearsal (30 November 2026, branch `student-practice`)
+
+### Student access
+
+`student-access.mjs` decides, on the server, who can use interview practice
+and presentation rehearsal:
+
+- **Always on:** the platform owner, the owner's demo workspace, and the
+  local app.
+- **Owner switch:** set per account in the Owner Dashboard's account policy
+  ("Student practice": Automatic, On or Off). It is stored in the existing
+  policy JSON, so there is no schema change. Off wins over everything below.
+  The switch can't be set on teams yet.
+- **Verified school email:** `.edu`, `.edu.xx`, `.ac.xx`, `.k12.xx.us` or
+  `.sch.xx`.
+- **The learner's own choice:** "Interviews & presentations" or "Both" on
+  Home.
+
+**Home asks "What are you practising for?"** The answer (`experience` in the
+workspace JSON) also decides which pages are shown:
+
+- *Student:* Home, Interviews & presentations, Review and Team.
+- *Sales:* hides the student pages.
+- *Both:* shows everything.
+
+A student's current interview or Q&A appears under the student group.
+Sessions and rehearsals are refused with `STUDENT_ACCESS_REQUIRED` without
+access. This choice stands in for student plans until billing exists.
+
+### Presentation rehearsal
+
+Presentation rehearsal has two modes on the page: **Full rehearsal** and
+**Q&A only**.
+
+1. **Set up:** the topic, the audience (professors or examiners, investors,
+   judges, industry experts, classmates; more than one allowed), slides or
+   notes (up to 3), the professor's rubric or guidelines (up to 2 documents
+   of the new "Rubric or guidelines" kind, or pasted text), and a time limit.
+2. **Present:** the AI stays silent. The browser records parts of up to 55
+   seconds; each part is transcribed through the existing Gemini
+   transcription and not stored. A timer shows the time limit and turns red
+   when over. The learner can pause, or type or paste the presentation
+   instead.
+3. **Check what you said:** an editable transcript, with the length, words,
+   words a minute (voice only) and filler words.
+4. **Critique:** in structured JSON. It uses the supplied rubric's own
+   criteria and wording, at levels (strong, solid, developing, missing, not
+   shown); marks and grades are explicitly forbidden. It covers evidence,
+   what worked, what to improve first with examples, notes slide by slide,
+   and likely questions. It downloads as Word.
+5. **Q&A:** by voice or text, as a `presentation`/`qa` session. The panel
+   receives the slides, what was said and the likely questions. When
+   classmates are in the audience, they sometimes ask simpler questions.
+
+Rehearsals are stored in the workspace JSON (`rehearsals`, the last 20). The
+rubric, slides and transcript are inside delimited blocks with the
+delimiters removed from the learner's text.
+
+### HeyGen
+
+Researched and recorded in PRODUCT-DIRECTION.md as planned. Nothing is
+connected.
+
+### Tested
+
+- Full suite: 397 total, 392 passed, 5 skipped.
+- New `tests/student-access.test.mjs`: the rules, plus hosted enforcement for
+  a non-student, the student choice, the owner switch set to off, and the
+  owner.
+- New `tests/rehearsal.test.mjs`: delivery facts, transcription, a
+  correction, a critique against an uploaded rubric (including the delimiter
+  hardening), the Q&A hand-off and its prompt, listing and deletion.
+
+### Checked in the browser (canned-AI copy, port 4319, now stopped)
+
+- the Home chooser and how each choice changes the sidebar;
+- the sales choice redirecting away from the student pages;
+- a voice rehearsal with a simulated microphone (a generated tone): one part
+  captured, the transcript and stats shown;
+- the critique view;
+- the Word download (intercepted, not saved);
+- the text Q&A with the panel and audience;
+- the phone layout.
+
+### Not verified
+
+- a real microphone and a real spoken presentation longer than one part;
+- real Gemini critiques;
+- the Owner Dashboard switch on the hosted site (it needs the hosted owner
+  sign-in);
+- Safari's recording format (`audio/mp4`).
+
+Transcription of rehearsal parts uses the request budget like other
+transcription. It is not yet metered into the minutes ledger, the same as
+existing transcription.

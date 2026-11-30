@@ -365,6 +365,8 @@ async function bootstrap() {
     state.account = result.account || null;
     state.accountAccess = result.accountAccess || null;
     state.workspaceAccess = result.workspaceAccess || null;
+    state.experience = result.experience || null;
+    state.studentAccess = result.studentAccess || { enabled: !state.hosted, source: state.hosted ? 'none' : 'local' };
     settingsChanged(result.settings);
     renderAccount();
     configureHostedCopy();

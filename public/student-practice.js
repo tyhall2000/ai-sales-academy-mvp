@@ -18,8 +18,8 @@
       kinds: ['job_description', 'resume'],
     },
     presentation: {
-      eyebrow: 'Interviews & presentations', title: 'Presentation Q&A',
-      lead: 'Practise the questions after your presentation. Upload your slides or notes, and an AI expert in your field asks what a knowledgeable audience would ask.',
+      eyebrow: 'Interviews & presentations', title: 'Presentation rehearsal',
+      lead: 'Present to an AI professor, investor or panel, get a critique against your rubric, then practise the Q&A. Or go straight to the questions.',
       noun: 'Q&A', start: 'Start voice Q&A',
       kinds: ['presentation'],
     },
@@ -37,7 +37,7 @@
   const LEVELS = [['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']];
   const blank = () => ({ callType: 'job', role: '', organisation: '', topic: '', audience: AUDIENCES[0], notes: '', documentIds: [], attitude: 'neutral', difficulty: 'intermediate' });
   const forms = { interview: blank(), presentation: { ...blank(), callType: 'qa' } };
-  let track = 'interview', docs = null, busy = false, error = '', notice = '';
+  let track = 'interview', docs = null, busy = false, error = '', notice = '', presentationMode = 'rehearsal';
 
   const form = () => forms[track];
   const kindLabel = { job_description: 'Job or program description', resume: 'Resume', presentation: 'Presentation', sop: 'SOP', script: 'Script', call_plan: 'Call plan', offer: 'Offer', playbook: 'Playbook' };
@@ -90,7 +90,13 @@
     document.getElementById('student-title').textContent = info.title;
     document.getElementById('student-lead').textContent = info.lead;
     const ready = interview ? f.role.trim().length > 1 : f.topic.trim().length > 1;
-    content.innerHTML = `<div class="panel sx-setup">
+    const modes = interview ? '' : `<div class="studio-modes sx-modes" role="tablist" aria-label="Presentation practice">${[['rehearsal', 'Full rehearsal', 'Present, get a critique, then Q&A'], ['qa', 'Q&A only', 'Jump straight to the questions']].map(([id, label, hint]) => `<button type="button" role="tab" data-sx="mode" data-value="${id}" aria-selected="${presentationMode === id}" tabindex="${presentationMode === id ? 0 : -1}"><strong>${h(label)}</strong><span>${h(hint)}</span></button>`).join('')}</div>`;
+    if (!interview && presentationMode === 'rehearsal') {
+      content.innerHTML = `${modes}<div id="rehearsal-root"></div>`;
+      window.AcademyRehearsal?.mount(document.getElementById('rehearsal-root'));
+      return;
+    }
+    content.innerHTML = `${modes}<div class="panel sx-setup">
       ${interview ? `<div class="studio-step"><p class="studio-step-label">1. What are you preparing for?</p><div class="sx-choice" role="group" aria-label="Interview type">${INTERVIEW_TYPES.map(([id, label, hint]) => `<button type="button" class="studio-choice-card" data-sx="callType" data-value="${id}" aria-pressed="${f.callType === id}"><strong>${h(label)}</strong><span>${h(hint)}</span></button>`).join('')}</div></div>
       <div class="studio-step"><p class="studio-step-label">2. The role or program</p><div class="sx-fields">
         <div class="field"><label for="sx-role">${f.callType === 'program' ? 'Program, school or scholarship' : 'Role or position'}</label><input id="sx-role" maxlength="160" value="${h(f.role)}" placeholder="${f.callType === 'program' ? 'e.g. BSc Computer Science, Honors College' : f.callType === 'internship' ? 'e.g. Summer marketing intern' : 'e.g. Junior account manager'}"></div>
@@ -100,7 +106,7 @@
       <div class="studio-step"><p class="studio-step-label">3. Your materials <span class="field-optional">recommended</span></p>
         <p class="sx-help">${interview ? 'Choose the job or program description and your resume, so the interviewer asks about this role and your real experience.' : 'Choose your slides or notes, so the questions are about what you actually presented.'} Select up to ${MAX_DOCS}.</p>
         ${docList()}
-        <div class="sx-upload"><label class="button button-secondary sx-upload-button"><input type="file" id="sx-file" accept=".docx,.pptx,.pdf,.txt,.md,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden${busy ? ' disabled' : ''}>Upload ${interview ? 'a description or resume' : 'slides or notes'}</label><span class="sx-hint">Word, PowerPoint, PDF or text, up to 3 MB. Only the text is kept, in Offers &amp; scripts → Your documents.</span></div>
+        <div class="sx-upload"><label class="button button-secondary sx-upload-button"><input type="file" id="sx-file" accept=".docx,.pptx,.pdf,.txt,.md,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden${busy ? ' disabled' : ''}>Upload ${interview ? 'a description or resume' : 'slides or notes'}</label><span class="sx-hint">Word, PowerPoint, PDF or text, up to 3 MB. Only the text is kept, as one of your saved documents.</span></div>
         <div class="field"><label for="sx-notes">Or paste notes <span class="field-optional">optional</span></label><textarea id="sx-notes" rows="4" maxlength="6000" placeholder="${interview ? 'Key points from the job posting, your strongest examples, anything you want them to ask about…' : 'Your main claims, data and sources, or the parts you expect to be challenged on…'}">${h(f.notes)}</textarea></div>
         <p class="ws-privacy" role="note"><strong>Privacy:</strong> your materials are sent to the AI provider to run this practice. Leave out contact details, ID numbers and anything you would not want shared.</p>
       </div>
@@ -171,6 +177,7 @@
     const button = event.target.closest('[data-sx]'); if (!button || button.disabled) return;
     const f = form(), action = button.dataset.sx, value = button.dataset.value;
     if (action === 'start') { start(value); return; }
+    if (action === 'mode') { presentationMode = value === 'qa' ? 'qa' : 'rehearsal'; error = ''; notice = ''; render(); content.querySelector(`[data-sx="mode"][data-value="${presentationMode}"]`)?.focus(); return; }
     if (action === 'doc') { f.documentIds = f.documentIds.includes(value) ? f.documentIds.filter((id) => id !== value) : [...f.documentIds, value].slice(0, MAX_DOCS); }
     else if (['callType', 'audience', 'attitude', 'difficulty'].includes(action)) f[action] = value;
     else return;

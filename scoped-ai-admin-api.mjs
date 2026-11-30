@@ -178,6 +178,7 @@ export async function handleScopedAiAdmin(req, res, {
       return reject(res, 403, 'CSRF_REJECTED', 'Refresh the Owner Dashboard before changing AI policies.');
     }
     const draft = writing ? await readDraft(req) : null;
+    if (draft && type === 'team' && draft.policy.studentPractice !== undefined) throw badPolicy('Student practice is set per account.');
     if (writing) await rateWrite();
     const teamId = draft?.teamId ?? null;
     const state = await policyState(database, defaults, type, id, teamId);

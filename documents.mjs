@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import zlib from 'node:zlib';
 
-export const DOCUMENT_KINDS = Object.freeze({ sop: 'SOP', script: 'Script', call_plan: 'Call plan', offer: 'Offer', playbook: 'Playbook', presentation: 'Presentation', resume: 'Resume', job_description: 'Job or program description', other: 'Other' });
+export const DOCUMENT_KINDS = Object.freeze({ sop: 'SOP', script: 'Script', call_plan: 'Call plan', offer: 'Offer', playbook: 'Playbook', presentation: 'Presentation', rubric: 'Rubric or guidelines', resume: 'Resume', job_description: 'Job or program description', other: 'Other' });
 export const DOCUMENT_LIMITS = Object.freeze({ documents: 30, textChars: 20000, titleChars: 120, fileBytes: 3 * 1024 * 1024 });
 
 export class DocumentError extends Error {

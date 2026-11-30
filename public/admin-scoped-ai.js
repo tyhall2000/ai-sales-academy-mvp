@@ -176,6 +176,11 @@
         select.append(makeOption('', 'Inherit'), makeOption('true', 'Allow'), makeOption('false', 'Pause'));
         renderControl(permissionGroup, key, label, select, draft[key]);
       }
+      if (selection.type === 'account') {
+        const select = document.createElement('select');
+        select.append(makeOption('', 'Automatic: school email or their choice'), makeOption('true', 'On'), makeOption('false', 'Off'));
+        renderControl(permissionGroup, 'studentPractice', 'Student practice (interviews & presentations)', select, draft.studentPractice === undefined || draft.studentPractice === null ? '' : String(draft.studentPractice));
+      }
     }
 
     function readPolicy() {
@@ -185,7 +190,7 @@
         const input = controls.get(key);
         pairs.push([key, input.value ? input.valueAsNumber : null]);
       }
-      for (const [key] of permissions) {
+      for (const key of [...permissions.map(([key]) => key), ...(controls.has('studentPractice') ? ['studentPractice'] : [])]) {
         const value = controls.get(key).value;
         pairs.push([key, value === '' ? null : value === 'true']);
       }

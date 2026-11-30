@@ -20,7 +20,7 @@
     { path: '/practice/new', group: 'practice', title: 'Quick practice', view: 'setup', authorOnly: true },
     { path: '/practice/call', group: 'practice', title: 'Current call', view: 'session', contextual: true },
     { path: '/prep/interview', group: 'student', title: 'Interview practice', view: 'student', track: 'interview', authorOnly: true },
-    { path: '/prep/presentation', group: 'student', title: 'Presentation Q&A', view: 'student', track: 'presentation', authorOnly: true },
+    { path: '/prep/presentation', group: 'student', title: 'Presentation rehearsal', view: 'student', track: 'presentation', authorOnly: true },
     { path: '/practice/objections/coach', group: 'objections', title: 'AI coach', view: 'coach' },
     { path: '/practice/objections', group: 'objections', title: 'Objection map', view: 'learning', section: 'objections' },
     { path: '/practice/objections/quick', group: 'objections', title: 'Quick drill', view: 'objections', authorOnly: true },
@@ -62,14 +62,27 @@
     if (window.location.hash === hash && window.location.search === search) return;
     window.history[replace ? 'replaceState' : 'pushState'](null, '', `${window.location.pathname}${search}${hash}`);
   }
+  /** Which sidebar groups this account sees: student pages need student access, and the chosen experience narrows the rest. */
+  function groupVisible(groupId) {
+    const state = core.getState(), author = window.AcademyLearning?.getAccess?.().canAuthor !== false;
+    if (groupId === 'teams' && state.demoMode === true) return false;
+    if (!author && ['offers', 'library', 'student'].includes(groupId)) return false;
+    if (groupId === 'student' && state.studentAccess && state.studentAccess.enabled === false) return false;
+    if (state.experience === 'sales' && groupId === 'student') return false;
+    if (state.experience === 'student' && state.studentAccess?.enabled !== false && ['practice', 'objections', 'offers', 'library'].includes(groupId)) return false;
+    return true;
+  }
+  const studentCall = route => route.path === '/practice/call' && ['interview', 'presentation'].includes((core.getState().session || core.getState().activeSession)?.market);
   function updateNavigation(route) {
     current = route;
+    // A student's current interview or Q&A belongs with the student pages, not sales practice.
+    const groupId = studentCall(route) ? 'student' : route.group;
     document.body.dataset.destination = route.path;
     document.body.classList.add('task-navigation');
-    document.body.dataset.navigationGroup = route.group;
-    const group = groups.find(g => g.id === route.group);
+    document.body.dataset.navigationGroup = groupId;
+    const group = groups.find(g => g.id === groupId);
     for (const link of document.querySelectorAll('[data-primary-group]')) {
-      const selected = link.dataset.primaryGroup === route.group;
+      const selected = link.dataset.primaryGroup === groupId;
       link.classList.toggle('selected', selected);
       if (selected) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
     }
@@ -80,11 +93,8 @@
     if ($('navigation-breadcrumb-divider')) $('navigation-breadcrumb-divider').hidden = singleCrumb;
     $('breadcrumb-current').textContent = route.title;
     const author = window.AcademyLearning?.getAccess?.().canAuthor !== false;
-    const context = destinations.filter(item => item.group === route.group && (!item.authorOnly || author) && (!item.contextual || item.path === route.path));
-    for (const link of document.querySelectorAll('[data-primary-group]')) {
-      const groupId = link.dataset.primaryGroup;
-      link.hidden = (!author && ['offers','library','student'].includes(groupId)) || (core.getState().demoMode === true && groupId === 'teams');
-    }
+    const context = destinations.filter(item => (item.group === groupId || item.path === route.path) && (!item.authorOnly || author) && (!item.contextual || item.path === route.path)).sort((a, b) => (a.group === groupId ? 0 : 1) - (b.group === groupId ? 0 : 1));
+    for (const link of document.querySelectorAll('[data-primary-group]')) link.hidden = !groupVisible(link.dataset.primaryGroup);
     $('context-navigation').hidden = context.length < 2;
     $('context-navigation').innerHTML = context.map(item => `<a href="#${item.path}" data-route="${item.path}"${item.path === route.path ? ' aria-current="page"' : ''}>${h(item.title)}</a>`).join('');
     $('al-tabs')?.setAttribute('aria-hidden', 'true');
@@ -115,7 +125,7 @@
     if (applying) { queued = { path, replace, writeHash }; return; }
     let route = routes.get(path);
     if (!route) return;
-    if (core.getState().demoMode === true && route.group === 'teams') route = routes.get('/home');
+    if (!groupVisible(route.group) && !route.contextual) route = routes.get('/home');
     if (route.authorOnly && window.AcademyLearning?.getAccess?.().canAuthor === false) route = routes.get('/practice/scenarios');
     if (isBusy()) { core.notice('Wait for the current response to finish before changing sections.'); if (current) setHash(current.path, true); return; }
     const scenarioAnchor = window.location.hash === '#scenario-form' && path === '/practice/new';
@@ -195,6 +205,6 @@
     else if (path === false) { if (core.getState().view === 'session' && core.getState().session && !core.getState().session.assessment) { const route = routes.get('/practice/call'); updateNavigation(route); setHash(route.path, true); } else apply('/practice/scenarios', { replace: true }); }
   });
   core.addViews({ today: 'Today', coach: 'AI coach', usage: 'AI usage' });
-  window.AcademyNavigation = Object.freeze({ onBootstrap, onViewChange: reflectView, onSubsectionChange, onEnvelope: () => { if (ready && core.getState().view === 'today') renderToday(); if (ready && core.getState().view === 'home') window.AcademyHome?.render(); }, navigate: path => apply(path), isApplying: () => applying });
+  window.AcademyNavigation = Object.freeze({ onBootstrap, onViewChange: reflectView, onSubsectionChange, onEnvelope: () => { if (ready && core.getState().view === 'today') renderToday(); if (ready && core.getState().view === 'home') window.AcademyHome?.render(); }, navigate: path => apply(path), isApplying: () => applying, refresh: () => { if (!ready || !current) return; if (!groupVisible(current.group) && !current.contextual) apply('/home', { replace: true }); else updateNavigation(current); } });
   if (core.getState().booted) onBootstrap();
 })();

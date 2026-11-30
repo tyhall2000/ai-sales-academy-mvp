@@ -91,6 +91,6 @@ test('interview and presentation practice open their own setup page under one gr
   page.window.AcademyStudentPractice = { async open(track) { opened.push(track); page.window.AcademyCore.showView('student'); } };
   await page.ready();
   assert.deepEqual(opened, ['presentation']); assert.equal(page.document.body.dataset.navigationGroup, 'student');
-  assert.match(page.element('context-navigation').innerHTML, /Interview practice/); assert.match(page.element('context-navigation').innerHTML, /Presentation Q&amp;A|Presentation Q&A/);
+  assert.match(page.element('context-navigation').innerHTML, /Interview practice/); assert.match(page.element('context-navigation').innerHTML, /Presentation rehearsal/);
   await page.route('/prep/interview'); assert.deepEqual(opened, ['presentation', 'interview']); assert.equal(page.window.location.hash, '#/prep/interview');
 });

@@ -84,6 +84,7 @@ export function createHostedServer({ database, authentication, administration, t
       allowedOrigins: [...origins],
       csrfToken: csrfForWorkspace(workspaceId, secret, identity.session.id),
       account: demoMode ? { id: identity.user.id, name: 'Demo workspace', email: '', emailVerified: true } : identity.user,
+      accountPolicy: demoMode ? {} : scoped,
       getTeams: demoMode ? undefined : () => sharedTeams ??= createAcademyTeams({ env }),
       accountAccess: demoMode ? { isOwner: false, status: 'active', ownerSetupAvailable: false }
         : { isOwner: access.isOwner, status: access.status, ownerSetupAvailable: access.ownerSetupAvailable },

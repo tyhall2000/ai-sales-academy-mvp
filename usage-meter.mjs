@@ -8,7 +8,7 @@ import { engineById, usageCost, ALLOWANCE_DOLLARS_PER_MINUTE } from './ai-engine
 
 export const USAGE_LIMITS = Object.freeze({ periods: 3, recent: 60 });
 export const FEATURE_LABELS = Object.freeze({
-  coach: 'AI coach chats', practice: 'Text practice', coaching: 'Practice feedback', tools: 'AI tools and reviews', voice: 'Voice calls', documents: 'Reading uploaded documents',
+  coach: 'AI coach chats', practice: 'Text practice', coaching: 'Practice feedback and critiques', tools: 'AI tools and reviews', voice: 'Voice calls', documents: 'Reading uploaded documents',
 });
 const SECONDS_PER_DOLLAR = 60 / ALLOWANCE_DOLLARS_PER_MINUTE;
 const period = (at) => String(at).slice(0, 7);

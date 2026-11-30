@@ -4,7 +4,8 @@ import { PLATFORM_CALL_SECONDS, PLATFORM_DAILY_REQUEST_LIMIT } from './platform-
 
 const TEXT_MODELS = ['textModel', 'coachingModel', 'toolsModel'];
 const PERMISSIONS = ['textEnabled', 'liveEnabled', 'coachingEnabled', 'toolsEnabled'];
-const FIELDS = new Set([...TEXT_MODELS, ...PERMISSIONS, 'liveModel', 'dailyLimit', 'maxCallSeconds']);
+// studentPractice is an opt-in owner switch for accounts (see student-access.mjs), not an AI pause.
+const FIELDS = new Set([...TEXT_MODELS, ...PERMISSIONS, 'liveModel', 'dailyLimit', 'maxCallSeconds', 'studentPractice']);
 
 export class ScopedAiPolicyError extends Error {
   constructor(message) {
@@ -27,7 +28,7 @@ export function validateScopedAiPolicy(input) {
     if (value === null || value === undefined) continue;
     if (TEXT_MODELS.includes(key) && !validateModel(value)) invalid('Choose a supported Gemini text model.');
     if (key === 'liveModel' && !LIVE_CONFIG.models.some(model => model.id === value)) invalid('Choose a supported live voice model.');
-    if (PERMISSIONS.includes(key) && typeof value !== 'boolean') invalid('Choose whether this feature is available.');
+    if ((PERMISSIONS.includes(key) || key === 'studentPractice') && typeof value !== 'boolean') invalid('Choose whether this feature is available.');
     if (key === 'dailyLimit' && (!Number.isSafeInteger(value) || value < 0 || value > PLATFORM_DAILY_REQUEST_LIMIT)) {
       invalid(`The daily request limit must be a whole number from 0 to ${PLATFORM_DAILY_REQUEST_LIMIT}.`);
     }

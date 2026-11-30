@@ -272,6 +272,37 @@ Status: designed, not built. Token usage is already recorded on each coach reply
 - Gemini Live prices for `gemini-3.8-live` are inconsistent across third-party sources. Confirm them on Google's pricing page.
 - One report says the Gemini 3.1 Flash Live Preview and 2.5 native-audio preview models shut down on 17 November 2026. Both are still listed as options in `live.mjs` and should be checked.
 
+## Students: access, plans and an AI avatar (30 November 2026)
+
+**Built (on branch `student-practice`):**
+
+- **Access:** interview practice and presentation rehearsal turn on through any of:
+  - the owner's per-account switch, which can also turn them off;
+  - a verified school email;
+  - the learner choosing "Interviews & presentations" or "Both" on Home.
+
+  The owner and the owner's demo always have access.
+- **Pages:** the Home choice also decides which pages are shown. It stands in for student plans until billing exists. It is a preference, not something the learner has paid for.
+- **Presentation rehearsal:**
+  - the student presents out loud to a silent AI audience;
+  - the AI writes down what was said;
+  - the critique uses the professor's rubric or guidelines;
+  - the Q&A follows by voice or text.
+
+**Planned, not built:**
+
+- **Student plans:** a dedicated plan that shows only student pages and includes only what it pays for (for example, interview practice and rehearsals, with a minute allowance). This needs billing (Stripe recommended above). The Home choice and the owner switch become the plan check.
+- **Team switch:** turning student practice on for a whole class or school team. Today the switch is per account.
+- **AI avatar (HeyGen):** a video avatar that plays the professor, investor or judge: listening while the student presents, then giving the critique and asking the Q&A. Notes for the decision:
+  - Third-party sources say HeyGen's real-time avatars are now sold as **LiveAvatar**, separate from its video API. The estimates I found:
+    - about $0.08–$0.10 a minute where we supply the conversation and the avatar only speaks ("LITE");
+    - about $0.16–$0.20 a minute for its full mode;
+    - one outlier lists about $3 a minute.
+  - None of this is from HeyGen's own pricing page. Confirm it there before budgeting.
+  - LITE fits our design: the avatar is a face and voice on top of the existing rehearsal, critique and Q&A logic. It would add roughly 1–2.5× the cost of a voice minute ($0.08), so under the fairness rules it needs a minute multiplier, a premium plan, or both.
+  - It needs Ty's HeyGen account and API key (server-only), a privacy note (video and voice go to HeyGen), and a check that their avatars can be used to represent a "professor" or "investor" without implying a real person.
+  - Nothing has been built or connected.
+
 ## Free trial cost
 
 At $0.08 / $0.12 per minute:
@@ -298,3 +329,5 @@ Both providers' fees come from third-party and vendor pages. Confirm on [Stripe'
 - Free trial: length and allowance (for example, 7 days and 25 minutes), and whether a card is required up front.
 - Text and tool use: confirm the $0.08-per-minute conversion rate, rounding once per practice, and whether text should cost less than voice (a lower rate than $0.08).
 - Overage price, for example a 100-minute pack per workspace at the $30 upgrade rate.
+- Student plans: price, what each includes, and whether a school email gets a discount.
+- HeyGen LiveAvatar: whether to add it, on which plan, and the minute multiplier, after the official price is confirmed.

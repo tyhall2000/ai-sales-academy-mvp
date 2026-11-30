@@ -19,6 +19,8 @@ import { referenceContext } from './academy-scenarios.mjs';
 import { createTeamsApi, isTeamsError } from './teams-api.mjs';
 import { demoLibraryFixtures, addDemoSets, DEMO_SETS } from './demo-fixtures.mjs';
 import { documentsOf } from './documents.mjs';
+import { studentAccess, validExperience } from './student-access.mjs';
+import * as rehearsal from './rehearsal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BODY = 32000;
@@ -249,6 +251,7 @@ export async function createAppServer({
   demoMode = false,
   account,
   accountAccess,
+  accountPolicy = {},
   reserveExternalRequest,
   liveTicketStore,
   onLiveEnded,
@@ -441,6 +444,7 @@ export async function createAppServer({
     return workspaceGuidance(session.workspaceGuidance ?? {}) + marketGuidance + approach + referenceContext(selected);
   }
 
+  const currentStudentAccess = () => studentAccess({ hosted, demoMode, isOwner: accountAccess?.isOwner === true, account, accountPolicy, experience: validExperience(state.experience) });
   function createSession(body, override = {}) {
     const mode = body.mode ?? 'live';
     if (!['live', 'walkthrough'].includes(mode)) throw new HttpError(400, 'INVALID_MODE', 'Choose live practice or the example walkthrough.');
@@ -451,6 +455,7 @@ export async function createAppServer({
     if (body.callType !== undefined && !tracks.ALL_CALL_TYPES.includes(body.callType)) throw new HttpError(400, 'INVALID_CALL_TYPE', 'Choose one of the listed conversation types.');
     const market = tracks.resolveMarket(body.market, body.callType, state.academyLearning.onboarding.market ?? null);
     const callType = body.callType ?? tracks.defaultCallType(market);
+    if (tracks.isStudentTrack(market) && !currentStudentAccess().enabled) throw new HttpError(403, 'STUDENT_ACCESS_REQUIRED', 'Interview and presentation practice is part of the student experience. Choose it in Preferences, or ask the Academy owner to turn it on for your account.');
     if (!tracks.callTypeFits(market, callType)) throw new HttpError(400, 'INVALID_CALL_TYPE', tracks.isRetail(market) ? 'Choose the sales floor, the checkout, or the service desk for retail practice.' : market === 'interview' ? 'Choose a job, internship or program interview.' : market === 'presentation' ? 'Presentation practice uses the Q&A setting.' : 'Choose a cold call or a scheduled discovery meeting.');
     let buyerSettings = buyerSettingsInput(body.buyerSettings);
     const assignment = body.assignmentId ? state.workspace.assignments.find((item) => item.id === body.assignmentId) : null;
@@ -577,10 +582,18 @@ export async function createAppServer({
           rateTimes.push(clock);
         }
         if (pathname === '/api/health' && req.method === 'GET') return json(200, { ok: true, localOnly: !hosted, hosted });
+        if (pathname === '/api/academy/experience' && req.method === 'PUT') {
+          const body = await bodyJson(req);
+          const experience = validExperience(body?.experience);
+          if (!experience) throw new HttpError(400, 'INVALID_EXPERIENCE', 'Choose sales, student, or both.');
+          state = { ...state, experience }; await persist();
+          return json(200, { experience, studentAccess: currentStudentAccess() });
+        }
         if (pathname === '/api/bootstrap' && req.method === 'GET') return json(200, {
           csrfToken, hosted, ...(demoMode ? { demoMode: true } : {}), ...(hosted && account ? { account: { id: account.id, name: account.name, email: account.email, emailVerified: account.emailVerified === true }, accountAccess } : {}), settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: [], workspaceAccess: await teamsApi.capabilities(),
           profile: state.profile, sessions: state.sessions.map(sessionSummary).reverse(), nextExercise: nextExercise(),
           academy: academyApi.snapshot(),
+          experience: validExperience(state.experience), studentAccess: currentStudentAccess(),
           workspace: state.workspace, voice: VOICE_CONFIG, callImport: CALL_IMPORT_CONFIG, live: liveConfig,
           usage: { requestsToday: state.usage?.date === day() ? state.usage.requests : 0, dailyLimit: dailyRequestLimit },
         });
@@ -605,6 +618,52 @@ export async function createAppServer({
           state.aiPreferences = { ...(state.aiPreferences || {}), coachEngine: choice };
           await persist();
           return json(200, engineList());
+        }
+        const rehearsalRoute = /^\/api\/academy\/rehearsals(?:\/([A-Za-z0-9_-]{1,80})(?:\/(audio|delivery|critique|qa))?)?$/.exec(pathname);
+        if (rehearsalRoute) {
+          // Presentation rehearsal: student access and authoring rights are required for every action.
+          await teamsApi.authorizeAuthoring();
+          if (!currentStudentAccess().enabled) throw new HttpError(403, 'STUDENT_ACCESS_REQUIRED', 'Presentation rehearsal is part of the student experience.');
+          const [, id, action] = rehearsalRoute;
+          const all = rehearsal.rehearsalsOf(state);
+          const save = async (record) => { state = { ...state, rehearsals: [record, ...rehearsal.rehearsalsOf(state).filter((r) => r.id !== record.id)].slice(0, rehearsal.REHEARSAL_LIMITS.stored) }; await persist(); return record; };
+          const view = (r) => ({ rehearsal: { ...r, stats: rehearsal.deliveryStats(r) } });
+          if (!id && req.method === 'GET') return json(200, { rehearsals: all.map(rehearsal.rehearsalSummary), audiences: rehearsal.AUDIENCES });
+          if (!id && req.method === 'POST') return json(201, view(await save(rehearsal.rehearsalRecord(await bodyJson(req), { state, now: now() }))));
+          const found = all.find((r) => r.id === id);
+          if (!found) throw new HttpError(404, 'REHEARSAL_NOT_FOUND', 'This rehearsal could not be found.');
+          if (!action && req.method === 'GET') return json(200, view(found));
+          if (!action && req.method === 'DELETE') { state = { ...state, rehearsals: all.filter((r) => r.id !== id) }; await persist(); return json(200, { deleted: true }); }
+          if (action === 'audio' && req.method === 'POST') {
+            const body = await bodyJson(req, hosted ? 4 * 1024 * 1024 : 7 * 1024 * 1024);
+            if (typeof body.audioBase64 !== 'string' || !body.audioBase64 || typeof body.mimeType !== 'string' || !Number.isInteger(body.index)) throw new HttpError(400, 'INVALID_AUDIO', 'Send one recorded part of the presentation.');
+            const durationMs = Number(body.durationMs);
+            const admitted = await reserveProviderRequest('text', { task: 'tools' });
+            let text = '';
+            try { text = (await transcribeAudio({ apiKey: key(), model: modelFor('tools', admitted?.policy), audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs, fetchImpl })).text; }
+            catch (error) { if (error?.code !== 'NO_SPEECH') throw error; }
+            const current = rehearsal.rehearsalsOf(state).find((r) => r.id === id) || found;
+            return json(200, view(await save({ ...rehearsal.addSegment(current, { index: body.index, text, durationMs }), updatedAt: now() })));
+          }
+          if (action === 'delivery' && req.method === 'PUT') { const body = await bodyJson(req, 200 * 1024); return json(200, view(await save({ ...rehearsal.setDelivery(found, body), updatedAt: now() }))); }
+          if (action === 'critique' && req.method === 'POST') {
+            const response = await providerCall(rehearsal.critiqueRequest(found, state), 'coaching');
+            return json(200, view(await save({ ...found, critique: { ...rehearsal.validateCritique(response.data), createdAt: now() }, updatedAt: now() })));
+          }
+          if (action === 'qa' && req.method === 'POST') {
+            const body = await bodyJson(req);
+            const settings = learning.normalizeBuyerSettings({ attitude: body.attitude, difficulty: body.difficulty });
+            const qa = rehearsal.qaSessionBody({ ...found, documentIds: (found.documentIds || []).filter((docId) => documentsOf(state).some((d) => d.id === docId)) }, { ...settings, requestId: typeof body.requestId === 'string' ? body.requestId.slice(0, 120) : randomUUID() });
+            const existing = state.sessions.find((item) => item.creationRequestId === qa.requestId);
+            if (existing) return json(200, { session: publicSession(existing), profile: state.profile, nextExercise: nextExercise(existing) });
+            if (state.sessions.length >= 200) throw new HttpError(409, 'HISTORY_LIMIT', 'This prototype holds 200 practices. Clear saved learning data in Settings to start over.');
+            const session = createSession(qa);
+            session.creationRequestId = qa.requestId; session.rehearsalId = found.id;
+            state.sessions.push(session);
+            await save({ ...found, qaSessionIds: [...(found.qaSessionIds || []), session.id].slice(-10), updatedAt: now() });
+            return json(201, { session: publicSession(session), profile: state.profile, nextExercise: nextExercise(session) });
+          }
+          throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'This rehearsal action is not supported.');
         }
         if (pathname === '/api/academy/usage' && req.method === 'GET') return json(200, { usage: usageSummary(state, { now: now(), allowanceMinutes: monthlyAllowanceMinutes }) });
         if (pathname === '/api/academy' || pathname.startsWith('/api/academy/')) {
@@ -909,7 +968,7 @@ export async function createAppServer({
       res.end(req.method === 'HEAD' ? undefined : data);
     } catch (error) {
       if (error instanceof URIError) return json(400, { error: { code: 'INVALID_URL', message: 'This address could not be read.' } });
-      const known = error instanceof HttpError || error instanceof ProviderError || error instanceof VoiceError || error instanceof LiveError || isAcademyError(error) || isTeamsError(error);
+      const known = error instanceof HttpError || error instanceof ProviderError || error instanceof VoiceError || error instanceof LiveError || isAcademyError(error) || isTeamsError(error) || error instanceof rehearsal.RehearsalError;
       if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
       return json(known ? error.status : 500, { error: {
         code: known ? error.code : 'LOCAL_ERROR',
