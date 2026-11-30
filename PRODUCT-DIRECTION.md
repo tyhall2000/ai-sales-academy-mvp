@@ -113,7 +113,7 @@ A flat "1 minute per text practice" overcharges cheaper models. Instead:
 
 1. **Meter the real tokens on every AI request.** The providers report them with each response: input, cached input, output, and reasoning ("thinking") output. `provider.mjs` already records input and output tokens. It also needs cached and thinking tokens.
 2. **Price them** with a server-side price table per model. The owner can update the table when providers change their prices.
-3. **Convert the cost to seconds at the voice rate:** 1 minute of allowance = $0.08 of AI cost, so 1 second = $0.00133. Round up to the whole second for each request, with a small minimum of 2 seconds per request.
+3. **Convert the cost to seconds at the voice rate:** 1 minute of allowance = $0.08 of AI cost, so 1 second = $0.00133. Add up the exact cost of every request in one practice (or one tool run) and round up **once**, at the end, to the whole second. Rounding or a minimum on each request would overcharge: one Gemini Flash reply costs about 0.8 seconds, so a 2-second minimum per reply would almost double a practice's charge.
 4. **Deduct from the same pool as voice minutes,** which are already metered per second.
 5. **Show users the effect:** an estimate before they start ("about 15–40 seconds of your allowance"), and the actual seconds used afterwards.
 
@@ -130,6 +130,21 @@ Typical 8-reply text practice with feedback (about 13,700 input and 2,000 output
 | Gemini 3.5 Flash-Lite | $0.009 | about 7 seconds |
 
 Reasoning tokens add to these: for example, 3,000 extra on `gpt-6-sol` feedback is about $0.03, or about 23 seconds. On a 200-minute plan, that is roughly 330–600 OpenAI text practices, or 900+ on Gemini Flash.
+
+**What one text practice means in these estimates:**
+- The buyer's opening line is pre-written, so it makes no AI request.
+- There are **8 back-and-forth exchanges**. Each time the learner sends a reply of about 20 words, one AI request produces the buyer's 1–2 sentence answer.
+- **One feedback report** is a single AI request.
+
+That makes 9 AI requests. Each reply request re-sends the instructions (about 1,200 tokens) plus the whole conversation so far. Input therefore grows from about 1,270 tokens on the first reply to about 1,610 on the eighth, and each reply produces only about 20 output tokens.
+
+On OpenAI `gpt-6-sol` without caching:
+- each learner message costs about $0.003, or 2–3 seconds;
+- the feedback report costs about $0.022, or 17 seconds, because written feedback is mostly output tokens, which cost 5× more.
+
+That totals about 36 seconds. Longer messages, more replies (up to 12), or more Reference notes raise it. Shorter practices lower it (feedback needs at least 2 replies).
+
+**How the plan totals work:** 200 minutes × $0.08 = $16 of AI budget. That buys about 333 practices at $0.048, 615 at $0.026 (with caching), 889 on Gemini Flash, or about 1,780 on Gemini Flash-Lite. For example, 333 OpenAI practices is about 2,660 learner messages plus 333 feedback reports.
 
 **Why not price per typed word?** The learner's own words are a small share of the cost, about 200 of 13,700 input tokens in the example. Most of it is the instructions and conversation history that are re-sent with every reply, plus the written feedback. Real token metering is fairer and harder to game.
 
@@ -166,5 +181,5 @@ Both providers' fees come from third-party and vendor pages. Confirm on [Stripe'
 ## Open decisions
 
 - Free trial: length and allowance (for example, 7 days and 25 minutes), and whether a card is required up front.
-- Text and tool use: confirm the $0.08-per-minute conversion rate, the 2-second minimum per request, and whether text should cost less than voice (a lower rate than $0.08).
+- Text and tool use: confirm the $0.08-per-minute conversion rate, rounding once per practice, and whether text should cost less than voice (a lower rate than $0.08).
 - Overage price, for example a 100-minute pack per workspace at the $30 upgrade rate.
