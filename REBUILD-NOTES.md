@@ -441,3 +441,24 @@ Retail is the first practice track beyond sales calls. It covers sales associate
   `tests/teams-api.test.mjs` adds 1 test covering the policy, its enforcement and learner denial.
 - **Checked in the local preview:** creating a Claude prompt with notes, a real-click copy ("Prompt copied"), and saving an answer back as plain text. The test approach was removed afterwards.
 - **Not verified:** pasting into the outside assistants themselves, and the team setting with real hosted accounts.
+
+## Objection chat on the Objection map (30 November 2026, branch `objection-chat`)
+
+- **What it does:** a chat panel at the top of the Objection map, visible even in an empty account. Learners type an objection or pick an example (sales or retail examples, following the practice type), then choose a mode:
+  - **Role-play it:** the AI plays the buyer or customer in chat bubbles, using the existing objection-practice session engine. After two or more replies, **Get feedback** shows a summary and the four skills, with a link to the full review.
+  - **Coach me:** one new AI request (`objection-coach.mjs`, `POST /api/academy/objection-coach`) returns:
+    - what's behind the objection, the value sought and the friction point;
+    - clarifying questions;
+    - three response approaches, each with why it can work;
+    - what to avoid and a practice tip.
+
+  **Save to Objection map** stores the objection and its three approaches, and **Role-play it now** starts a practice from it.
+- **Safety:** learner text is sent as untrusted data with honesty rules. The AI's answer is checked against a schema, bounded, and rejected with a 502 if malformed. Nothing is saved unless the learner clicks Save. All text is rendered escaped. Coaching uses the existing `tools` AI budget; role-play uses the normal practice budget and the existing authoring check for starting sessions. With no AI key connected, the connection dialog opens.
+- **Tests:** `tests/objection-coach.test.mjs` (5) covers:
+  - request boundaries;
+  - validation and bounds;
+  - the route returning coaching without saving;
+  - malformed AI answers being rejected;
+  - the page mount.
+- **Checked locally:** on a separate copy of the app (port 4319) wired to a **canned fake AI**, used only to check the screens: coach, save (the list refreshes), role-play with two replies, feedback, desktop and phone layouts. The copy was stopped afterwards.
+- **Not verified:** real AI quality in coach and role-play modes. That needs the live AI.

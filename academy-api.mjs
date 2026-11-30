@@ -4,6 +4,7 @@ import * as library from './academy-library.mjs';
 import { STARTER_SCENARIOS, scenarioGenerationRequest, referenceContext, offerReviewRequest, callAnalysisRequest } from './academy-scenarios.mjs';
 import { ProviderError } from './provider.mjs';
 import { buildObjectionPrompt, PromptError } from './ai-prompts.mjs';
+import { objectionCoachRequest, validateObjectionCoaching, ObjectionCoachError } from './objection-coach.mjs';
 import { MARKETS, callTypeFits } from './practice-tracks.mjs';
 
 export class AcademyApiError extends Error {
@@ -179,6 +180,15 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     try { return { status: 200, body: { result: buildObjectionPrompt({ target: body.target, purpose: body.purpose, notes: body.notes, objection, offer, buyer, company, market, callType }) } }; }
     catch (error) { if (error instanceof PromptError) fail(error.status, error.code, error.message); throw error; }
   }
+  // Objection coach: one AI request that maps an objection and drafts honest responses. Nothing is saved; the learner chooses what to keep.
+  async function objectionCoach(body) {
+    let request;
+    try { request = objectionCoachRequest({ ...body, market: MARKETS.includes(body?.market) ? body.market : getState().academyLearning?.onboarding?.market || 'b2b' }); }
+    catch (error) { if (error instanceof ObjectionCoachError) fail(error.status, error.code, error.message); throw error; }
+    const response = await providerCall(request, 'tools');
+    try { return { status: 200, body: { result: validateObjectionCoaching(response.data) } }; }
+    catch (error) { if (error instanceof ObjectionCoachError) throw new ProviderError(error.code, error.message, 502); throw error; }
+  }
   async function handle({ pathname, method, body = {}, query = new URLSearchParams() }) {
     if (pathname === '/api/academy' && method === 'GET') return { status: 200, body: snapshot() };
     if (pathname === '/api/academy/references/search' && method === 'GET') {
@@ -189,6 +199,7 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     const authoringRoute = /^\/api\/academy\/(scenarios|offers|companies|buyers|calls|objections|folders|references)(?:\/|$)/.test(pathname);
     if (method !== 'GET' && authoringRoute) await authorizeAuthoring();
     if (method !== 'GET' && isPracticeActive()) fail(409, 'LIVE_CALL_ACTIVE', 'Hang up the current call before changing your learning workspace.');
+    if (pathname === '/api/academy/objection-coach' && method === 'POST') return objectionCoach(body);
     if (pathname === '/api/academy/profile' && method === 'PUT') return commit(learning.updateLearningProfile(getState(), body));
     if (pathname === '/api/academy/diagnostic' && method === 'POST') return commit(learning.submitDiagnostic(getState(), body, timestamp()));
     if (pathname.startsWith('/api/academy/lessons/')) fail(404, 'ACADEMY_NOT_FOUND', 'Courses and lessons are not offered in this Academy.');
