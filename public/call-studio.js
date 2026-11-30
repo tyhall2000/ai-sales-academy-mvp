@@ -1,6 +1,7 @@
 (function installCallStudio() {
   'use strict';
   const core = window.AcademyCore;
+  const words = () => core?.trackWords?.(core.getState().session?.market) || { partner: 'AI buyer', short: 'buyer', dial: 'Call the buyer' };
   const el = id => document.getElementById(id);
   let enabled = false;
   let reviewAfterHangup = false;
@@ -34,7 +35,7 @@
     },
     onTranscript: turn => {
       if (core.getState().view !== 'session') return;
-      el('live-call-caption').textContent = `${turn.role === 'learner' ? 'You' : 'Buyer'}: ${turn.text}`;
+      el('live-call-caption').textContent = `${turn.role === 'learner' ? 'You' : words().partner.replace(/^AI /, '').replace(/^./, (c) => c.toUpperCase())}: ${turn.text}`;
       if (turn.role === 'learner' && turn.final) learnerTurns.add(turn.turnId);
       el('call-turn-count').textContent = String(startingReplies + learnerTurns.size).padStart(2, '0');
     },
@@ -47,7 +48,7 @@
         if (core.getState().view === 'session') core.renderSession();
         const enough = result.session.transcript.filter(turn => turn.role === 'learner').length >= 2;
         if (reviewAfterHangup && enough && reason !== 'error' && core.getState().view === 'session') await core.assessSession();
-        else if (reviewAfterHangup && !enough) core.notice('The call is saved. Have at least two spoken exchanges before requesting coaching. You can call this buyer again.');
+        else if (reviewAfterHangup && !enough) core.notice(`The call is saved. Have at least two spoken exchanges before requesting coaching. You can call this ${words().short} again.`);
       } catch (error) { core.notice(`Your call has ended. ${error.message}`, true); }
       finally { reviewAfterHangup = false; }
     }
@@ -63,21 +64,22 @@
     const enough = (session?.transcript || []).filter(turn => turn.role === 'learner').length >= 2;
     el('end-session').hidden = Boolean(visible && (callState.active || !enough));
     if (!visible || !session) return;
-    const name = session.persona?.name || session.buyerName || 'Your buyer';
+    const name = session.persona?.name || session.buyerName || `Your ${words().short}`;
     el('live-buyer-name').textContent = name;
     el('live-buyer-initial').textContent = name[0] || 'B';
-    el('live-call-kind').textContent = session.exercise === 'objection' ? 'LIVE OBJECTION PRACTICE' : session.callType === 'discovery' ? 'SIMULATED DISCOVERY CALL' : 'SIMULATED COLD CALL';
+    el('live-call-kind').textContent = session.exercise === 'objection' ? 'LIVE OBJECTION PRACTICE' : ({ discovery: 'SIMULATED DISCOVERY CALL', floor: 'SIMULATED SALES-FLOOR CONVERSATION', checkout: 'SIMULATED CHECKOUT CONVERSATION', service: 'SIMULATED SERVICE CONVERSATION', job: 'SIMULATED JOB INTERVIEW', internship: 'SIMULATED INTERNSHIP INTERVIEW', program: 'SIMULATED PROGRAM INTERVIEW', qa: 'SIMULATED PRESENTATION Q&A' }[session.callType] || 'SIMULATED COLD CALL');
+    const lineLabel = document.querySelector('.call-line-label'); if (lineLabel) lineLabel.textContent = `${words().partner} · practice line`;
     if (shownSession !== session.id) {
       shownSession = session.id; learnerTurns.clear();
-      el('live-call-caption').textContent = 'Call the buyer and speak naturally. Pause for their answer, or interrupt to respond.';
+      el('live-call-caption').textContent = `${words().dial} and speak naturally. Pause for their answer, or interrupt to respond.`;
       el('live-call-status').textContent = 'Ready when you are.';
       el('live-call-timer').textContent = '00:00';
       core.fieldError('#live-call-error', '');
     }
     el('dial-call').disabled = !call.supported;
     if (!call.supported) core.fieldError('#live-call-error', core.getState().hosted ? 'This browser cannot capture live microphone audio. Open this demo in a current version of Chrome or Safari.' : 'This browser cannot capture live microphone audio. Open this local app in Chrome or Safari on this Mac.');
-    el('session-title').textContent = session.scenarioTitle || (session.exercise === 'objection' ? 'Objection practice' : 'Practice call');
-    el('session-subtitle').textContent = 'Speak with the simulated buyer. When you finish, review the transcript and coaching.';
+    el('session-title').textContent = session.scenarioTitle || (session.exercise === 'objection' ? 'Objection practice' : words().title || 'Practice call');
+    el('session-subtitle').textContent = `Speak with the simulated ${words().short}. When you finish, review the transcript and coaching.`;
   }
   el('dial-call').addEventListener('click', async () => {
     const session = core.getState().session;
@@ -99,6 +101,6 @@
     leave: () => { closeAudioSetup(); reviewAfterHangup = false; if (callState.active) call.hangup(); },
     active: () => Boolean(callState.active),
     state: () => callState,
-    getCallState: () => enabled && core.getState().session?.mode === 'live' && !core.getState().session?.assessment ? { label: callState.active ? callState.label : 'Ready to call', detail: callState.active ? 'Speak naturally. The buyer responds when you pause.' : 'Start a simulated call with your AI buyer.' } : null
+    getCallState: () => enabled && core.getState().session?.mode === 'live' && !core.getState().session?.assessment ? { label: callState.active ? callState.label : 'Ready to call', detail: callState.active ? `Speak naturally. The ${words().short} responds when you pause.` : `Start a simulated call with your ${words().partner}.` } : null
   });
 })();

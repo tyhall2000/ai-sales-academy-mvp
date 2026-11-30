@@ -619,3 +619,78 @@ Retail is the first practice track beyond sales calls. It covers sales associate
   - plan allowances (no billing yet);
   - metering for the direct transcription, speech-synthesis and call-import calls;
   - the monthly invoice comparison itself, which is a manual step for now.
+
+## Interviews & presentations: student practice (30 November 2026, branch `student-practice`)
+
+A new sidebar group, **Interviews & presentations**, with two pages:
+
+- **Interview practice** (`/prep/interview`): choose a job, internship, or
+  school/program interview, name the role or program (and optionally the
+  organisation), pick materials, and choose the interviewer style (Warm,
+  Neutral, Tough) and difficulty. Start a voice interview or practise in text.
+- **Presentation Q&A** (`/prep/presentation`): the presentation topic, who
+  will be asking (classmates and teacher, professors or examiners, industry
+  experts, judges or investors), materials, audience style and difficulty.
+
+Setup uses choice cards and pills, no dropdowns.
+
+**Materials.** The learner selects up to three saved documents, uploads one
+(Word, PowerPoint, PDF or text, up to 3 MB), or pastes notes (up to 6,000
+characters). Uploads go to "Your documents", which keeps only the extracted
+text. PowerPoint (`pptxText` in `documents.mjs`) reads each slide in order,
+plus its speaker notes, through a shared, bounded ZIP reader that the Word
+reader now also uses. New document kinds: presentation, resume, and job or
+program description. On the server, materials are accepted only for the
+student tracks. The current text of each chosen document is joined at
+practice time, capped at 12,000 characters, and sent inside a
+`<<<MATERIALS … MATERIALS>>>` block marked as untrusted. Delimiters inside
+the text are removed.
+
+**AI roles.** `practice-tracks.mjs` adds:
+
+- the `interview` and `presentation` markets and the `job`, `internship`,
+  `program` and `qa` conversation types;
+- rubrics, opening lines and stage briefs for each.
+
+The interviewer asks one question at a time, probes vague answers and never
+asks for protected personal information. The Q&A expert asks grounded
+questions and does not invent facts about the presentation. Feedback uses
+the student rubric and states that it is not a hiring, admissions or grading
+decision. The same four skill slots are kept, with student names, for example
+"Structured, specific answers" and "Challenges & unknowns".
+
+**Wording.** The call studio, the voice-call card, the transcript, review
+labels and empty states now come from one per-track wording table
+(`trackWords` in `app.js`), so retail, interview and Q&A sessions no longer
+say "buyer" or "cold call". This also fixes the retail voice card, which
+said "Simulated cold call".
+
+**Access.** Learner-only team members don't see the group, and the server
+already refuses custom sessions for them (`authorizeAuthoring`).
+
+**Tested:**
+
+- full suite: 391 total, 386 passed, 5 skipped;
+- new `tests/student-tracks.test.mjs`: track rules, materials in the
+  interviewer prompt, the delimiter hardening, refusals, and the student
+  assessor rubric;
+- a PowerPoint round-trip test;
+- a navigation test for the new group.
+
+**Checked in the browser** on a copy with a canned AI (port 4319, now
+stopped):
+
+- the interview setup and an upload;
+- an internship interview in text, through to review (interview skill names,
+  "AI interviewer");
+- a Presentation Q&A in text;
+- the voice-card labels;
+- the phone layout.
+
+**Not verified:**
+
+- a real voice interview with a microphone;
+- real Gemini answers to these prompts;
+- a real .pptx exported from PowerPoint, Keynote or Google Slides (the test
+  builds a minimal deck);
+- PDF materials, which use the existing Gemini PDF extraction.

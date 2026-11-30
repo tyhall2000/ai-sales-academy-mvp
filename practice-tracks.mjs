@@ -8,7 +8,7 @@
  * working; each track words and judges those slots for its own situation.
  */
 
-export const MARKETS = Object.freeze(['b2b', 'b2c', 'retail']);
+export const MARKETS = Object.freeze(['b2b', 'b2c', 'retail', 'interview', 'presentation']);
 export const ATTITUDES = Object.freeze(['friendly', 'neutral', 'skeptical', 'upset']);
 
 export const CALL_TYPES = Object.freeze({
@@ -17,13 +17,20 @@ export const CALL_TYPES = Object.freeze({
   floor: Object.freeze({ markets: ['retail'], label: 'On the sales floor' }),
   checkout: Object.freeze({ markets: ['retail'], label: 'At the checkout' }),
   service: Object.freeze({ markets: ['retail'], label: 'Service desk or support line' }),
+  job: Object.freeze({ markets: ['interview'], label: 'Job interview' }),
+  internship: Object.freeze({ markets: ['interview'], label: 'Internship interview' }),
+  program: Object.freeze({ markets: ['interview'], label: 'Program or school admission interview' }),
+  qa: Object.freeze({ markets: ['presentation'], label: 'Questions after a presentation' }),
 });
 export const ALL_CALL_TYPES = Object.freeze(Object.keys(CALL_TYPES));
 export const RETAIL_CALL_TYPES = Object.freeze(ALL_CALL_TYPES.filter((id) => CALL_TYPES[id].markets.includes('retail')));
 
 export function isRetail(market) { return market === 'retail'; }
+/** Which kind of conversation a market belongs to: sales, retail, interview or presentation. */
+export function trackOf(market) { return market === 'retail' || market === 'interview' || market === 'presentation' ? market : 'sales'; }
+export const isStudentTrack = (market) => market === 'interview' || market === 'presentation';
 export function isRetailCallType(callType) { return RETAIL_CALL_TYPES.includes(callType); }
-export function defaultCallType(market) { return isRetail(market) ? 'floor' : 'cold'; }
+export function defaultCallType(market) { return { retail: 'floor', interview: 'job', presentation: 'qa' }[market] || 'cold'; }
 
 /** A null market (no preference yet) accepts the sales call types only. */
 export function callTypeFits(market, callType) {
@@ -35,15 +42,43 @@ export function callTypeFits(market, callType) {
 /** Resolve the market a request means: a retail call type implies the retail track. */
 export function resolveMarket(market, callType, fallback = null) {
   if (market !== undefined && market !== null) return market;
-  if (isRetailCallType(callType)) return 'retail';
+  const only = CALL_TYPES[callType]?.markets;
+  if (only?.length === 1) return only[0];
   return fallback;
 }
 
 export const SKILL_LABELS = Object.freeze({
   sales: Object.freeze({ opening: 'Opening', discovery: 'Discovery questions', objections: 'Objection handling', next_step: 'Clear next step' }),
   retail: Object.freeze({ opening: 'Greeting & rapport', discovery: 'Understanding the need', objections: 'Pushback & upset customers', next_step: 'Recommendation & close' }),
+  interview: Object.freeze({ opening: 'First impression & introduction', discovery: 'Structured, specific answers', objections: 'Tough & follow-up questions', next_step: 'Your questions & close' }),
+  presentation: Object.freeze({ opening: 'Understanding the question', discovery: 'Accuracy & evidence', objections: 'Challenges & unknowns', next_step: 'Clear, concise answers' }),
 });
-export function skillLabels(market) { return isRetail(market) ? SKILL_LABELS.retail : SKILL_LABELS.sales; }
+export function skillLabels(market) { return SKILL_LABELS[trackOf(market)] || SKILL_LABELS.sales; }
+
+// ---- Student tracks: interviews and questions after a presentation ----
+export const INTERVIEW_RUBRIC = `opening (first impression & introduction): a confident, relevant introduction (for "tell me about yourself": present, past, future tied to this role or program), warmth, and listening to the actual question.
+discovery (structured, specific answers): answers organised clearly (for behavioural questions: situation, task, action, result), specific examples with the learner's own role and measurable results where they exist, and relevance to the role or program.
+objections (tough & follow-up questions): handling probing follow-ups, weaknesses, gaps, failures or "why should we choose you" honestly and calmly, without rambling, blaming or inventing achievements.
+next_step (your questions & close): thoughtful questions for the interviewer that show research and interest, and a clear closing statement of fit and enthusiasm.`;
+export const PRESENTATION_RUBRIC = `opening (understanding the question): listening to the whole question, briefly clarifying or restating it when it is ambiguous, and answering the question that was actually asked.
+discovery (accuracy & evidence): answers that are accurate and consistent with the presentation, use specific evidence, data or sources from it, and show real understanding of the subject.
+objections (challenges & unknowns): handling critical or hostile questions and disagreement calmly, acknowledging limitations, and saying "I don't know" honestly with a sensible next step instead of bluffing.
+next_step (clear, concise answers): direct, well-structured answers (point first, then support) of a sensible length, ending cleanly and checking the question was answered.`;
+
+const STUDENT_SETTINGS = Object.freeze({
+  job: { describe: 'A job interview. The learner is the candidate and you are the interviewer.', opening: 'Thanks for coming in today. To start, could you tell me a little about yourself?' },
+  internship: { describe: 'An internship interview. The learner is a student candidate and you are the interviewer.', opening: 'Thanks for making the time. To start, could you tell me about yourself and why this internship interests you?' },
+  program: { describe: 'An interview for a school, scholarship or special program. The learner is the applicant and you are on the admissions or selection panel.', opening: 'Welcome, and thanks for joining us. What draws you to this program?' },
+  qa: { describe: 'The question-and-answer session after the learner\u2019s presentation. You are an expert in the field sitting in the audience or on the panel.', opening: 'Thank you for the presentation. We have some time for questions. Are you ready?' },
+});
+export function studentCallDescription(callType) { return (STUDENT_SETTINGS[callType] ?? STUDENT_SETTINGS.job).describe; }
+export function studentOpening(callType) { return (STUDENT_SETTINGS[callType] ?? STUDENT_SETTINGS.job).opening; }
+export const INTERVIEWER_RULES = 'You are a fictional interviewer, not a coach. Ask one question at a time, like a real interview: mix behavioural ("tell me about a time..."), motivational ("why this role/program?"), situational and, where the materials make it relevant, technical or subject questions. Base questions on the role or program description and the candidate background in the materials when supplied. Ask natural follow-up questions that probe vague, generic or rehearsed answers (for example "what exactly did you do?", "what was the result?"). Near the end, invite the candidate\u2019s questions. Never reveal ideal answers, never score the candidate during the interview, and never ask for protected or sensitive personal information (age, family, health, religion, nationality and so on).';
+export const PANEL_RULES = 'You are a fictional expert in the presentation\u2019s field, asking questions during the Q&A. Ask one question at a time, grounded in the presentation materials: clarify claims, probe methods, data and assumptions, ask about implications, limitations and alternatives, and occasionally challenge a point respectfully. Use your general knowledge of the field to ask what a knowledgeable audience would ask, but do not claim that something in the materials is wrong unless you are confident, and never invent facts about the presentation. Respond briefly to each answer (a follow-up or a new question), never lecture, and never score the learner during the Q&A.';
+export function studentStageBrief(market, difficulty = 'intermediate') {
+  const level = { beginner: 'Keep questions approachable and give the learner room.', intermediate: 'Ask a realistic mix of standard and probing questions.', advanced: 'Ask demanding questions: probe weaknesses, ask for specifics and push back on vague answers.' }[difficulty] || '';
+  return market === 'presentation' ? `This is a Q&A session. ${level} Ask four to six questions over the conversation.` : `This is an interview. ${level} Cover the candidate\u2019s background, motivation, at least one behavioural question and a tougher follow-up.`;
+}
 
 export const RETAIL_RUBRIC = `opening (greeting & rapport): a timely, friendly acknowledgement of the customer, an offer to help, and a tone that fits the moment (calm and respectful with an upset customer).
 discovery (understanding the need): questions that find out what the customer wants, why, and any constraint (budget, timing, the item they came for), listening before suggesting anything.

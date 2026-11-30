@@ -33,9 +33,9 @@ function harness({ hash = '', search = '', mobile = false, state: supplied = {} 
   return { window, document, state, changes, calls, element: id => elements.get(id), ready: () => window.AcademyNavigation.onBootstrap(), async hash(value) { location.hash = value; events.hashchange(); await flush(); }, async route(path) { await window.AcademyNavigation.navigate(path); await flush(); }, events };
 }
 
-test('seven task destinations, with Home first, replace duplicated global feature tabs and deep links select their owning group', async () => {
+test('eight task destinations, with Home first, replace duplicated global feature tabs and deep links select their owning group', async () => {
   const page = harness({ hash: '#/workspace/references' }); await page.ready();
-  assert.equal(page.element('primary-navigation').children.length, 7); assert.equal(page.element('primary-navigation').children[0].getAttribute('data-route') ?? page.element('primary-navigation').children[0].dataset?.route, '/home'); assert.equal(page.state.view, 'learning'); assert.equal(page.window.AcademyLearning.getSection(), 'library');
+  assert.equal(page.element('primary-navigation').children.length, 8); assert.equal(page.element('primary-navigation').children[0].getAttribute('data-route') ?? page.element('primary-navigation').children[0].dataset?.route, '/home'); assert.equal(page.state.view, 'learning'); assert.equal(page.window.AcademyLearning.getSection(), 'library');
   assert.equal(page.document.body.dataset.navigationGroup, 'library'); assert.match(page.element('context-navigation').innerHTML, /Playbook/); assert.doesNotMatch(page.element('context-navigation').innerHTML, /Knowledge check/);
   assert.equal(page.element('primary-navigation').children.filter(e => e.getAttribute('aria-current') === 'page').length, 1);
 });
@@ -83,4 +83,14 @@ test('Today uses the saved buyer and objective and avoids repeated Today breadcr
   const page = harness({ hash: '#/today', state: { activeSession: saved } }); await page.ready();
   assert.match(page.element('today-content').innerHTML, /Continue your call with Casey/); assert.match(page.element('today-content').innerHTML, /Ask for a discovery meeting/);
   assert.equal(page.element('today-title').textContent, 'Continue your practice.'); assert.equal(page.element('navigation-breadcrumb-group').textContent, 'Practice'); assert.equal(page.element('breadcrumb-current').textContent, 'Overview');
+});
+
+test('interview and presentation practice open their own setup page under one group', async () => {
+  const page = harness({ hash: '#/prep/presentation' });
+  const opened = [];
+  page.window.AcademyStudentPractice = { async open(track) { opened.push(track); page.window.AcademyCore.showView('student'); } };
+  await page.ready();
+  assert.deepEqual(opened, ['presentation']); assert.equal(page.document.body.dataset.navigationGroup, 'student');
+  assert.match(page.element('context-navigation').innerHTML, /Interview practice/); assert.match(page.element('context-navigation').innerHTML, /Presentation Q&amp;A|Presentation Q&A/);
+  await page.route('/prep/interview'); assert.deepEqual(opened, ['presentation', 'interview']); assert.equal(page.window.location.hash, '#/prep/interview');
 });

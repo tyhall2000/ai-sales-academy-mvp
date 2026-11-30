@@ -18,6 +18,7 @@ import { normalizeAcademyLibrary } from './academy-library.mjs';
 import { referenceContext } from './academy-scenarios.mjs';
 import { createTeamsApi, isTeamsError } from './teams-api.mjs';
 import { demoLibraryFixtures, addDemoSets, DEMO_SETS } from './demo-fixtures.mjs';
+import { documentsOf } from './documents.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BODY = 32000;
@@ -140,8 +141,20 @@ function publicSession(session) {
   return copy;
 }
 
-function liveScenarioForContext(scenario, callType = 'cold', market = null, attitude = 'neutral') {
+function liveScenarioForContext(scenario, callType = 'cold', market = null, attitude = 'neutral', difficulty = 'intermediate') {
   const firstName = scenario.buyerName.split(' ')[0];
+  if (tracks.isStudentTrack(market)) {
+    const presentation = market === 'presentation';
+    return {
+      ...scenario, track: market,
+      buyerName: presentation ? 'Dr. Sam Rivera' : 'Alex Morgan',
+      buyerRole: presentation ? 'Simulated expert questioner' : 'Simulated interviewer',
+      business: presentation ? 'the audience or panel described by the learner' : 'the organisation or program described by the learner',
+      openingLine: tracks.studentOpening(callType),
+      description: `${tracks.studentCallDescription(callType)} ${tracks.studentStageBrief(market, difficulty)}`,
+      buyerBrief: tracks.studentCallDescription(callType),
+    };
+  }
   if (tracks.isRetail(market)) {
     const brief = tracks.retailStageBrief(scenario.stage);
     return {
@@ -186,13 +199,21 @@ function liveScenarioForContext(scenario, callType = 'cold', market = null, atti
   };
 }
 
-function scenarioForSession(session) {
+function scenarioForSession(session, state) {
   const original = learning.getScenario(session.scenarioId);
   const scenario = session.scenarioOverride ?? original;
   // Retain exactly what this saved buyer already said, including older sessions
   // created before custom personas were added.
   const openingLine = session.transcript?.find((turn) => turn.role === 'buyer')?.text;
-  return { ...scenario, ...(openingLine ? { openingLine } : {}) };
+  return { ...scenario, ...(openingLine ? { openingLine } : {}), ...(session.materials ? { materials: materialsFor(session, state) } : {}) };
+}
+
+/** Student materials: pasted text plus the current text of chosen "Your documents", bounded. Deleted documents simply drop out. */
+const MATERIALS_LIMIT = 12000;
+function materialsFor(session, state) {
+  const docs = documentsOf(state || {});
+  const parts = [session.materials?.text ? `Notes:\n${session.materials.text}` : '', ...(session.materials?.documentIds || []).map((id) => docs.find((d) => d.id === id)).filter(Boolean).map((d) => `${d.title}:\n${d.text}`)];
+  return parts.filter(Boolean).join('\n\n').slice(0, MATERIALS_LIMIT);
 }
 
 function validToken(provided, expected) {
@@ -426,11 +447,11 @@ export async function createAppServer({
     if (mode === 'live' && !key()) throw new ProviderError('KEY_REQUIRED', 'Connect your Google AI Studio key, or open the example walkthrough.', 409);
     const exercise = body.exercise ?? 'conversation';
     if (!['conversation', 'objection'].includes(exercise)) throw new HttpError(400, 'INVALID_EXERCISE', 'Choose a conversation or an objection exercise.');
-    if (body.market !== undefined && !tracks.MARKETS.includes(body.market)) throw new HttpError(400, 'INVALID_MARKET', 'Choose business, consumer, or retail practice.');
+    if (body.market !== undefined && !tracks.MARKETS.includes(body.market)) throw new HttpError(400, 'INVALID_MARKET', 'Choose a practice type: sales, retail, interview or presentation.');
     if (body.callType !== undefined && !tracks.ALL_CALL_TYPES.includes(body.callType)) throw new HttpError(400, 'INVALID_CALL_TYPE', 'Choose one of the listed conversation types.');
     const market = tracks.resolveMarket(body.market, body.callType, state.academyLearning.onboarding.market ?? null);
     const callType = body.callType ?? tracks.defaultCallType(market);
-    if (!tracks.callTypeFits(market, callType)) throw new HttpError(400, 'INVALID_CALL_TYPE', tracks.isRetail(market) ? 'Choose the sales floor, the checkout, or the service desk for retail practice.' : 'Choose a cold call or a scheduled discovery meeting.');
+    if (!tracks.callTypeFits(market, callType)) throw new HttpError(400, 'INVALID_CALL_TYPE', tracks.isRetail(market) ? 'Choose the sales floor, the checkout, or the service desk for retail practice.' : market === 'interview' ? 'Choose a job, internship or program interview.' : market === 'presentation' ? 'Presentation practice uses the Q&A setting.' : 'Choose a cold call or a scheduled discovery meeting.');
     let buyerSettings = buyerSettingsInput(body.buyerSettings);
     const assignment = body.assignmentId ? state.workspace.assignments.find((item) => item.id === body.assignmentId) : null;
     if (body.assignmentId && !assignment) throw new HttpError(404, 'ASSIGNMENT_NOT_FOUND', 'This practice assignment could not be found.');
@@ -465,7 +486,18 @@ export async function createAppServer({
       buyer: cleanText(supplied.buyer, 'Your buyer', 400, scenario.buyerRole || scenario.buyerName || 'Small-business owner'),
       objective: cleanText(supplied.objective, 'Your goal', 400, 'Book a 15-minute discovery meeting'),
     };
-    const liveScenario = liveScenarioForContext(scenario, callType, market, buyerSettings.attitude);
+    const liveScenario = liveScenarioForContext(scenario, callType, market, buyerSettings.attitude, buyerSettings.difficulty);
+    // Interviews and presentation Q&A can draw on the learner's own materials: pasted notes and saved documents (job description, resume, slides).
+    let materials = null;
+    if (body.materials !== undefined) {
+      if (!tracks.isStudentTrack(market)) throw new HttpError(400, 'INVALID_MATERIALS', 'Materials are used for interview and presentation practice.');
+      const input = body.materials;
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'INVALID_MATERIALS', 'Add notes or choose saved documents.');
+      const text = cleanText(input.text, 'Your notes', 6000);
+      const ids = Array.isArray(input.documentIds) ? input.documentIds : [];
+      if (ids.length > 3 || ids.some((id) => typeof id !== 'string' || !documentsOf(state).some((d) => d.id === id))) throw new HttpError(400, 'INVALID_MATERIALS', 'Choose up to three of your saved documents.');
+      materials = { ...(text ? { text } : {}), documentIds: [...new Set(ids)] };
+    }
     if (body.buyerProfile !== undefined) {
       if (!body.buyerProfile || typeof body.buyerProfile !== 'object' || Array.isArray(body.buyerProfile)) throw new HttpError(400, 'INVALID_BUYER_PROFILE', 'Choose a saved fictional buyer profile.');
       const name = cleanText(body.buyerProfile.name, 'Fictional buyer name', 120);
@@ -500,7 +532,7 @@ export async function createAppServer({
     return {
       id: randomUUID(), mode: 'live', stage, scenarioId: scenario.id, scenarioTitle: cleanText(body.scenarioTitle, 'Saved scenario title', 120), focusSkill: focusSkill ?? scenario.focusSkill ?? scenario.focusSkillId ?? null,
       context, persona, buyerName: persona.name, buyerRole: persona.role, scenarioOverride: liveScenario,
-      exercise, objectionText, ...(responseApproach ? { responseApproach } : {}), assignmentId: assignment?.id ?? null, callType,
+      exercise, objectionText, ...(responseApproach ? { responseApproach } : {}), ...(materials ? { materials } : {}), assignmentId: assignment?.id ?? null, callType,
       market,
       ...(body.buyerProfile ? { buyerProfile: { name: liveScenario.buyerName, role: liveScenario.buyerRole, companyName: liveScenario.business, fictional: true } } : {}),
       buyerSettings, difficultyRecommendation,
@@ -791,7 +823,7 @@ export async function createAppServer({
                 if (existing) return { session: publicSession(existing), profile: state.profile, nextExercise: nextExercise(existing) };
                 const next = learning.chooseNextExercise(state.profile, session);
                 const stage = next.stage;
-                const fresh = createSession({ mode: session.mode, context: session.context, ...(session.market ? { market: session.market } : {}), callType: session.callType ?? tracks.defaultCallType(session.market), buyerSettings: learning.normalizeBuyerSettings(session.buyerSettings) }, { stage, scenarioId: next.scenarioId, focusSkill: next.focusSkillId });
+                const fresh = createSession({ mode: session.mode, context: session.context, ...(session.market ? { market: session.market } : {}), ...(session.materials ? { materials: { text: session.materials.text || '', documentIds: (session.materials.documentIds || []).filter((id) => documentsOf(state).some((d) => d.id === id)) } } : {}), callType: session.callType ?? tracks.defaultCallType(session.market), buyerSettings: learning.normalizeBuyerSettings(session.buyerSettings) }, { stage, scenarioId: next.scenarioId, focusSkill: next.focusSkillId });
                 fresh.parentSessionId = session.id;
                 fresh.creationRequestId = `retry:${session.id}:${operationId}`;
                 if (state.sessions.length >= 200) throw new HttpError(409, 'HISTORY_LIMIT', 'Clear the saved learning data in Settings before starting more practices.');
@@ -801,7 +833,7 @@ export async function createAppServer({
               }
               if (session.mode !== 'live') throw new HttpError(409, 'WALKTHROUGH_READ_ONLY', 'This is a fixed example, not a live assessment. Start a live practice to use your own words.');
               if (session.status === 'complete') throw new HttpError(409, 'SESSION_COMPLETE', 'This practice is complete. Start the next exercise.');
-              const scenario = scenarioForSession(session);
+              const scenario = scenarioForSession(session, state);
               if (action === 'message') {
                 const text = cleanText(body.text, 'Your response', 2000);
                 if (!text) throw new HttpError(400, 'EMPTY_MESSAGE', 'Type or dictate a response first.');
@@ -893,7 +925,7 @@ export async function createAppServer({
     ...(getAiPolicy ? { policyForSession: session => getAiPolicy(session.teamAssignment?.teamId ?? null) } : {}),
     getSession: (sessionId) => state.sessions.find((session) => session.id === sessionId),
     authorizeSession: session => teamsApi.authorizeSession(session),
-    getSystemInstruction: (session) => learning.buildBuyerPrompt({ scenario: scenarioForSession(session), context: session.context, profile: state.profile, focusSkill: session.focusSkill, buyerSettings: session.buyerSettings }) + practiceGuidance(session),
+    getSystemInstruction: (session) => learning.buildBuyerPrompt({ scenario: scenarioForSession(session, state), context: session.context, profile: state.profile, focusSkill: session.focusSkill, buyerSettings: session.buyerSettings }) + practiceGuidance(session),
     saveTurn: async (sessionId, turn) => {
       const session = state.sessions.find((item) => item.id === sessionId);
       if (!session || session.assessment) throw new Error('Session unavailable');

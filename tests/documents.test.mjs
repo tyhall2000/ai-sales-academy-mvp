@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { docxText, decodeUpload, documentRecord, DOCUMENT_LIMITS } from '../documents.mjs';
+import { docxText, pptxText, decodeUpload, documentRecord, DOCUMENT_LIMITS } from '../documents.mjs';
 import { workCoachInstructions } from '../coach-chat.mjs';
 import { createAcademyLibrary } from '../academy-library.mjs';
 import { createAppServer } from '../server.mjs';
@@ -126,4 +126,33 @@ test('the document workspace starts from the upload, applies coach rewrites, kee
   assert.equal(restored.status, 200); assert.match(restored.data.thread.draft.text, /Call back quickly/);
   assert.equal((await api(`/api/academy/coach/threads/${thread.id}/draft/restore`, { versionId: 'nope' })).status, 404);
   assert.equal((await api(`/api/academy/documents/${doc.id}`)).data.document.text, 'Inbound lead SOP\n1. Call back quickly.\n2. Ask about timing.', 'the uploaded document itself never changes');
+});
+
+function zipOf(files) {
+  const parts = [], central = []; let offset = 0;
+  for (const [fileName, xml] of files) {
+    const name = Buffer.from(fileName), raw = Buffer.from(xml, 'utf8'), data = zlib.deflateRawSync(raw);
+    const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(name.length, 26);
+    const dir = Buffer.alloc(46); dir.writeUInt32LE(0x02014b50, 0); dir.writeUInt16LE(8, 10); dir.writeUInt32LE(data.length, 20); dir.writeUInt32LE(raw.length, 24); dir.writeUInt16LE(name.length, 28); dir.writeUInt32LE(offset, 42);
+    parts.push(local, name, data); central.push(dir, name); offset += 30 + name.length + data.length;
+  }
+  const dirBytes = Buffer.concat(central), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(dirBytes.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, dirBytes, end]);
+}
+const slide = (...lines) => `<p:sld><p:cSld><p:spTree>${lines.map((l) => `<a:p><a:r><a:t>${l}</a:t></a:r></a:p>`).join('')}</p:spTree></p:cSld></p:sld>`;
+
+test('PowerPoint decks are read slide by slide, in order, with speaker notes', () => {
+  const deck = zipOf([
+    ['ppt/slides/slide10.xml', slide('Conclusion', 'Costs fell 12%')],
+    ['ppt/slides/slide2.xml', slide('Method', 'Survey of 240 students &amp; staff')],
+    ['ppt/notesSlides/notesSlide2.xml', slide('Mention the response rate was 61%.', '2')],
+    ['ppt/slideLayouts/slideLayout1.xml', slide('Layout text that should not appear')],
+  ]);
+  const text = pptxText(deck);
+  assert.equal(text, 'Slide 2:\nMethod\nSurvey of 240 students & staff\nSpeaker notes: Mention the response rate was 61%.\n\nSlide 10:\nConclusion\nCosts fell 12%');
+  const upload = decodeUpload({ name: 'talk.pptx', type: '', data: deck.toString('base64') });
+  assert.equal(upload.source, 'powerpoint'); assert.match(upload.text, /Slide 10:/);
+  assert.throws(() => pptxText(zipOf([['word/document.xml', '<w:document/>']])), /does not look like a PowerPoint/);
+  assert.equal(documentRecord({ title: 'Deck', kind: 'presentation', text }, { now: 'n' }).kind, 'presentation');
 });

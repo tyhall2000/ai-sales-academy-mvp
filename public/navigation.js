@@ -6,6 +6,7 @@
   const groups = [
     { id: 'home', label: 'Home', path: '/home', icon: 'M3 11 12 3l9 8v10h-6v-6H9v6H3V11Z' },
     { id: 'practice', label: 'Practice', path: '/practice/scenarios', icon: 'M7 3 3 7c1 7 7 13 14 14l4-4-5-4-3 2-4-4 2-3-4-5Z' },
+    { id: 'student', label: 'Interviews & presentations', path: '/prep/interview', icon: 'M4 5h16v10H4V5Zm8 10v4m-4 2h8M8 9h8m-8 3h5' },
     { id: 'objections', label: 'Objections', path: '/practice/objections/coach', icon: 'M4 4h16v12H9l-5 4V4Zm4 4h8m-8 4h5' },
     { id: 'offers', label: 'Offers & scripts', path: '/offers', icon: 'M3 8V3h5l13 13-5 5L3 8Zm4-2h.1M13 10l4 4' },
     { id: 'library', label: 'Library', path: '/library/buyers', icon: 'M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3V4Zm9 2v15' },
@@ -18,6 +19,8 @@
     { path: '/today', group: 'practice', title: 'Overview', view: 'today', contextual: true },
     { path: '/practice/new', group: 'practice', title: 'Quick practice', view: 'setup', authorOnly: true },
     { path: '/practice/call', group: 'practice', title: 'Current call', view: 'session', contextual: true },
+    { path: '/prep/interview', group: 'student', title: 'Interview practice', view: 'student', track: 'interview', authorOnly: true },
+    { path: '/prep/presentation', group: 'student', title: 'Presentation Q&A', view: 'student', track: 'presentation', authorOnly: true },
     { path: '/practice/objections/coach', group: 'objections', title: 'AI coach', view: 'coach' },
     { path: '/practice/objections', group: 'objections', title: 'Objection map', view: 'learning', section: 'objections' },
     { path: '/practice/objections/quick', group: 'objections', title: 'Quick drill', view: 'objections', authorOnly: true },
@@ -80,7 +83,7 @@
     const context = destinations.filter(item => item.group === route.group && (!item.authorOnly || author) && (!item.contextual || item.path === route.path));
     for (const link of document.querySelectorAll('[data-primary-group]')) {
       const groupId = link.dataset.primaryGroup;
-      link.hidden = (!author && ['offers','library'].includes(groupId)) || (core.getState().demoMode === true && groupId === 'teams');
+      link.hidden = (!author && ['offers','library','student'].includes(groupId)) || (core.getState().demoMode === true && groupId === 'teams');
     }
     $('context-navigation').hidden = context.length < 2;
     $('context-navigation').innerHTML = context.map(item => `<a href="#${item.path}" data-route="${item.path}"${item.path === route.path ? ' aria-current="page"' : ''}>${h(item.title)}</a>`).join('');
@@ -138,6 +141,7 @@
       else if (route.view === 'home') { window.AcademyHome?.render(); core.showView('home'); }
       else if (route.view === 'coach') core.showView('coach');
       else if (route.view === 'usage') { window.AcademyUsage?.render(); core.showView('usage'); }
+      else if (route.view === 'student') await window.AcademyStudentPractice?.open(route.track);
       else core.showView('setup');
       updateNavigation(route); if (writeHash) setHash(route.path, replace); else if (window.location.hash !== `#${route.path}` && !scenarioAnchor) setHash(route.path, true);
       if (scenarioAnchor) $('scenario-form')?.scrollIntoView();
@@ -149,6 +153,7 @@
     if (!ready || applying) return;
     let route;
     if (view === 'learning') route = destinations.find(r => r.view === 'learning' && r.section === window.AcademyLearning?.getSection?.());
+    else if (view === 'student') route = current?.view === 'student' ? current : routes.get('/prep/interview');
     else route = destinations.find(r => r.view === view);
     if (!route) return;
     updateNavigation(route); setHash(route.path);

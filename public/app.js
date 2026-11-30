@@ -135,7 +135,7 @@ function renderCallState() {
   const listening = $('#mic-button').classList.contains('recording');
   const completed = Boolean(session?.assessment);
   const sample = session?.mode === 'walkthrough';
-  let label = state.sending ? 'Buyer is thinking' : listening ? 'Listening to you' : sample ? 'Sample conversation' : completed ? 'Practice complete' : 'Your turn';
+  let label = state.sending ? `The ${trackWords().short} is thinking` : listening ? 'Listening to you' : sample ? 'Sample conversation' : completed ? 'Practice complete' : 'Your turn';
   const voiceState = window.AcademyFeatures?.getCallState?.();
   if (!state.sending && voiceState?.label) label = voiceState.label;
   const detail = voiceState?.detail || (state.sending ? 'Building a response to what you said.' : listening ? 'Review the transcript before sending.' : sample ? 'Fixed illustration · no personal progress recorded.' : completed ? 'Feedback is ready to explore.' : 'Type a reply or use the microphone.');
@@ -145,9 +145,21 @@ function renderCallState() {
   $('#session-view').dataset.callState = state.sending ? 'thinking' : listening ? 'listening' : completed ? 'complete' : 'ready';
 }
 
-const retailSkillNames = { opening: 'Greeting & rapport', discovery: 'Understanding the need', objections: 'Pushback & upset customers', next_step: 'Recommendation & close' };
+/** Track-specific skill names and call-studio wording; every track shares the same four skill slots. */
+const TRACK_SKILL_NAMES = {
+  retail: { opening: 'Greeting & rapport', discovery: 'Understanding the need', objections: 'Pushback & upset customers', next_step: 'Recommendation & close' },
+  interview: { opening: 'First impression & introduction', discovery: 'Structured, specific answers', objections: 'Tough & follow-up questions', next_step: 'Your questions & close' },
+  presentation: { opening: 'Understanding the question', discovery: 'Accuracy & evidence', objections: 'Challenges & unknowns', next_step: 'Clear, concise answers' },
+};
+const TRACK_WORDS = {
+  sales: { title: 'Practice call', partner: 'AI buyer', short: 'buyer', brief: 'Buyer brief', offer: 'YOUR OFFER', who: 'YOUR BUYER', dial: 'Call buyer', meet: 'Meet your AI buyer.', fresh: 'New buyer. Same skill.', concern: 'AI BUYER’S CONCERN', concerns: 'buyer objections', tagline: 'A simulated prospect · practice conversation' },
+  retail: { title: 'Practice conversation', partner: 'AI customer', short: 'customer', brief: 'Customer brief', offer: 'PRODUCTS & POLICIES', who: 'YOUR CUSTOMER', dial: 'Start conversation', meet: 'Meet your AI customer.', fresh: 'New customer. Same skill.', concern: 'CUSTOMER’S CONCERN', concerns: 'customer concerns', tagline: 'A simulated customer · practice conversation' },
+  interview: { title: 'Interview practice', partner: 'AI interviewer', short: 'interviewer', brief: 'Interview brief', offer: 'THE ROLE OR PROGRAM', who: 'YOUR INTERVIEWER', dial: 'Start interview', meet: 'Meet your interviewer.', fresh: 'New interview. Same skill.', concern: 'TOUGH QUESTION', concerns: 'tough questions', tagline: 'A simulated interviewer · practice interview' },
+  presentation: { title: 'Presentation Q&A', partner: 'AI panelist', short: 'panelist', brief: 'Q&A brief', offer: 'YOUR PRESENTATION', who: 'WHO’S ASKING', dial: 'Start Q&A', meet: 'Your Q&A is ready.', fresh: 'New panel. Same skill.', concern: 'CHALLENGING QUESTION', concerns: 'challenging questions', tagline: 'A simulated expert · practice Q&A' },
+};
+function trackWords(market = state.session?.market) { return TRACK_WORDS[market] || TRACK_WORDS.sales; }
 function skillName(id, market = state.session?.market) {
-  if (market === 'retail' && retailSkillNames[id]) return retailSkillNames[id];
+  if (TRACK_SKILL_NAMES[market]?.[id]) return TRACK_SKILL_NAMES[market][id];
   return state.skills.find(skill => skill.id === id)?.label || ({ opening: 'Opening', discovery: 'Discovery', objections: 'Objection handling', next_step: 'Securing a next step' }[id]) || 'Sales conversation';
 }
 
@@ -482,12 +494,12 @@ function buyerSettingsFromForm(prefix = 'buyer') {
 }
 function renderBuyerBrief(session) {
   const options = session.buyerSettings || {};
-  const retail = session.market === 'retail';
-  // Same call studio for every track; only the wording changes for a retail customer.
-  if ($('#brief-title')) $('#brief-title').textContent = retail ? 'Customer brief' : 'Buyer brief';
-  if ($('#brief-offer-label')) $('#brief-offer-label').textContent = retail ? 'PRODUCTS & POLICIES' : 'YOUR OFFER';
-  if ($('#brief-buyer-label')) $('#brief-buyer-label').textContent = retail ? 'YOUR CUSTOMER' : 'YOUR BUYER';
-  if ($('#dial-call-label')) $('#dial-call-label').textContent = retail ? 'Start conversation' : 'Call buyer';
+  const words = trackWords(session.market), student = ['interview', 'presentation'].includes(session.market);
+  // Same call studio for every track; only the wording changes.
+  if ($('#brief-title')) $('#brief-title').textContent = words.brief;
+  if ($('#brief-offer-label')) $('#brief-offer-label').textContent = words.offer;
+  if ($('#brief-buyer-label')) $('#brief-buyer-label').textContent = words.who;
+  if ($('#dial-call-label')) $('#dial-call-label').textContent = words.dial;
   const attitude = attitudeLabels[options.attitude] || attitudeLabels.neutral;
   const difficulty = difficultyLabels[options.difficulty] || difficultyLabels.intermediate;
   $('#brief-settings').innerHTML = `<span class="brief-chip">${escapeHTML(attitude)}</span><span class="brief-chip">${escapeHTML(difficulty)}</span>`;
@@ -495,15 +507,18 @@ function renderBuyerBrief(session) {
   $('#brief-background').textContent = background;
   $('#brief-background').hidden = !background;
   $('#brief-background-label').hidden = !background;
-  const approach = { friendly: 'Build on their openness. Ask questions before assuming fit.', neutral: 'Earn their attention with a relevant question and a clear reason for calling.', skeptical: 'Acknowledge their caution. Clarify the concern and offer only supportable evidence.', upset: 'Stay calm. Acknowledge the problem before explaining, and offer what you genuinely can.' }[options.attitude] || 'Earn their attention with a relevant question and a clear reason for calling.';
-  $('#brief-approach').textContent = `${approach} ${options.difficulty === 'advanced' ? 'Expect layered concerns and requests for specifics.' : options.difficulty === 'beginner' ? 'You have more room to explore and recover.' : 'Expect practical questions and realistic resistance.'}`;
+  const studentApproach = session.market === 'presentation'
+    ? { friendly: 'A supportive audience. Answer the question asked, point first, then your evidence.', neutral: 'Restate unclear questions, answer directly, and support it with what you presented.', skeptical: 'Expect challenges. Stay calm, acknowledge limits, and say “I don’t know” honestly rather than bluffing.' }
+    : { friendly: 'A warm interviewer. Use specific examples and show why you want this.', neutral: 'Structure your answers: situation, task, action, result. Be specific about your own role.', skeptical: 'Expect probing follow-ups. Stay calm, be honest about gaps, and back claims with examples.' };
+  const approach = student ? (studentApproach[options.attitude] || studentApproach.neutral) : { friendly: 'Build on their openness. Ask questions before assuming fit.', neutral: 'Earn their attention with a relevant question and a clear reason for calling.', skeptical: 'Acknowledge their caution. Clarify the concern and offer only supportable evidence.', upset: 'Stay calm. Acknowledge the problem before explaining, and offer what you genuinely can.' }[options.attitude] || 'Earn their attention with a relevant question and a clear reason for calling.';
+  $('#brief-approach').textContent = student ? `${approach} ${options.difficulty === 'advanced' ? 'Expect demanding, specific questions.' : options.difficulty === 'beginner' ? 'Questions start approachable, with room to recover.' : 'Expect a realistic mix of standard and probing questions.'}` : `${approach} ${options.difficulty === 'advanced' ? 'Expect layered concerns and requests for specifics.' : options.difficulty === 'beginner' ? 'You have more room to explore and recover.' : 'Expect practical questions and realistic resistance.'}`;
   if (session.teamAdaptation) $('#brief-approach').textContent += ` Personal focus: ${skillName(session.teamAdaptation.focusSkill)}. Your team’s scenario settings stay in place.`;
   if (session.difficultyRecommendation?.source === 'automatic') $('#brief-approach').textContent += ` Automatic level: ${session.difficultyRecommendation.reason}`;
 }
 
 function transcriptHTML(transcript = []) {
   if (!transcript.length) return '<p class="section-description">Your conversation will appear here.</p>';
-  return transcript.map(turn => `<div class="message${turn.role === 'learner' ? ' user' : ''}"><span class="message-label">${turn.role === 'learner' ? 'You' : state.session?.market === 'retail' ? 'AI customer' : 'AI buyer'}</span><div class="message-bubble">${escapeHTML(turn.text)}</div></div>`).join('');
+  return transcript.map(turn => `<div class="message${turn.role === 'learner' ? ' user' : ''}"><span class="message-label">${turn.role === 'learner' ? 'You' : trackWords().partner}</span><div class="message-bubble">${escapeHTML(turn.text)}</div></div>`).join('');
 }
 
 function renderSession() {
@@ -513,17 +528,17 @@ function renderSession() {
   const scenario = state.scenarios.find(item => item.id === session.scenarioId);
   const stage = session.stage || 'baseline';
   const stageCopy = {
-    baseline: ['BASELINE PRACTICE', 'Meet your AI buyer.', 'Start in your own words. After at least two replies, end the call for feedback.'],
+    baseline: ['BASELINE PRACTICE', trackWords(session.market).meet, 'Start in your own words. After at least two replies, end the call for feedback.'],
     practice: ['TARGETED PRACTICE', 'Build the missing piece.', `A fresh situation with a focus on ${skillName(session.focusSkill).toLowerCase()}.`],
-    reassessment: ['UNFAMILIAR REASSESSMENT', 'New buyer. Same skill.', 'See what carries over when the situation changes.'],
+    reassessment: ['UNFAMILIAR REASSESSMENT', trackWords(session.market).fresh, 'See what carries over when the situation changes.'],
     review: ['MIXED PRACTICE', 'Keep the useful skills in play.', 'Revisit your focus while strengthening what is already working.']
   }[stage] || ['PRACTICE', 'Let’s work through a call.', 'Respond as you would in a real conversation.'];
   $('#session-eyebrow').textContent = sample ? 'SAMPLE WALKTHROUGH · NOT YOUR PERFORMANCE' : stageCopy[0];
-  $('#session-title').textContent = sample ? 'See a sample practice call.' : session.scenarioTitle || (session.exercise === 'objection' ? 'Objection practice' : 'Practice call');
-  $('#session-subtitle').textContent = sample ? 'A fixed, fictional conversation. No personal skills are recorded.' : `${session.teamAdaptation ? 'Personalized practice from your team’s saved scenario. ' : ''}${session.focusSkill ? `Focus: ${skillName(session.focusSkill)}. ` : ''}Your saved offer and buyer brief are ready. Review the call after at least two replies.`;
+  $('#session-title').textContent = sample ? 'See a sample practice call.' : session.scenarioTitle || (session.exercise === 'objection' ? 'Objection practice' : trackWords(session.market).title);
+  $('#session-subtitle').textContent = sample ? 'A fixed, fictional conversation. No personal skills are recorded.' : `${session.teamAdaptation ? 'Personalized practice from your team’s saved scenario. ' : ''}${session.focusSkill ? `Focus: ${skillName(session.focusSkill)}. ` : ''}${['interview', 'presentation'].includes(session.market) ? `Your ${trackWords(session.market).brief.toLowerCase()} is ready. Review your answers after at least two replies.` : 'Your saved offer and buyer brief are ready. Review the call after at least two replies.'}`;
   const buyerName = session.persona?.name || session.buyerName || scenario?.buyerName;
-  $('#buyer-name').textContent = buyerName ? `${buyerName} · AI buyer` : 'Your AI buyer';
-  $('#buyer-tagline').textContent = session.persona?.role || session.buyerRole || scenario?.buyerRole || 'A simulated prospect · practice conversation';
+  $('#buyer-name').textContent = buyerName ? `${buyerName} · ${trackWords(session.market).partner}` : `Your ${trackWords(session.market).partner}`;
+  $('#buyer-tagline').textContent = session.persona?.role || session.buyerRole || scenario?.buyerRole || trackWords(session.market).tagline;
   $('.buyer-avatar').textContent = buyerName?.charAt(0) || 'B';
   $('#brief-objective').textContent = session.context?.objective || 'Practice booking a discovery meeting';
   $('#brief-offer').textContent = session.context?.offer || scenario?.description || 'Fictional agency service';
@@ -534,7 +549,7 @@ function renderSession() {
   $('#end-session').innerHTML = sample || session.status === 'complete' ? 'View the feedback <span aria-hidden="true">↗</span>' : 'End & review call <span aria-hidden="true">↗</span>';
   const enoughEvidence = (session.transcript || []).filter(turn => turn.role === 'learner').length >= 2;
   $('#end-session').disabled = !sample && session.status !== 'complete' && !enoughEvidence;
-  $('#end-session').title = !enoughEvidence && !sample ? 'Have at least two replies with the buyer before reviewing your call.' : '';
+  $('#end-session').title = !enoughEvidence && !sample ? `Have at least two replies with the ${trackWords(session.market).short} before reviewing your call.` : '';
   $('#leave-session').textContent = 'Back to saved scenarios';
   fieldError('#conversation-error', '');
   $('#message-input').value = state.drafts.get(session.id) || '';
@@ -556,7 +571,7 @@ function setSending(sending) {
   if (sending) {
     const indicator = document.createElement('div');
     indicator.className = 'message'; indicator.id = 'typing-indicator';
-    indicator.innerHTML = '<span class="message-label">AI buyer is replying</span><div class="message-bubble typing-bubble" aria-label="Waiting for buyer response"><i></i><i></i><i></i></div>';
+    indicator.innerHTML = `<span class="message-label">${escapeHTML(trackWords().partner)} is replying</span><div class="message-bubble typing-bubble" aria-label="Waiting for the ${escapeHTML(trackWords().short)}’s response"><i></i><i></i><i></i></div>`;
     $('#transcript').append(indicator);
     scrollTranscript();
   } else $('#typing-indicator')?.remove();
@@ -943,7 +958,7 @@ window.AcademyCore = Object.freeze({
   getState: () => state, api, showView, notice, fieldError, busy, updateEnvelope,
   renderSession, renderFeedback, renderCallState, renderHistory, rememberDraft,
   openSettings, requestId, escapeHTML, skillName, stopListening, assessSession, buyerSettingsFromForm,
-  openPlan, renderPlan, openSession,
+  openPlan, renderPlan, openSession, trackWords,
   addViews: names => Object.assign(viewNames, names),
 });
 $('#account-toggle').addEventListener('click', () => {
