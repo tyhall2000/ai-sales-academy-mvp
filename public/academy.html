@@ -26,7 +26,9 @@
   <script src="/academy-learning.js" defer></script>
   <script src="/objection-chat.js" defer></script>
   <script src="/coach-chat.js" defer></script>
+  <script src="/docx-export.js" defer></script>
   <script src="/doc-workspace.js" defer></script>
+  <script src="/tool-studio.js" defer></script>
   <script src="/team-analytics.js" defer></script>
   <script src="/teams.js" defer></script>
   <script src="/home.js" defer></script>
@@ -183,7 +185,15 @@
         </section>
 
         <section id="toolkit-view" class="view" aria-labelledby="toolkit-title" hidden>
-          <div class="page-heading"><div><p class="eyebrow">Sales toolkit</p><h1 id="toolkit-title">Go into the call ready.</h1><p class="lead">Turn your offer and buyer context into a working process, a clearer script, or a focused call plan.</p></div></div>
+          <div class="page-heading studio-heading"><div><p class="eyebrow" id="studio-eyebrow">Offers &amp; scripts</p><h1 id="toolkit-title">SOP builder</h1><p class="lead" id="studio-lead">Build a new SOP with AI, or bring the one you use today and make it stronger.</p></div></div>
+          <div class="studio-modes" role="tablist" aria-label="Ways to use this tool">
+            <button type="button" role="tab" id="studio-tab-ai" aria-controls="studio-ai" aria-selected="true" data-studio-mode="ai"><strong>Build with AI</strong><span>Chat with an AI partner and work on a live document</span></button>
+            <button type="button" role="tab" id="studio-tab-quick" aria-controls="studio-quick" aria-selected="false" tabindex="-1" data-studio-mode="quick"><strong>Quick generator</strong><span>Fill in a few details and get a first draft</span></button>
+            <button type="button" role="tab" id="studio-tab-prompt" aria-controls="studio-prompt" aria-selected="false" tabindex="-1" data-studio-mode="prompt"><strong>Prompt for your AI</strong><span>Take a ready-made prompt to ChatGPT, Claude or Gemini</span></button>
+          </div>
+          <div id="studio-ai" role="tabpanel" aria-labelledby="studio-tab-ai"><div id="wc-chat-panel" class="studio-ai-panel"></div></div>
+          <div id="studio-prompt" role="tabpanel" aria-labelledby="studio-tab-prompt" hidden></div>
+          <div id="studio-quick" role="tabpanel" aria-labelledby="studio-tab-quick" hidden>
           <div class="tool-tabs" aria-label="Choose a sales tool"><button type="button" class="tool-tab active" data-tool="sop" aria-pressed="true"><span class="tool-tab-index">01</span><span>SOP builder<small>A repeatable sales process</small></span></button><button type="button" class="tool-tab" data-tool="script" aria-pressed="false"><span class="tool-tab-index">02</span><span>Script improver<small>Clearer words, stronger structure</small></span></button><button type="button" class="tool-tab" data-tool="preparation" aria-pressed="false"><span class="tool-tab-index">03</span><span>Call preparation<small>A plan for the next conversation</small></span></button></div>
           <div class="toolkit-grid">
             <form id="tool-form" class="panel feature-form">
@@ -197,6 +207,7 @@
               <div class="feature-form-actions"><button type="submit" class="button button-primary" id="generate-tool">Generate working draft <span aria-hidden="true">↗</span></button><p class="fine-print">AI-assisted drafts need your review. Confirm facts and adapt the wording before using them.</p></div>
             </form>
             <div class="tool-result-column"><div class="panel tool-output-panel"><div class="panel-heading"><div><p class="eyebrow">Working material</p><h2>From context to clarity.</h2></div></div><div id="tool-output" class="tool-output" role="region" aria-label="Generated sales material" aria-live="polite"><div class="tool-output-empty"><h3>Your draft starts here.</h3><p>Choose a tool, add your context, and generate material you can review, adapt, and put into practice.</p></div></div></div><div class="panel tool-history-panel"><p class="eyebrow">Saved drafts</p><div id="tool-history" class="tool-history"><p class="empty-hint">Your generated material will appear here.</p></div></div></div>
+          </div>
           </div>
         </section>
 
@@ -221,10 +232,6 @@
         <section id="coach-view" class="view coach-view" aria-labelledby="coach-title" hidden>
           <div class="page-heading"><div><p class="eyebrow">Objections</p><h1 id="coach-title">AI coach</h1><p class="lead">Chat with an AI coach about any objection, or practise answering one in text or on a call.</p></div></div>
           <section id="objection-chat" class="panel objection-chat" aria-labelledby="coach-title" hidden><div class="oc-top"><div class="oc-tabs" role="tablist" aria-label="Objection coach modes"><button type="button" role="tab" id="oc-tab-chat" aria-controls="oc-chat-panel" aria-selected="true" data-oc-tab="chat">Chat with the coach</button><button type="button" role="tab" id="oc-tab-practice" aria-controls="oc-practice-panel" aria-selected="false" tabindex="-1" data-oc-tab="practice">Role-play and quick breakdown</button></div></div><div id="oc-chat-panel" role="tabpanel" aria-labelledby="oc-tab-chat"></div><div id="oc-practice-panel" role="tabpanel" aria-labelledby="oc-tab-practice" hidden></div></section>
-        </section>
-        <section id="workcoach-view" class="view coach-view" aria-labelledby="workcoach-title" hidden>
-          <div class="page-heading"><div><p class="eyebrow">Offers &amp; scripts</p><h1 id="workcoach-title">AI coach</h1><p class="lead">Drop in your current offers, scripts, call plans and SOPs for a full review, then improve them together in a live draft, or build new ones from scratch.</p></div></div>
-          <section class="panel objection-chat" aria-labelledby="workcoach-title"><div id="wc-chat-panel"></div></section>
         </section>
         <section id="teams-view" class="view teams-view" aria-labelledby="teams-title" hidden>
           <div class="page-heading"><div><p class="eyebrow">Shared team practice</p><h1 id="teams-title">Practice with your team.</h1><p class="lead">Create a team, assign practice, and choose which assigned results to share.</p></div><button type="button" class="button button-secondary" id="teams-refresh">Refresh teams</button></div>

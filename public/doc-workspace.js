@@ -32,6 +32,14 @@
     offer: [{ label: 'Sharpen the ideal customer & value', prompt: 'Sharpen who this offer is for and the specific outcome they get, in plain language. Return the complete offer between the markers.' }, { label: 'Strengthen proof & risk reversal', prompt: 'Strengthen the proof and risk-reversal sections using only facts I gave you, with [check] placeholders where I need to supply evidence. Return the complete offer between the markers.' }],
     playbook: [], other: [],
   };
+  // One workspace per tool: the SOP builder, Script improver and Call preparation each show only their own work.
+  let currentKind = 'sop';
+  const NOUN = { sop: 'SOP', script: 'script', call_plan: 'call plan' };
+  const EXAMPLES = {
+    sop: ['Handling a new inbound lead from first call to booked meeting', 'Following up after a sales call that went quiet', 'Processing a return outside the normal policy window'],
+    script: ['A cold call to a busy small-business owner', 'Offering our loyalty programme at the checkout', 'Re-engaging a customer who went quiet after a quote'],
+    call_plan: ['A first discovery meeting with an operations manager', 'A renewal conversation with a customer who is shopping around', 'A follow-up call after sending a proposal'],
+  };
   const model = { threads: [], thread: null, docs: [], loaded: false, busy: false, error: '', notice: '', input: '', market: '', kind: 'other', showVersions: false, uploadOpen: false, selection: '', saveState: '', dropping: false, sidebarOpen: false };
   let saveTimer = null;
   const market = () => model.thread?.market || model.market || snapshot().learning?.onboarding?.market || 'b2b';
@@ -46,9 +54,13 @@
   async function load() {
     try {
       const [threads, docs] = await Promise.all([core.api('/api/academy/coach/threads?topic=work'), core.api('/api/academy/documents')]);
-      model.threads = list(threads.threads); model.docs = list(docs.documents);
+      model.allThreads = list(threads.threads); model.allDocs = list(docs.documents); applyKindFilter();
     } catch (error) { model.error = error.message; }
     model.loaded = true; render();
+  }
+  function applyKindFilter() {
+    model.threads = list(model.allThreads).filter((t) => (t.kind || 'other') === currentKind);
+    model.docs = list(model.allDocs).filter((d) => d.kind === currentKind);
   }
   async function flushDraft() {
     if (!saveTimer) return;
@@ -81,8 +93,8 @@
       const body = { message: text, requestId: core.requestId() };
       const result = model.thread
         ? await core.api(`/api/academy/coach/threads/${encodeURIComponent(model.thread.id)}/messages`, { method: 'POST', body })
-        : await core.api('/api/academy/coach/threads', { method: 'POST', body: { ...body, topic: 'work', market: market(), kind: extra.kind || model.kind, ...(extra.documentId ? { documentId: extra.documentId } : {}) } });
-      model.thread = result.thread; model.threads = list(result.threads).filter((t) => t.topic === 'work'); model.pending = null;
+        : await core.api('/api/academy/coach/threads', { method: 'POST', body: { ...body, topic: 'work', market: market(), kind: extra.kind || currentKind, ...(extra.documentId ? { documentId: extra.documentId } : {}) } });
+      model.thread = result.thread; model.allThreads = list(result.threads).filter((t) => t.topic === 'work'); applyKindFilter(); model.pending = null;
       if (draft()?.text && draft().text !== before && draft().source === 'ai') model.notice = 'The coach updated your draft. Earlier versions are in Version history.';
     });
     if (model.thread) model.thread.messages = model.thread.messages.filter((m) => m.id !== 'pending');
@@ -107,22 +119,20 @@
     if (!aiReady()) return;
     await run(async () => {
       const name = title || (file ? file.name.replace(/\.[^.]+$/, '') : 'My document');
-      const docKind = kind || guessKind(file ? file.name : `${title || ''} ${String(text || '').slice(0, 300)}`);
+      const docKind = kind || currentKind;
       const body = file ? { title: name.slice(0, 120), kind: docKind, file: { name: file.name, type: file.type, data: await readFile(file) } } : { title: name.slice(0, 120), kind: docKind, text };
       const result = await core.api('/api/academy/documents', { method: 'POST', body });
-      model.docs = list(result.documents); model.uploadOpen = false;
+      model.allDocs = list(result.documents); applyKindFilter(); model.uploadOpen = false;
       model.thread = null;
       if (result.document.truncated) model.notice = 'This is a long document, so the first 20,000 characters were kept.';
     });
     const doc = model.docs[0];
     if (!model.error && doc) await send(`Review my ${KINDS[doc.kind] || 'document'} “${doc.title}” in full: overall verdict, a 1–5 scorecard with evidence, what’s working, the top fixes in priority order with rewritten wording, and what’s missing.`, { documentId: doc.id, kind: doc.kind });
   }
-  function download() {
-    const d = draft(); if (!d?.text) return;
-    const blob = new Blob([`${d.title ? `# ${d.title}\n\n` : ''}${d.text}\n`], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = `${(d.title || 'document').replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'document'}.md`; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  function download(format) {
+    const d = draft(); if (!d?.text?.trim()) { model.error = 'The draft is still empty.'; render(); return; }
+    if (format === 'print') window.AcademyDocExport?.printDocument(d.title, d.text);
+    else window.AcademyDocExport?.downloadDocx(d.title, d.text);
   }
   async function saveToDocuments() {
     await flushDraft();
@@ -131,7 +141,7 @@
     await run(async () => {
       const title = `${d.title || 'Document'} (${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})`.slice(0, 120);
       const result = await core.api('/api/academy/documents', { method: 'POST', body: { title, kind: d.kind || 'other', text: d.text, ...(parent ? { parentId: parent } : {}) } });
-      model.docs = list(result.documents); model.notice = `Saved “${title}” to Your documents.${parent ? ' The original upload is unchanged.' : ''}`;
+      model.allDocs = list(result.documents); applyKindFilter(); model.notice = `Saved “${title}” to your ${NOUN[currentKind]} library.${parent ? ' The original upload is unchanged.' : ''}`;
     });
   }
 
@@ -149,19 +159,22 @@
   function sidebar() {
     const threads = model.threads.map((t) => `<li class="cc-thread${model.thread?.id === t.id ? ' current' : ''}"><button type="button" class="cc-thread-open" data-wc="open" data-id="${h(t.id)}"><span>${h(t.title)}</span><small>${h(KINDS[t.kind] || 'Document')} · ${h(kit.when(t.updatedAt))}</small></button>${model.confirm === t.id ? `<span class="cc-confirm"><button type="button" class="text-button danger" data-wc="delete-yes" data-id="${h(t.id)}">Delete</button><button type="button" class="text-button" data-wc="delete-no">Keep</button></span>` : `<button type="button" class="cc-thread-delete" data-wc="delete" data-id="${h(t.id)}" aria-label="Delete: ${h(t.title)}">×</button>`}</li>`).join('');
     const docs = model.docs.map((d) => `<li class="cc-doc"><button type="button" class="cc-thread-open" data-wc="use-doc" data-id="${h(d.id)}" title="Open a new workspace with this document"><span>${h(d.title)}</span><small>${h(KINDS[d.kind] || 'Document')}${d.parentId ? ' · improved version' : ''}</small></button>${model.confirm === `doc:${d.id}` ? `<span class="cc-confirm"><button type="button" class="text-button danger" data-wc="doc-delete-yes" data-id="${h(d.id)}">Delete</button><button type="button" class="text-button" data-wc="delete-no">Keep</button></span>` : `<button type="button" class="cc-thread-delete" data-wc="doc-delete" data-id="${h(d.id)}" aria-label="Delete document: ${h(d.title)}">×</button>`}</li>`).join('');
-    return `<aside class="wc-sidebar${model.sidebarOpen ? ' open' : ''}" aria-label="Your work"><button type="button" class="button button-primary wc-new" data-wc="new">+ New</button>
-      <p class="wc-side-label">Workspaces</p>${model.threads.length ? `<ul class="cc-threads">${threads}</ul>` : `<p class="oc-empty">${model.loaded ? 'Nothing yet.' : 'Loading…'}</p>`}
-      <p class="wc-side-label">Your documents</p>${model.docs.length ? `<ul class="cc-threads cc-doc-list">${docs}</ul>` : '<p class="oc-empty">Uploads and saved versions appear here.</p>'}</aside>`;
+    return `<aside class="wc-sidebar${model.sidebarOpen ? ' open' : ''}" aria-label="Your work"><button type="button" class="button button-primary wc-new" data-wc="new">+ New ${h(NOUN[currentKind])}</button>
+      <p class="wc-side-label">Recent work</p>${model.threads.length ? `<ul class="cc-threads">${threads}</ul>` : `<p class="oc-empty">${model.loaded ? 'Your sessions will appear here.' : 'Loading…'}</p>`}
+      <p class="wc-side-label">Library</p>${model.docs.length ? `<ul class="cc-threads cc-doc-list">${docs}</ul>` : `<p class="oc-empty">Uploaded and saved ${h(NOUN[currentKind])}s appear here.</p>`}</aside>`;
   }
   function startScreen() {
+    const noun = NOUN[currentKind], card = START.find((c) => c.kind === currentKind);
     return `<div class="wc-start">
-      <h3>What are you working on?</h3>
-      <p>Drop in a document you already use and the coach will review it in full, or start something new and build it together.</p>
-      <label class="wc-drop${model.dropping ? ' over' : ''}" for="wc-file" data-wc-drop><input id="wc-file" type="file" accept=".docx,.pdf,.txt,.md,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><strong>Drop a file here, or click to upload</strong><span>Word, PDF or text, up to 3 MB · Google Docs: File → Download → Microsoft Word · Remove real customer names first</span></label>
-      <button type="button" class="text-button" data-wc="paste">Paste text instead</button>
-      ${model.uploadOpen ? `<form class="wc-paste" data-wc-form="paste"><label class="sr-only" for="wc-paste-text">Paste your document</label><textarea id="wc-paste-text" rows="6" maxlength="20000" placeholder="Paste your SOP, script, call plan or offer…"></textarea><div class="oc-actions"><input id="wc-paste-title" maxlength="120" placeholder="Title (optional)" aria-label="Title"><button type="submit" class="button button-primary">Review it</button></div></form>` : ''}
-      <div class="wc-start-grid">${START.map((s) => `<button type="button" class="wc-start-card" data-wc="start" data-kind="${s.kind}"><strong>${h(s.title)}</strong><span>${h(s.text)}</span></button>`).join('')}</div>
-      <div class="wc-track"><label for="wc-market">Practice type</label><select id="wc-market"><option value="b2b"${market() === 'b2b' ? ' selected' : ''}>B2B sales</option><option value="b2c"${market() === 'b2c' ? ' selected' : ''}>B2C sales</option><option value="retail"${market() === 'retail' ? ' selected' : ''}>Retail & customer service</option></select></div>
+      <div class="wc-hero"><span class="wc-mark" aria-hidden="true">✦</span><h3>Let’s build a ${h(noun)} your team will actually use</h3><p>Your AI partner can write one from scratch with you, or review the ${h(noun)} you use today, show you exactly what’s weak, and rewrite it into a polished document you can download.</p></div>
+      <div class="wc-paths">
+        <button type="button" class="wc-path" data-wc="start" data-kind="${h(currentKind)}"><span class="wc-path-icon" aria-hidden="true">＋</span><strong>Start a new ${h(noun)}</strong><span>${h(card ? card.text : 'Build it together, step by step')}</span></button>
+        <label class="wc-path wc-drop${model.dropping ? ' over' : ''}" for="wc-file" data-wc-drop><input id="wc-file" type="file" accept=".docx,.pdf,.txt,.md,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><span class="wc-path-icon" aria-hidden="true">↑</span><strong>Improve my current ${h(noun)}</strong><span>Drop a Word, PDF or text file here, or click to upload. You’ll get a full review straight away.</span></label>
+      </div>
+      <button type="button" class="text-button wc-paste-link" data-wc="paste">${model.uploadOpen ? 'Hide' : 'Or paste the text instead'}</button>
+      ${model.uploadOpen ? `<form class="wc-paste" data-wc-form="paste"><label class="sr-only" for="wc-paste-text">Paste your ${h(noun)}</label><textarea id="wc-paste-text" rows="7" maxlength="20000" placeholder="Paste your current ${h(noun)}…"></textarea><div class="oc-actions"><input id="wc-paste-title" maxlength="120" placeholder="Title (optional)" aria-label="Title"><button type="submit" class="button button-primary">Review it</button></div></form>` : ''}
+      <div class="wc-examples"><p>Or start from an example situation</p>${EXAMPLES[currentKind].map((e) => `<button type="button" class="oc-chip" data-wc="example" data-text="${h(e)}">${h(e)}</button>`).join('')}</div>
+      <p class="wc-privacy">Remove real customer names and anything confidential before uploading. Only the text is kept, and your original file is never changed.</p>
     </div>`;
   }
   function canvas() {
@@ -175,20 +188,20 @@
       <label class="sr-only" for="wc-draft">Working draft</label>
       <textarea id="wc-draft" class="wc-draft" spellcheck="true" maxlength="16000" placeholder="Your draft appears here. Ask the coach to write it, or type and paste here directly.">${h(d.text)}</textarea>
       <div class="wc-canvas-foot"><span class="cc-hint">${words.toLocaleString()} words · your edits save automatically and the coach always sees the latest version</span>
-        <div class="wc-foot-actions"><button type="button" class="text-button" data-wc="versions"${versions.length ? '' : ' disabled'}>Version history (${versions.length})</button><button type="button" class="text-button" data-wc="copy-draft">Copy</button><button type="button" class="text-button" data-wc="download">Download .md</button><button type="button" class="button button-secondary" data-wc="save-doc">Save to Your documents</button></div></div>
+        <div class="wc-foot-actions"><button type="button" class="text-button" data-wc="versions"${versions.length ? '' : ' disabled'}>Version history (${versions.length})</button><button type="button" class="text-button" data-wc="copy-draft">Copy</button><button type="button" class="text-button" data-wc="save-doc">Save to library</button><button type="button" class="button button-secondary" data-wc="print">Print or save as PDF</button><button type="button" class="button button-primary" data-wc="download">Download Word (.docx)</button></div></div>
       ${model.showVersions ? `<ul class="wc-versions">${versions.map((v) => `<li><span><strong>${h(v.source === 'ai' ? 'Coach revision' : v.source === 'upload' ? 'Original upload' : v.source === 'restore' ? 'Restored version' : 'Your edit')}</strong> · ${h(new Date(v.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · ${v.text.trim().split(/\s+/).length.toLocaleString()} words</span><button type="button" class="text-button" data-wc="restore" data-id="${h(v.id)}">Restore</button></li>`).join('')}</ul>` : ''}
     </section>`;
   }
   function render() {
     const active = model.thread || model.pending;
     panel.innerHTML = `<div class="wc-layout${active ? ' has-canvas' : ''}">
-      <button type="button" class="wc-sidebar-toggle" data-wc="toggle-sidebar" aria-expanded="${model.sidebarOpen}">Workspaces & documents</button>
+      <button type="button" class="wc-sidebar-toggle" data-wc="toggle-sidebar" aria-expanded="${model.sidebarOpen}">Recent work & library</button>
       ${sidebar()}
       <div class="wc-chat">
         ${active ? `<div class="oc-log cc-log wc-log" role="log" aria-live="polite" aria-label="Conversation with the coach">${messages()}${model.busy ? '<p class="oc-typing">The coach is working on it… thorough reviews and full rewrites can take up to a minute.</p>' : ''}</div>` : `${startScreen()}${model.busy ? '<p class="oc-typing">Working… a full review can take up to a minute.</p>' : ''}`}
         ${model.notice ? `<p class="cc-notice" role="status">${h(model.notice)}</p>` : ''}
         ${model.error ? `<p class="inline-error" role="alert">${h(model.error)}${/key|connect/i.test(model.error) ? ' <button type="button" class="text-button" data-wc="connect">Connect AI</button>' : ''}</p>` : ''}
-        <form class="cc-composer" data-wc-form="send"><label class="sr-only" for="wc-input">Message the coach</label><textarea id="wc-input" rows="2" maxlength="4000" placeholder="${active ? 'Ask anything: “why is step 3 weak?”, “rewrite the opening”, “make it fit retail”…' : 'Or just describe what you need…'}"${model.busy ? ' disabled' : ''}>${h(model.input)}</textarea><div class="cc-composer-row"><span class="cc-hint">Enter sends · Shift+Enter new line · uses the site’s AI and counts toward today’s limit</span><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button></div></form>
+        <form class="cc-composer" data-wc-form="send"><label class="sr-only" for="wc-input">Message the coach</label><textarea id="wc-input" rows="2" maxlength="4000" placeholder="${active ? 'Ask anything: “why is step 3 weak?”, “rewrite the opening”, “make it fit retail”…' : `Or describe the ${NOUN[currentKind]} you need, in your own words…`}"${model.busy ? ' disabled' : ''}>${h(model.input)}</textarea><div class="cc-composer-row"><span class="cc-hint">Enter sends · Shift+Enter new line · uses the site’s AI and counts toward today’s limit</span><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button></div></form>
         <p class="cc-disclaimer">AI drafts need your review. Check facts, prices, policies and legal requirements before you use them. Uploaded originals are never changed.</p>
       </div>
       ${active ? canvas() : ''}
@@ -208,11 +221,12 @@
     if (action === 'delete') { model.confirm = itemId; render(); return; }
     if (action === 'doc-delete') { model.confirm = `doc:${itemId}`; render(); return; }
     if (action === 'delete-no') { model.confirm = null; render(); return; }
-    if (action === 'delete-yes') { run(async () => { const result = await core.api(`/api/academy/coach/threads/${encodeURIComponent(itemId)}`, { method: 'DELETE' }); model.threads = list(result.threads).filter((t) => t.topic === 'work'); if (model.thread?.id === itemId) model.thread = null; model.confirm = null; }); return; }
-    if (action === 'doc-delete-yes') { run(async () => { model.docs = list((await core.api(`/api/academy/documents/${encodeURIComponent(itemId)}`, { method: 'DELETE' })).documents); model.confirm = null; }); return; }
+    if (action === 'delete-yes') { run(async () => { const result = await core.api(`/api/academy/coach/threads/${encodeURIComponent(itemId)}`, { method: 'DELETE' }); model.allThreads = list(result.threads).filter((t) => t.topic === 'work'); applyKindFilter(); if (model.thread?.id === itemId) model.thread = null; model.confirm = null; }); return; }
+    if (action === 'doc-delete-yes') { run(async () => { model.allDocs = list((await core.api(`/api/academy/documents/${encodeURIComponent(itemId)}`, { method: 'DELETE' })).documents); applyKindFilter(); model.confirm = null; }); return; }
     if (action === 'use-doc') { const doc = model.docs.find((d) => d.id === itemId); if (doc) { await flushDraft(); model.thread = null; send(`Review my ${KINDS[doc.kind] || 'document'} “${doc.title}” in full: overall verdict, a 1–5 scorecard with evidence, what’s working, the top fixes in priority order with rewritten wording, and what’s missing.`, { documentId: doc.id, kind: doc.kind }); } return; }
     if (action === 'paste') { model.uploadOpen = !model.uploadOpen; render(); document.getElementById('wc-paste-text')?.focus(); return; }
-    if (action === 'start') { const card = START.find((s) => s.kind === button.dataset.kind); if (card) { model.kind = card.kind; send(card.prompt, { kind: card.kind }); } return; }
+    if (action === 'start') { const card = START.find((c) => c.kind === currentKind); if (card) send(card.prompt, { kind: currentKind }); return; }
+    if (action === 'example') { send(`Create a complete, ready-to-use ${NOUN[currentKind]} for this situation: ${button.dataset.text}. Make sensible assumptions and mark them [check] instead of asking questions first.`, { kind: currentKind }); return; }
     if (action === 'action') { const d = draft(); const all = [...ACTIONS.common, ...(ACTIONS[d?.kind || 'other'] || [])]; const chosen = all[Number(button.dataset.index)]; if (chosen) send(chosen.prompt); return; }
     if (action === 'improve-selection') { const sel = model.selection.trim(); if (sel) send(`Improve this part of the draft and return the complete document with it improved:\n"""\n${sel.slice(0, 2500)}\n"""`); return; }
     if (action === 'versions') { model.showVersions = !model.showVersions; render(); return; }
@@ -222,7 +236,8 @@
       try { await navigator.clipboard.writeText(text || ''); model.notice = 'Copied.'; } catch { model.error = 'Copy did not work in this browser. Select the text and copy it instead.'; }
       render(); return;
     }
-    if (action === 'download') { await flushDraft(); download(); return; }
+    if (action === 'download') { await flushDraft(); download('docx'); return; }
+    if (action === 'print') { await flushDraft(); download('print'); return; }
     if (action === 'save-doc') { saveToDocuments(); return; }
     if (action === 'connect') core.openSettings();
   });
@@ -263,7 +278,20 @@
   });
   window.addEventListener('beforeunload', () => { if (saveTimer) saveDraftNow(); });
 
-  const sync = () => { if (document.body.dataset.destination === '/offers/coach' && !model.loaded) { render(); load(); } };
+  const TOOL_PATHS = ['/workspace/sop', '/workspace/script', '/workspace/prep'];
+  const sync = () => { if (TOOL_PATHS.includes(document.body.dataset.destination) && !model.loaded) { render(); load(); } };
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['data-destination'] });
   sync();
+  window.AcademyDocWorkspace = Object.freeze({
+    /** Switch to the SOP builder, Script improver or Call preparation workspace. */
+    async setKind(kind) {
+      const next = kind === 'preparation' ? 'call_plan' : kind;
+      if (!NOUN[next] || next === currentKind && model.loaded) { render(); return; }
+      await flushDraft();
+      currentKind = next;
+      Object.assign(model, { thread: null, pending: null, notice: '', error: '', showVersions: false, uploadOpen: false, sidebarOpen: false });
+      applyKindFilter(); render();
+      if (!model.loaded) load();
+    },
+  });
 })();

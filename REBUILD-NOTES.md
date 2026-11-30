@@ -552,3 +552,33 @@ Retail is the first practice track beyond sales calls. It covers sales associate
 - **Tests:** 2 new tests in `tests/documents.test.mjs` cover the draft and version logic, and the full workspace flow: the stronger model, the upload as the starting draft, a revision applied, user edits seen by the coach, restore, and the original unchanged. 1 page test checks that the workspace script loads after the shared helpers.
 - **Checked on the canned-AI test copy:** paste-to-review, the canvas filling with the revision, autosave, Improve selected text, and version history.
 - **Not verified:** the quality of real AI answers from Gemini 3.8 Flash or OpenAI. The cost per request is higher than Flash-Lite.
+
+## Scripts & SOPs become three AI-powered tools; the objection coach becomes a clean chat (30 November 2026, branch `tool-studio`)
+
+- **Navigation:** the separate Offers & scripts "AI coach" is removed, as Ty asked. **Offers & scripts** now has four sub-tabs: **Saved offers** (the landing page), **SOP builder**, **Script improver** and **Call preparation**. Old links (`/workspace/toolkit`, `/offers/coach`) open the SOP builder.
+- **Three modes per tool** (`public/tool-studio.js`), each its own tab:
+  1. **Build with AI:** the document workspace, scoped to that tool's document type.
+     - **Start screen:** "Start a new …" or "Improve my current …" (drop a Word, PDF or text file, or paste). Uploading starts a full review straight away. There are also example situations.
+     - **Downloads:** **Download Word (.docx)**, built in the browser with no library, plus **Print or save as PDF** from a clean print view.
+     - Each tool lists only its own recent work and library documents.
+  2. **Quick generator:** the original form generator, unchanged except that it now downloads Word and can print or save as PDF.
+  3. **Prompt for your AI:**
+     - pick ChatGPT, Claude, Gemini or Copilot as pills, and "build new" or "improve mine" as cards;
+     - add context (and the current document when improving);
+     - get a prompt shaped by each provider's guidance, with a privacy notice and warnings. Copy only; no link carries the prompt.
+- **Objection coach:**
+  - **No dropdowns:** a centred welcome with four suggestion cards. Practice type and saved objection or offer come from a **+** menu inside the message box, shown as removable chips.
+  - **Messages read like ChatGPT or Claude:** the assistant's text is full width with an avatar, and the learner's messages are compact bubbles.
+  - **Composer:** a rounded box with focus styling.
+  - **Positioning:** reworded as an always-available sales-manager partner.
+- **Visual polish:** a shared studio style for the chat, composer, menus, mode cards, start screens and canvas.
+- **Tests:**
+  - `tests/tool-studio.test.mjs`: the exported .docx reads back correctly through the server's Word reader, and the document prompt for each assistant meets its validation rules.
+  - The page test checks the three modes, script order, routes and old-link aliases.
+- **Checked on the canned-AI test copy:**
+  - sub-tab order;
+  - the Script improver page: start screen with no dropdowns, an example producing a draft, and the Word, PDF and save buttons;
+  - Quick generator switching to script improvement;
+  - a Claude prompt being created;
+  - the objection coach's + menu: practice type, attaching an objection, closing on an outside click.
+- **Not verified:** opening a downloaded .docx in Microsoft Word itself (a generated file reads back correctly in tests), the browser print dialog, and real AI quality.

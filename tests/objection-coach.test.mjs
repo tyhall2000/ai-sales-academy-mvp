@@ -90,11 +90,17 @@ test('the AI coach is the first Objections sub-tab with its own page, and object
   assert.match(learning, /action\('Text','objection-practice',r\.id,false,'data-voice="false"'\)/);
 });
 
-test('the Offers & scripts coach page loads the document workspace after the shared chat helpers', async () => {
+test('each Scripts & SOPs tool has its own page with three ways to use it, and scripts load in order', async () => {
   const html = await fs.readFile(new URL('../public/academy.html', import.meta.url), 'utf8');
-  assert(html.indexOf('/coach-chat.js') < html.indexOf('/doc-workspace.js'), 'helpers load first');
-  assert.match(html, /<section id="workcoach-view"[\s\S]*id="wc-chat-panel"/);
+  const order = ['/coach-chat.js', '/docx-export.js', '/doc-workspace.js', '/tool-studio.js'].map((src) => html.indexOf(src));
+  assert(order.every((index, i) => index > 0 && (i === 0 || index > order[i - 1])), 'helpers load before the workspace and studio');
+  const toolkit = html.slice(html.indexOf('<section id="toolkit-view"'), html.indexOf('<section id="manager-view"'));
+  for (const mode of ['ai', 'quick', 'prompt']) assert.match(toolkit, new RegExp(`data-studio-mode="${mode}"`));
+  assert.match(toolkit, /id="wc-chat-panel"/); assert.match(toolkit, /id="tool-form"/, 'the quick generator is still there');
+  assert.doesNotMatch(html, /workcoach-view/, 'the separate Offers coach page is gone');
+  const nav = await fs.readFile(new URL('../public/navigation.js', import.meta.url), 'utf8');
+  for (const [path, title] of [['/workspace/sop', 'SOP builder'], ['/workspace/script', 'Script improver'], ['/workspace/prep', 'Call preparation']]) assert(nav.includes(`path: '${path}', group: 'offers', title: '${title}'`), title);
+  assert.match(nav, /\['\/workspace\/toolkit', '\/offers\/coach'\]\.includes\(path\)\) path = '\/workspace\/sop'/, 'old links still work');
   const script = await fs.readFile(new URL('../public/doc-workspace.js', import.meta.url), 'utf8');
-  assert.match(script, /h\(m\.text\)/, 'learner messages are escaped');
-  assert.match(script, /kit\.format\(m\.text\)/, 'coach replies go through the escaping formatter');
+  assert.match(script, /h\(m\.text\)/); assert.match(script, /kit\.format\(m\.text\)/);
 });

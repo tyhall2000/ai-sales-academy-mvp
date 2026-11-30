@@ -3,7 +3,7 @@ import * as learning from './academy-learning.mjs';
 import * as library from './academy-library.mjs';
 import { STARTER_SCENARIOS, scenarioGenerationRequest, referenceContext, offerReviewRequest, callAnalysisRequest } from './academy-scenarios.mjs';
 import { ProviderError } from './provider.mjs';
-import { buildObjectionPrompt, PromptError } from './ai-prompts.mjs';
+import { buildObjectionPrompt, buildDocumentPrompt, PromptError } from './ai-prompts.mjs';
 import { objectionCoachRequest, validateObjectionCoaching, ObjectionCoachError } from './objection-coach.mjs';
 import * as coachChat from './coach-chat.mjs';
 import * as documents from './documents.mjs';
@@ -317,6 +317,11 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     if (method !== 'GET' && authoringRoute) await authorizeAuthoring();
     if (method !== 'GET' && isPracticeActive()) fail(409, 'LIVE_CALL_ACTIVE', 'Hang up the current call before changing your learning workspace.');
     if (pathname === '/api/academy/objection-coach' && method === 'POST') return objectionCoach(body);
+    // A prompt for an outside assistant to build or improve an SOP, script or call plan. No AI call and no minutes.
+    if (pathname === '/api/academy/document-prompt' && method === 'POST') {
+      try { return { status: 200, body: { result: buildDocumentPrompt(body || {}) } }; }
+      catch (error) { if (error instanceof PromptError) fail(error.status, error.code, error.message); throw error; }
+    }
     if (pathname === '/api/academy/profile' && method === 'PUT') return commit(learning.updateLearningProfile(getState(), body));
     if (pathname === '/api/academy/diagnostic' && method === 'POST') return commit(learning.submitDiagnostic(getState(), body, timestamp()));
     if (pathname.startsWith('/api/academy/lessons/')) fail(404, 'ACADEMY_NOT_FOUND', 'Courses and lessons are not offered in this Academy.');

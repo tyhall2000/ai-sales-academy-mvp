@@ -158,16 +158,34 @@
       return `<div class="field"><label for="${id(key)}">${label}</label><select id="${id(key)}" data-attach="${key}"><option value="">None</option>${items.map((item) => `<option value="${h(item.id)}"${item.id === model.attach[key] ? ' selected' : ''}>${h(labelOf(item))}</option>`).join('')}</select></div>`;
     }
     function newChatSetup() {
-      const lib = library();
-      const fields = [
-        `<div class="field"><label for="${id('market')}">Practice type</label><select id="${id('market')}" data-attach="market"><option value="b2b"${currentMarket() === 'b2b' ? ' selected' : ''}>Sales: business to business</option><option value="b2c"${currentMarket() === 'b2c' ? ' selected' : ''}>Sales: business to consumer</option><option value="retail"${currentMarket() === 'retail' ? ' selected' : ''}>Retail and customer service</option></select></div>`,
-        config.documents ? selectField('documentId', 'Start from one of your documents', model.docs, (d) => `${d.title} · ${KIND_LABELS[d.kind] || d.kind}`) : '',
-        config.attachObjection ? selectField('objectionId', 'Bring in a saved objection (optional)', list(lib.objections), (o) => o.title) : '',
-        selectField('offerId', 'Bring in a saved offer (optional)', list(lib.offers), (o) => o.title),
-      ].join('');
       const starters = config.starters(retail(), Boolean(model.attach.documentId || model.attach.offerId));
-      return `<div class="cc-welcome"><h3>${h(config.welcomeTitle)}</h3><p>${h(config.welcomeText(retail()))}</p><div class="cc-attach">${fields}</div>
-        <div class="cc-starters" role="group" aria-label="Conversation starters">${starters.map((s) => `<button type="button" class="oc-chip" data-cc="starter" data-text="${h(s)}">${h(s)}</button>`).join('')}</div></div>`;
+      return `<div class="cc-welcome">
+        <span class="cc-mark" aria-hidden="true">✦</span>
+        <h3>${h(config.welcomeTitle)}</h3><p>${h(config.welcomeText(retail()))}</p>
+        <div class="cc-suggest" role="group" aria-label="Ideas to start with">${starters.map((s) => `<button type="button" class="cc-suggest-card" data-cc="starter" data-text="${h(s)}">${h(s)}</button>`).join('')}</div>
+      </div>`;
+    }
+    /** Context for a new chat lives in a "+" menu in the message box, shown as removable chips, instead of form dropdowns. */
+    function contextChips() {
+      const lib = library(), a = model.attach;
+      const objection = list(lib.objections).find((o) => o.id === a.objectionId), offer = list(lib.offers).find((o) => o.id === a.offerId);
+      const track = { b2b: 'B2B sales', b2c: 'B2C sales', retail: 'Retail & customer service' }[currentMarket()];
+      return [
+        `<button type="button" class="cc-ctx-chip" data-cc="menu" title="Change the practice type">${h(track)}</button>`,
+        objection ? `<span class="cc-ctx-chip">Objection: ${h(objection.title)}<button type="button" data-cc="detach" data-key="objectionId" aria-label="Remove objection">×</button></span>` : '',
+        offer ? `<span class="cc-ctx-chip">Offer: ${h(offer.title)}<button type="button" data-cc="detach" data-key="offerId" aria-label="Remove offer">×</button></span>` : '',
+      ].join('');
+    }
+    function contextMenu() {
+      if (!model.menuOpen) return '';
+      const lib = library();
+      const item = (key, value, label, on) => `<button type="button" role="menuitemradio" aria-checked="${on}" class="cc-menu-item" data-cc="attach" data-key="${key}" data-value="${h(value)}">${on ? '✓ ' : ''}${h(label)}</button>`;
+      const objections = config.attachObjection ? list(lib.objections).slice(0, 12) : [], offers = list(lib.offers).slice(0, 12);
+      return `<div class="cc-menu" role="menu" aria-label="Add context">
+        <p class="cc-menu-label">Practice type</p>${[['b2b', 'B2B sales'], ['b2c', 'B2C sales'], ['retail', 'Retail & customer service']].map(([v, l]) => item('market', v, l, currentMarket() === v)).join('')}
+        ${objections.length ? `<p class="cc-menu-label">Bring in a saved objection</p>${objections.map((o) => item('objectionId', o.id, o.title, model.attach.objectionId === o.id)).join('')}` : ''}
+        ${offers.length ? `<p class="cc-menu-label">Bring in a saved offer</p>${offers.map((o) => item('offerId', o.id, o.title, model.attach.offerId === o.id)).join('')}` : ''}
+      </div>`;
     }
     function replyActions(m) {
       const actions = [`<button type="button" class="text-button" data-cc="copy" data-id="${h(m.id)}">${model.copied === m.id ? 'Copied' : revisedText(m.text) ? 'Copy revised version' : 'Copy'}</button>`];
@@ -180,7 +198,7 @@
       const messages = [...list(thread?.messages), ...(model.pendingFirst && !thread ? [model.pendingFirst] : [])];
       return messages.map((m) => m.role === 'user'
         ? `<div class="oc-msg oc-me"><span class="oc-who">You</span><p>${h(m.text)}</p></div>`
-        : `<div class="oc-msg oc-coach cc-reply"><span class="oc-who">Coach${m.provider === 'openai' ? ' · OpenAI' : m.provider === 'gemini' ? ' · Gemini' : ''}</span><div class="cc-text">${format(m.text)}</div>${replyActions(m)}</div>`).join('');
+        : `<div class="oc-msg oc-coach cc-reply"><span class="oc-who"><span class="cc-avatar" aria-hidden="true">✦</span>${h(config.coachName || 'Coach')}${m.provider === 'openai' ? ' · OpenAI' : m.provider === 'gemini' ? ' · Gemini' : ''}</span><div class="cc-text">${format(m.text)}</div>${replyActions(m)}</div>`).join('');
     }
     function documentsPanel() {
       if (!config.documents) return '';
@@ -199,7 +217,7 @@
           <div class="oc-log cc-log" role="log" aria-live="polite" aria-label="Conversation with the coach">${thread || model.pendingFirst ? messagesHTML(thread) : newChatSetup()}${model.busy ? '<p class="oc-typing">Working…</p>' : ''}</div>
           ${model.notice ? `<p class="cc-notice" role="status">${h(model.notice)}</p>` : ''}
           ${model.error ? `<p class="inline-error" role="alert">${h(model.error)}${/key|connect/i.test(model.error) ? ' <button type="button" class="text-button" data-cc="connect">Connect AI</button>' : ''}</p>` : ''}
-          <form class="cc-composer" data-cc-form="send"><label class="sr-only" for="${id('input')}">Message the coach</label><textarea id="${id('input')}" rows="2" maxlength="4000" placeholder="${h(thread ? config.followUpPlaceholder : config.placeholder)}"${model.busy ? ' disabled' : ''}>${h(model.draft)}</textarea><div class="cc-composer-row"><span class="cc-hint">Enter sends · Shift+Enter for a new line · uses the site’s AI and counts toward today’s AI limit</span><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button></div></form>
+          <form class="cc-composer cc-composer-pro" data-cc-form="send">${thread ? '' : `<div class="cc-ctx">${config.attachObjection || list(library().offers).length ? `<span class="cc-menu-wrap"><button type="button" class="cc-plus" data-cc="menu" aria-haspopup="menu" aria-expanded="${Boolean(model.menuOpen)}" aria-label="Add context">+</button>${contextMenu()}</span>` : ''}${contextChips()}</div>`}<label class="sr-only" for="${id('input')}">Message the coach</label><textarea id="${id('input')}" rows="2" maxlength="4000" placeholder="${h(thread ? config.followUpPlaceholder : config.placeholder)}"${model.busy ? ' disabled' : ''}>${h(model.draft)}</textarea><div class="cc-composer-row"><span class="cc-hint">Enter sends · Shift+Enter for a new line · uses the site’s AI and counts toward today’s AI limit</span><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button></div></form>
           <p class="cc-disclaimer">${h(config.disclaimer)}</p>
         </div></div>`;
       const log = panel.querySelector('.cc-log');
@@ -211,6 +229,9 @@
       if (!button) return;
       const action = button.dataset.cc, itemId = button.dataset.id;
       if (action === 'starter') { send(button.dataset.text); return; }
+      if (action === 'menu') { model.menuOpen = !model.menuOpen; render(); return; }
+      if (action === 'attach') { const key = button.dataset.key; model.attach[key] = key !== 'market' && model.attach[key] === button.dataset.value ? '' : button.dataset.value; if (key === 'market') model.menuOpen = false; render(); return; }
+      if (action === 'detach') { model.attach[button.dataset.key] = ''; render(); return; }
       if (action === 'new') { model.thread = null; model.pendingFirst = null; model.error = ''; model.notice = ''; model.draft = ''; render(); focusComposer(); return; }
       if (action === 'open' && !model.busy) { openThread(itemId); return; }
       if (action === 'delete') { model.confirmDelete = itemId; render(); return; }
@@ -239,6 +260,8 @@
     });
     panel.addEventListener('keydown', (event) => { if (event.target.id === id('input') && event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); event.target.form?.requestSubmit(); } });
 
+    document.addEventListener('click', (event) => { if (model.menuOpen && !event.composedPath().includes(panel)) { model.menuOpen = false; render(); } });
+    panel.addEventListener('keydown', (event) => { if (event.key === 'Escape' && model.menuOpen) { model.menuOpen = false; render(); panel.querySelector('.cc-plus')?.focus(); } });
     const sync = () => { if (document.body.dataset.destination === destination && !model.loaded) { render(); loadThreads(); } };
     new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['data-destination'] });
     sync();
@@ -263,8 +286,9 @@
     createCoach({
       panel: document.getElementById('oc-chat-panel'), topic: 'objections', destination: '/practice/objections/coach', prefix: 'cc',
       attachObjection: true, roleplay: true,
-      welcomeTitle: 'Ask the coach anything about objections',
-      welcomeText: (retail) => `Paste what a ${retail ? 'customer' : 'buyer'} said, ask what objections to expect, get better wording, or ask it to role-play. Conversations are saved here so you can come back to them.`,
+      coachName: 'Objection coach',
+      welcomeTitle: 'Your objection coach',
+      welcomeText: (retail) => `Think of it as a sales manager who’s always free: tell it what a ${retail ? 'customer' : 'buyer'} said, brainstorm better answers, map out the objections you keep hearing, or have it play a tough ${retail ? 'customer' : 'buyer'} while you practise. Use + to bring in a saved objection or offer.`,
       starters: (retail) => retail
         ? ['What pushback do cashiers hear most when offering a loyalty card?', 'A customer says their coupon expired yesterday and they’re upset. What do I say?', 'How do I suggest an add-on without sounding pushy?', 'Role-play an upset customer at the service desk with me.']
         : ['What objections will I most likely hear for my offer?', 'A prospect said “It’s too expensive.” How should I respond?', 'How do I answer “Just send me some information” without losing the call?', 'Role-play a skeptical buyer with me. I’ll go first.'],
