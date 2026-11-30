@@ -533,7 +533,7 @@ export async function createAppServer({
           return json(200, await transcribeCallAudio({ apiKey: key(), model: modelFor('tools', admitted?.policy), audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs: body.durationMs, permissionConfirmed: body.permissionConfirmed, fetchImpl }));
         }
         if (pathname === '/api/academy' || pathname.startsWith('/api/academy/')) {
-          const result = await academyApi.handle({ pathname, method: req.method, body: req.method === 'GET' ? {} : await bodyJson(req, 100 * 1024), query: parsed.searchParams });
+          const result = await academyApi.handle({ pathname, method: req.method, body: req.method === 'GET' ? {} : await bodyJson(req, pathname === '/api/academy/documents' ? 4 * 1024 * 1024 + 8192 : 100 * 1024), query: parsed.searchParams });
           return json(result.status, result.body);
         }
         if (pathname === '/api/teams' || pathname.startsWith('/api/teams/')) {

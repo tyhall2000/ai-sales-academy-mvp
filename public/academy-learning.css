@@ -436,3 +436,17 @@
 .coach-view #oc-practice-panel .oc-log { max-height:clamp(260px, calc(100vh - 520px), 520px); }
 .coach-view .cc-threads { max-height:clamp(180px, calc(100vh - 400px), 600px); }
 @media (max-width:860px) { .coach-view .cc-log { height:clamp(280px, 60vh, 520px); } .coach-view .cc-threads { max-height:140px; } }
+
+/* ---- Your documents (Offers & scripts coach) and revised versions ---- */
+.cc-docs { margin-top:var(--space-5); padding-top:var(--space-4); border-top:1px solid var(--line-quiet); }
+.cc-docs-head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); margin-bottom:var(--space-2); font-size:var(--text-small); }
+.cc-doc { display:flex; align-items:center; gap:4px; border-radius:var(--radius-sm); }
+.cc-doc:hover { background:var(--surface-sunken, #f5f6f8); }
+.cc-doc-list { max-height:240px; }
+.cc-upload { display:grid; gap:var(--space-2); margin-bottom:var(--space-3); padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface); }
+.cc-upload .field { margin:0; }
+.cc-upload input[type="file"] { font-size:var(--text-small); max-width:100%; }
+.cc-upload .cc-hint { display:block; margin-top:4px; }
+.cc-revision { margin:var(--space-2) 0; padding:var(--space-3); border:1px solid var(--a-30); border-left:3px solid var(--a-50); border-radius:var(--radius-sm); background:var(--a-05); }
+.cc-revision-label { margin:0 0 var(--space-2) !important; font-size:var(--text-tiny); font-weight:650; text-transform:uppercase; letter-spacing:var(--tracking-eyebrow); color:var(--ink-accent); }
+.cc-notice { margin:var(--space-2) 0 0; font-size:var(--text-small); color:var(--ink-accent); }

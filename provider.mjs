@@ -55,6 +55,7 @@ export async function callGemini({
   system = '',
   messages,
   text,
+  inlineData,
   schema,
   maxOutputTokens = 1024,
   temperature = 0.7,
@@ -72,7 +73,7 @@ export async function callGemini({
         role: message.role === 'assistant' || message.role === 'model' ? 'model' : 'user',
         parts: [{ text: String(message.text ?? message.content ?? '') }],
       }))
-    : [{ role: 'user', parts: [{ text: String(text ?? '') }] }];
+    : [{ role: 'user', parts: [{ text: String(text ?? '') }, ...(inlineData?.mimeType === 'application/pdf' && typeof inlineData.data === 'string' ? [{ inlineData: { mimeType: 'application/pdf', data: inlineData.data } }] : [])] }];
 
   const generationConfig = {
     maxOutputTokens: Math.min(Math.max(maxOutputTokens, 64), 8192),

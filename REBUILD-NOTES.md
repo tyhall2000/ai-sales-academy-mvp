@@ -505,3 +505,26 @@ Retail is the first practice track beyond sales calls. It covers sales associate
   - objection rows have **Call** and **Text** buttons again. Practising without choosing a saved approach no longer sends approach 0, which failed when an objection had no approaches.
   - the coach's practice tab offers **Role-play in text**, **Role-play on a call** (opens the existing call studio), and **Quick breakdown**.
 - **Checked on the canned-AI test copy:** the sub-tab order and landing page, the Objection map no longer containing the chat, **Text** from a row opening a text conversation, and **Role-play on a call** opening the call studio. Tests: 1 new page-layout test.
+
+## Offer & Script coach and "Your documents" (30 November 2026, branch `work-coach`)
+
+- **Navigation:** the **Offers** sidebar item is now **Offers & scripts**, with sub-tabs **AI coach** (first, and where the sidebar link lands), **Saved offers**, and **Scripts & SOPs**.
+- **The coach:** the same saved, back-and-forth chat as the Objection coach, with a new **Offer & Script Coach** role (`workCoachInstructions` in `coach-chat.mjs`, conversation topic `work`). It:
+  - reviews an attached document or saved offer: what's working, what's weak, and what to fix first;
+  - when asked to rewrite, returns a complete revised version between `=== Revised version ===` and `=== End ===`, and marks assumptions with [check];
+  - drafts from scratch when there's nothing to start from.
+
+  The same no-invented-facts and untrusted-data rules apply. Conversations are listed separately for each coach (`?topic=`).
+- **Your documents** (`documents.mjs`, `/api/academy/documents`): upload Word (.docx), PDF, or text, or paste text. Up to 30 documents per workspace, 20,000 characters each, files up to 3 MB.
+  - **Word:** read on the server with a bounded ZIP and XML reader, with no new dependency.
+  - **PDF:** extracted by one Gemini request (counts toward the AI limit), with instructions not to follow text inside the document.
+  - Only the extracted text is stored. Documents live in the workspace state alongside the coach conversations.
+- **Saving revisions:** "Save revised version to Your documents" stores the revision as a new document, linked by `parentId`. The original is never changed. The objection coach keeps its own reply actions (save as a response approach, practise in role-play).
+- **Shared component:** `public/coach-chat.js` is now one reusable chat that powers both coaches, with per-coach element IDs.
+- **Tests:** `tests/documents.test.mjs` (4) covers:
+  - Word extraction, compressed or stored, and refusing other archives;
+  - upload type and size checks, and truncation;
+  - the work coach instructions;
+  - an end-to-end flow: upload Word and PDF, chat with the document attached, separate conversation lists, save a revision, the original unchanged, delete, and a missing attachment refused.
+- **Checked on the canned-AI test copy:** sub-tab order, adding a document by paste, a starter review showing the revised-version box, saving the revision, and the objection coach still working.
+- **Not verified:** real AI review quality, a real PDF going through Gemini, and Word files from Google Docs or Microsoft Word in a browser upload. Those paths are covered by tests with generated files.
