@@ -70,7 +70,7 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
 
 ## Commands
 
-- `npm test` runs the suite against simulated providers. The last full run was 320 total, 315 passed, 0 failed, 5 optional database checks skipped.
+- `npm test` runs the suite against simulated providers. The last full run was 350 total, 345 passed, 0 failed, 5 optional database checks skipped.
 - `npm start` runs the app locally. Use `PORT=4318 npm start` in `claude-code-rebuild/`, and the default port 4317 in `prototype/`.
 - For a clean install, use `npm ci`. Do not upgrade packages or change frameworks without a reason Ty has agreed to.
 
@@ -107,6 +107,10 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
 - Use fictional data in demos. Do not claim that browser-only role checks are access control. Do not grant Supabase's public role access to private account tables.
 - Get Ty's review and explicit instruction before any of these: production database changes, paid services, billing changes, deployment, GitHub pushes, or new public links.
 - Never publish, schedule, repost, or enable automated publishing to Ty's business LinkedIn. Drafts only.
+
+## Product direction (planned, not built)
+
+`PRODUCT-DIRECTION.md` holds Ty's current direction for AI models and voice engines (OpenAI live voice and reasoning, Gemini as the alternate, and ElevenLabs as a premium candidate), minute-based Solo and Team pricing, upgrades, and the founding cohort. Build toward it, but treat everything in it as planned until it ships. The truthful limits below still apply. Read its "Gaps" and "Open decisions" sections before starting any pricing, metering, billing or provider work.
 
 ## Truthful limits
 
