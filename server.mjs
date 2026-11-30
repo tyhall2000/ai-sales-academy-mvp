@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as learning from './learning.mjs';
 import * as tracks from './practice-tracks.mjs';
 import { callGemini, DEFAULT_MODEL, SUPPORTED_MODELS, ProviderError, validateModel } from './provider.mjs';
+import { callOpenAI, OPENAI_COACH_DEFAULT_MODEL, validOpenAiModel } from './openai-provider.mjs';
 import { buildToolRequest, validateDocument, createWorkspace, workspaceGuidance, ToolValidationError } from './tools.mjs';
 import { VOICE_CONFIG, CALL_IMPORT_CONFIG, transcribeAudio, transcribeCallAudio, validateCallAudio, synthesizeSpeech, VoiceError } from './voice.mjs';
 import { LIVE_CONFIG, createLiveManager, LiveError, serverOrigins } from './live.mjs';
@@ -205,6 +206,8 @@ export async function createAppServer({
   publicDir = path.join(HERE, 'public'),
   fetchImpl = globalThis.fetch,
   envKey = process.env.GEMINI_API_KEY || '',
+  openAiCoachKey = process.env.OPENAI_COACH_API_KEY || '',
+  openAiCoachModel = process.env.OPENAI_COACH_MODEL || '',
   envModel = process.env.GEMINI_MODEL || '',
   envCoachingModel,
   envToolsModel,
@@ -332,6 +335,13 @@ export async function createAppServer({
     const admitted = await reserveProviderRequest('text', { task, teamId });
     return callGemini({ ...options, apiKey: key(), model: modelFor(task, admitted?.policy), fetchImpl });
   }
+
+  // The objection coach chat may use its own OpenAI key, kept separate from the Gemini practice and voice key.
+  // It still passes through the same request reservation, so site, account and team AI limits apply.
+  const coachCall = openAiCoachKey ? async ({ instructions, messages }) => {
+    await reserveProviderRequest('text', { task: 'tools' });
+    return callOpenAI({ apiKey: openAiCoachKey, model: validOpenAiModel(openAiCoachModel) ? openAiCoachModel : OPENAI_COACH_DEFAULT_MODEL, instructions, messages, fetchImpl });
+  } : undefined;
 
   function publicTool(tool) {
     const result = clone(tool);
@@ -468,7 +478,7 @@ export async function createAppServer({
     };
   }
 
-  const academyApi = createAcademyApi({ getState: () => state, setState: value => { state = value; }, persist, providerCall, createSession, publicSession, nextExercise, locked, starterScenarios, authorizeAuthoring: () => teamsApi.authorizeAuthoring(), isPracticeActive: () => liveManager?.isActive() ?? false });
+  const academyApi = createAcademyApi({ getState: () => state, setState: value => { state = value; }, persist, providerCall, coachCall, createSession, publicSession, nextExercise, locked, starterScenarios, authorizeAuthoring: () => teamsApi.authorizeAuthoring(), isPracticeActive: () => liveManager?.isActive() ?? false });
   const teamsApi = createTeamsApi({ getTeams, account: demoMode ? null : account, getState: () => state, setState: value => { state = value; }, persist, providerCall, createSession, publicSession, nextExercise, academySnapshot: academyApi.snapshot, locked, isPracticeActive: () => liveManager?.isActive() ?? false });
 
   const server = http.createServer(async (req, res) => {

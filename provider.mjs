@@ -22,7 +22,7 @@ export function validateModel(model) {
 }
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
-async function boundedResponse(response) {
+export async function boundedResponse(response) {
   const tooLarge = () => new ProviderError('PROVIDER_RESPONSE_TOO_LARGE', 'The AI response exceeded this practice’s limits. Nothing new was saved. Try a shorter request.');
   if (Number(response.headers?.get?.('content-length')) > MAX_RESPONSE_BYTES) {
     await response.body?.cancel?.().catch(() => {});

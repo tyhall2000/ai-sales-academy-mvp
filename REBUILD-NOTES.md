@@ -462,3 +462,37 @@ Retail is the first practice track beyond sales calls. It covers sales associate
   - the page mount.
 - **Checked locally:** on a separate copy of the app (port 4319) wired to a **canned fake AI**, used only to check the screens: coach, save (the list refreshes), role-play with two replies, feedback, desktop and phone layouts. The copy was stopped afterwards.
 - **Not verified:** real AI quality in coach and role-play modes. That needs the live AI.
+
+## Objection coach chat (30 November 2026, branch `objection-chat`)
+
+- **The chat:** the Objection map's AI panel is now the **Objection coach**, with two tabs. The main tab, **Chat with the coach**, is a back-and-forth conversation like ChatGPT or Claude:
+  - conversations are saved per workspace (up to 12, newest first, 40 messages each), with a sidebar to reopen or delete them;
+  - starter prompts for sales or retail;
+  - you can bring in a saved objection and a saved offer, with the linked buyer included automatically;
+  - your approved Reference notes are retrieved for each message;
+  - each reply has **Copy**, **Save as a response approach** (when an objection is attached), and **Practise in role-play**, which opens the second tab with that objection.
+
+  The second tab is the earlier **Role-play and quick breakdown**.
+- **Provider:** `coach-chat.mjs` holds the coach instructions, message and attachment validation, the history window and storage limits. `openai-provider.mjs` calls the OpenAI Responses API with `store: false`, no tools, bounded responses and mapped errors.
+  - The server uses OpenAI only when **`OPENAI_COACH_API_KEY`** is set. That is a separate key from `GEMINI_API_KEY`, as Ty asked.
+  - Otherwise it uses the existing Gemini text model.
+  - Either way, the request passes through the same site, account and team AI request reservation. Token usage is stored on each reply for future minute metering.
+- **Routes:**
+  - `GET /api/academy/coach/threads` lists conversations;
+  - `POST /api/academy/coach/threads` starts one;
+  - `GET` or `DELETE /api/academy/coach/threads/:id` opens or deletes one;
+  - `POST /api/academy/coach/threads/:id/messages` adds a message.
+
+  All are scoped to the signed-in workspace, require a request ID (a retry won't duplicate a conversation), and are locked per conversation.
+- **Safety:**
+  - learner text, attached records and notes are untrusted data, with rules against invented prices, proof or policies and against pressure;
+  - the coach has no tools;
+  - replies are stored as plain text and rendered escaped, then only `- ` bullets, numbered lists and `**bold**` are formatted.
+- **Tests:** `tests/coach-chat.test.mjs` (5) covers:
+  - the instructions;
+  - validation and limits;
+  - the OpenAI adapter (no storage, no tools, usage parsing, the key not leaked in errors);
+  - the Gemini fallback with saved conversations, retries and delete;
+  - the OpenAI path using only the coach key.
+- **Checked locally:** on the canned-AI test copy, I sent a starter, a follow-up, saved a reply to an attached objection, started a new chat, reopened a conversation, switched to role-play from a reply, and checked the phone layout.
+- **Not verified:** real OpenAI or Gemini answers. Production needs Ty to create a separate OpenAI key and add `OPENAI_COACH_API_KEY` in Vercel. Until then, the live coach chat runs on Gemini.

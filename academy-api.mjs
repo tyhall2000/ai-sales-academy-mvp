@@ -5,6 +5,7 @@ import { STARTER_SCENARIOS, scenarioGenerationRequest, referenceContext, offerRe
 import { ProviderError } from './provider.mjs';
 import { buildObjectionPrompt, PromptError } from './ai-prompts.mjs';
 import { objectionCoachRequest, validateObjectionCoaching, ObjectionCoachError } from './objection-coach.mjs';
+import * as coachChat from './coach-chat.mjs';
 import { MARKETS, callTypeFits } from './practice-tracks.mjs';
 
 export class AcademyApiError extends Error {
@@ -21,7 +22,9 @@ const timestamp = () => new Date().toISOString();
 /** Account/workspace ownership and CSRF are enforced by the existing router.
  * This API never accepts a workspace/user ID and never accesses another workspace.
  */
-export function createAcademyApi({ getState, setState, persist, providerCall, createSession, publicSession, nextExercise, locked, starterScenarios = STARTER_SCENARIOS, isPracticeActive = () => false, authorizeAuthoring = async () => {} }) {
+export function createAcademyApi({ getState, setState, persist, providerCall, createSession, publicSession, nextExercise, locked, starterScenarios = STARTER_SCENARIOS, isPracticeActive = () => false, authorizeAuthoring = async () => {}, coachCall }) {
+  // The coach chat uses a separate OpenAI key when the server provides one, otherwise the existing Gemini text model.
+  const chatProvider = coachCall || (async ({ instructions, messages }) => { const r = await providerCall({ system: instructions, messages, maxOutputTokens: 1600 }, 'tools'); return { text: r.text, usage: r.usage, model: r.model, provider: 'gemini' }; });
   function snapshot(extra = {}) {
     const state = getState(), catalog = learning.learningCatalog();
     // Bookmark evidence and reported outcomes have one public location each.
@@ -189,7 +192,53 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     try { return { status: 200, body: { result: validateObjectionCoaching(response.data) } }; }
     catch (error) { if (error instanceof ObjectionCoachError) throw new ProviderError(error.code, error.message, 502); throw error; }
   }
+  // ---- Objection coach chat: saved back-and-forth conversations ----
+  const publicThread = thread => { const { requestIds, ...rest } = thread; return rest; };
+  async function coachReply(thread, learnerText, requestId) {
+    const state = getState(), saved = library.libraryOf(state);
+    const notes = referenceContext(references(`${learnerText} ${saved.objections.find(o => o.id === thread.attachments?.objectionId)?.statement || ''}`));
+    const instructions = coachChat.coachInstructions({ market: thread.market, attachments: thread.attachments || {}, library: saved, referenceContext: notes });
+    const messages = coachChat.historyWindow([...thread.messages, { role: 'user', text: learnerText }]);
+    const answer = await chatProvider({ instructions, messages });
+    const current = coachChat.threadsOf(getState()).find(t => t.id === thread.id) || thread;
+    const result = coachChat.appendExchange(getState(), current, { learnerText, reply: answer.text, provider: answer.provider, model: answer.model, usage: answer.usage, requestId, now: timestamp() });
+    setState(result.state); await persist();
+    return { status: 200, body: { thread: publicThread(result.thread), threads: coachChat.threadsOf(getState()).map(coachChat.threadSummary) } };
+  }
+  async function coachRoute(pathname, method, body) {
+    const threads = () => coachChat.threadsOf(getState());
+    if (pathname === '/api/academy/coach/threads' && method === 'GET') return { status: 200, body: { threads: threads().map(coachChat.threadSummary) } };
+    const match = /^\/api\/academy\/coach\/threads(?:\/([A-Za-z0-9_-]{1,80}))?(?:\/(messages))?$/.exec(pathname);
+    if (!match) fail(404, 'ACADEMY_NOT_FOUND', 'That coach action is not available.');
+    const [, threadId, sub] = match;
+    const find = () => { const thread = threads().find(t => t.id === threadId); if (!thread) fail(404, 'COACH_THREAD_NOT_FOUND', 'That conversation was not found.'); return thread; };
+    if (threadId && !sub && method === 'GET') return { status: 200, body: { thread: publicThread(find()) } };
+    if (threadId && !sub && method === 'DELETE') { find(); setState({ ...getState(), coachThreads: threads().filter(t => t.id !== threadId) }); await persist(); return { status: 200, body: { deleted: true, threads: threads().map(coachChat.threadSummary) } }; }
+    if (method !== 'POST') fail(405, 'ACADEMY_METHOD_NOT_ALLOWED', 'That coach action is not available.');
+    const requestId = operationId(body);
+    try {
+      const learnerText = coachChat.learnerMessage(body);
+      if (!threadId && !sub) {
+        return await locked('coach-chat', `new:${requestId}`, async () => {
+          const prior = threads().find(t => (t.requestIds || []).includes(requestId));
+          if (prior) return { status: 200, body: { thread: publicThread(prior), threads: threads().map(coachChat.threadSummary) } };
+          const attachments = coachChat.attachmentsFrom(body, library.libraryOf(getState()));
+          const market = MARKETS.includes(body.market) ? body.market : getState().academyLearning?.onboarding?.market || 'b2b';
+          return coachReply(coachChat.newThread({ market, attachments, firstMessage: learnerText, now: timestamp() }), learnerText, requestId);
+        });
+      }
+      if (threadId && sub === 'messages') {
+        return await locked('coach-chat', threadId, async () => {
+          const thread = find();
+          if ((thread.requestIds || []).includes(requestId)) return { status: 200, body: { thread: publicThread(thread), threads: threads().map(coachChat.threadSummary) } };
+          return coachReply(thread, learnerText, requestId);
+        });
+      }
+    } catch (error) { if (error instanceof coachChat.CoachChatError) fail(error.status, error.code, error.message); throw error; }
+    fail(404, 'ACADEMY_NOT_FOUND', 'That coach action is not available.');
+  }
   async function handle({ pathname, method, body = {}, query = new URLSearchParams() }) {
+    if (pathname.startsWith('/api/academy/coach/')) { if (method !== 'GET' && isPracticeActive()) fail(409, 'LIVE_CALL_ACTIVE', 'Hang up the current call before chatting with the coach.'); return coachRoute(pathname, method, body); }
     if (pathname === '/api/academy' && method === 'GET') return { status: 200, body: snapshot() };
     if (pathname === '/api/academy/references/search' && method === 'GET') {
       const text = query.get('query') ?? '';

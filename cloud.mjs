@@ -88,6 +88,8 @@ export function createHostedServer({ database, authentication, administration, t
       accountAccess: demoMode ? { isOwner: false, status: 'active', ownerSetupAvailable: false }
         : { isOwner: access.isOwner, status: access.status, ownerSetupAvailable: access.ownerSetupAvailable },
       envKey: env.GEMINI_API_KEY || '',
+      openAiCoachKey: env.OPENAI_COACH_API_KEY || '',
+      openAiCoachModel: env.OPENAI_COACH_MODEL || '',
       ...modelOptions,
       ...(hasScopedPolicies ? {
         getAiPolicy: teamId => database.effectiveAiPolicy({ accountId, teamId: demoMode ? null : teamId, defaults: aiDefaults }),

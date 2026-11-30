@@ -67,8 +67,10 @@ test('a malformed AI answer is rejected without being shown', async t => {
 
 test('the Objection map page mounts the chat and loads its script', async () => {
   const html = await fs.readFile(new URL('../public/academy.html', import.meta.url), 'utf8');
-  assert.match(html, /<section id="objection-chat"[^>]*hidden><\/section>/);
+  assert.match(html, /<section id="objection-chat"[^>]*hidden>/);
+  assert.match(html, /id="oc-chat-panel"/); assert.match(html, /id="oc-practice-panel"[^>]*hidden/);
   assert.match(html, /<script src="\/objection-chat\.js" defer><\/script>/);
+  assert.match(html, /<script src="\/coach-chat\.js" defer><\/script>/);
   const script = await fs.readFile(new URL('../public/objection-chat.js', import.meta.url), 'utf8');
   assert(!/innerHTML\s*=\s*[^`]*\+/.test(script), 'chat markup is built from escaped template values');
   assert.match(script, /h\(m\.text\)/, 'messages are escaped');

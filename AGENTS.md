@@ -65,7 +65,7 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
   - scoped team authoring and assignments;
   - current-role checks and result-sharing rules;
   - owner/manager analytics, which never include transcripts or quotes.
-- `provider.mjs`, `live.mjs`, `voice.mjs`: Google text, live voice, and transcription.
+- `provider.mjs`, `live.mjs`, `voice.mjs`: Google text, live voice, and transcription. `openai-provider.mjs`: OpenAI Responses API, used only by the objection coach chat when the server-only `OPENAI_COACH_API_KEY` is set (model `OPENAI_COACH_MODEL`, default `gpt-6-sol`). Without that key, the coach chat uses Gemini.
 - UI scripts are in `public/`: `app.js`, `home.js`, `academy-learning.js`, `navigation.js`, `call-studio.js`, `live-call.js`, `review.js`, `teams.js`, `team-analytics.js`. The marketing, auth and admin pages have their own CSS.
 
 ## Commands

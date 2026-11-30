@@ -4,8 +4,9 @@
 (function installObjectionChat() {
   'use strict';
   const core = window.AcademyCore;
-  const root = document.getElementById('objection-chat');
-  if (!core || !root) return;
+  const section = document.getElementById('objection-chat');
+  const root = document.getElementById('oc-practice-panel');
+  if (!core || !section || !root) return;
   const h = core.escapeHTML;
   const EXAMPLES = {
     sales: ['It’s too expensive.', 'Just send me some information.', 'We already work with someone.', 'Now isn’t a good time.'],
@@ -59,7 +60,7 @@
     const examples = EXAMPLES[retail() ? 'retail' : 'sales'];
     const inRoleplay = model.mode === 'roleplay' && model.session && !model.feedback;
     const canSave = model.coaching && window.AcademyLearning?.getAccess?.().canAuthor !== false;
-    root.innerHTML = `<div class="oc-head"><div><p class="eyebrow">Practise with AI</p><h2>Practise an objection</h2><p class="oc-sub">Answer an AI ${retail() ? 'customer' : 'buyer'} in a chat, or ask the coach what’s behind the objection and how to respond. Uses the site’s AI and counts toward today’s AI limit.</p></div>${model.messages.length ? '<button type="button" class="button button-secondary" data-oc="reset">Start over</button>' : ''}</div>
+    root.innerHTML = `<div class="oc-head"><div><p class="oc-sub">Answer an AI ${retail() ? 'customer' : 'buyer'} as a practice conversation with feedback, or get a quick structured breakdown of an objection. Uses the site’s AI and counts toward today’s AI limit.</p></div>${model.messages.length ? '<button type="button" class="button button-secondary" data-oc="reset">Start over</button>' : ''}</div>
       ${model.mode && model.messages.length ? '' : `<div class="oc-setup">
         <div class="field"><label for="oc-objection">What’s the objection?</label><textarea id="oc-objection" rows="2" maxlength="1000" placeholder="Type it the way the ${retail() ? 'customer' : 'buyer'} says it">${h(model.objection)}</textarea></div>
         <div class="oc-chips" role="group" aria-label="Example objections">${examples.map((e) => `<button type="button" class="oc-chip" data-oc="example" data-text="${h(e)}">${h(e)}</button>`).join('')}</div>
@@ -170,8 +171,8 @@
   });
 
   // Show the chat only on the Objection map page.
-  const sync = () => { const show = document.body.dataset.destination === '/practice/objections'; root.hidden = !show; if (show && !root.innerHTML) render(); };
+  const sync = () => { const show = document.body.dataset.destination === '/practice/objections'; section.hidden = !show; if (show && !root.innerHTML) render(); };
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['data-destination'] });
   sync();
-  window.AcademyObjectionChat = Object.freeze({ render });
+  window.AcademyObjectionChat = Object.freeze({ render, roleplay: (text, chosenMarket) => { Object.assign(model, { objection: String(text || '').slice(0, 1000), market: chosenMarket || model.market, messages: [], coaching: null, feedback: null, session: null, error: '' }); render(); startRoleplay(); } });
 })();
