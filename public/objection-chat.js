@@ -60,7 +60,7 @@
     const examples = EXAMPLES[retail() ? 'retail' : 'sales'];
     const inRoleplay = model.mode === 'roleplay' && model.session && !model.feedback;
     const canSave = model.coaching && window.AcademyLearning?.getAccess?.().canAuthor !== false;
-    root.innerHTML = `<div class="oc-head"><div><p class="oc-sub">Answer an AI ${retail() ? 'customer' : 'buyer'} as a practice conversation with feedback, or get a quick structured breakdown of an objection. Uses the site’s AI and counts toward today’s AI limit.</p></div>${model.messages.length ? '<button type="button" class="button button-secondary" data-oc="reset">Start over</button>' : ''}</div>
+    root.innerHTML = `<div class="oc-head"><div><p class="oc-sub">Practise answering an objection with an AI ${retail() ? 'customer' : 'buyer'}, in text here or out loud on a call, then get feedback. Or get a quick breakdown of what’s behind it. Uses the site’s AI and counts toward today’s AI limit.</p></div>${model.messages.length ? '<button type="button" class="button button-secondary" data-oc="reset">Start over</button>' : ''}</div>
       ${model.mode && model.messages.length ? '' : `<div class="oc-setup">
         <div class="field"><label for="oc-objection">What’s the objection?</label><textarea id="oc-objection" rows="2" maxlength="1000" placeholder="Type it the way the ${retail() ? 'customer' : 'buyer'} says it">${h(model.objection)}</textarea></div>
         <div class="oc-chips" role="group" aria-label="Example objections">${examples.map((e) => `<button type="button" class="oc-chip" data-oc="example" data-text="${h(e)}">${h(e)}</button>`).join('')}</div>
@@ -69,12 +69,12 @@
           <div class="field"><label for="oc-offer">${retail() ? 'Products, promotions or policies involved' : 'What you’re offering'}</label><textarea id="oc-offer" rows="2" maxlength="600">${h(model.offer)}</textarea></div>
           <div class="field"><label for="oc-customer">${retail() ? 'The customer' : 'The buyer'}</label><input id="oc-customer" maxlength="400" value="${h(model.customer)}"></div>
         </details>
-        <div class="oc-actions"><button type="button" class="button button-primary" data-oc="roleplay"${model.busy ? ' disabled' : ''}>Role-play it</button><button type="button" class="button button-secondary" data-oc="coach"${model.busy ? ' disabled' : ''}>Coach me</button></div>
+        <div class="oc-actions"><button type="button" class="button button-primary" data-oc="roleplay"${model.busy ? ' disabled' : ''}>Role-play in text</button><button type="button" class="button button-secondary" data-oc="voice"${model.busy ? ' disabled' : ''}>Role-play on a call</button><button type="button" class="button button-secondary" data-oc="coach"${model.busy ? ' disabled' : ''}>Quick breakdown</button></div>
       </div>`}
       <div class="oc-log" role="log" aria-live="polite" aria-label="Objection practice chat">${bubbles()}${model.busy ? `<p class="oc-typing">${model.mode === 'coach' ? 'The coach is thinking…' : `The ${retail() ? 'customer' : 'buyer'} is replying…`}</p>` : ''}${feedbackHTML()}</div>
       ${model.error ? `<p class="inline-error" role="alert">${h(model.error)}${/AI key|connect/i.test(model.error) ? ' <button type="button" class="text-button" data-oc="connect">Connect AI</button>' : ''}</p>` : ''}
       ${inRoleplay ? `<form class="oc-composer" data-oc-form="reply"><label class="sr-only" for="oc-reply">Your reply</label><textarea id="oc-reply" rows="2" maxlength="2000" placeholder="Type your reply. Enter sends; Shift+Enter adds a line."${model.busy ? ' disabled' : ''}></textarea><div class="oc-composer-actions"><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button><button type="button" class="button button-secondary" data-oc="feedback"${model.busy || learnerReplies() < 2 ? ' disabled' : ''} title="${learnerReplies() < 2 ? 'Reply at least twice first' : 'Get feedback on this conversation'}">Get feedback</button></div></form>` : ''}
-      ${model.coaching && !inRoleplay ? `<div class="oc-after">${canSave ? `<button type="button" class="button button-secondary" data-oc="save"${model.savedId ? ' disabled' : ''}>${model.savedId ? 'Saved to your Objection map' : 'Save to Objection map'}</button>` : ''}<button type="button" class="button button-primary" data-oc="roleplay-now"${model.busy ? ' disabled' : ''}>Role-play it now</button></div>` : ''}`;
+      ${model.coaching && !inRoleplay ? `<div class="oc-after">${canSave ? `<button type="button" class="button button-secondary" data-oc="save"${model.savedId ? ' disabled' : ''}>${model.savedId ? 'Saved to your Objection map' : 'Save to Objection map'}</button>` : ''}<button type="button" class="button button-primary" data-oc="roleplay-now"${model.busy ? ' disabled' : ''}>Role-play in text</button><button type="button" class="button button-secondary" data-oc="voice"${model.busy ? ' disabled' : ''}>Role-play on a call</button></div>` : ''}`;
     const log = root.querySelector('.oc-log');
     if (log) log.scrollTop = log.scrollHeight;
   }
@@ -92,17 +92,29 @@
     finally { model.busy = false; render(); document.getElementById('oc-reply')?.focus(); }
   }
 
+  function sessionBody() {
+    return {
+      mode: 'live', exercise: 'objection', objectionText: model.objection, market: market(), callType: retail() ? 'service' : 'discovery',
+      context: { offer: model.offer || (retail() ? 'The products, promotions and store policies in this conversation' : 'The product or service in this conversation'), buyer: model.customer || (retail() ? 'A realistic customer' : 'A realistic buyer'), objective: 'Respond to the objection honestly and agree on a fair next step' },
+      adaptiveDifficulty: false, requestId: core.requestId(),
+    };
+  }
+  // A spoken practice opens the existing call studio (continuous voice, mic and speaker checks).
+  async function startVoice() {
+    if (!model.objection) { model.error = 'Type an objection or pick an example first.'; render(); return; }
+    if (!aiReady()) return;
+    await run(async () => {
+      const result = await core.api('/api/sessions', { method: 'POST', body: sessionBody() });
+      await window.AcademyFeatures.launchSessionResponse(result, { voice: true });
+    });
+  }
   async function startRoleplay() {
     if (!model.objection) { model.error = 'Type an objection or pick an example first.'; render(); return; }
     if (!aiReady()) return;
     model.mode = 'roleplay'; model.feedback = null; model.session = null;
     model.messages = model.messages.filter((m) => m.role === 'coach');
     await run(async () => {
-      const result = await core.api('/api/sessions', { method: 'POST', body: {
-        mode: 'live', exercise: 'objection', objectionText: model.objection, market: market(), callType: retail() ? 'service' : 'discovery',
-        context: { offer: model.offer || (retail() ? 'The products, promotions and store policies in this conversation' : 'The product or service in this conversation'), buyer: model.customer || (retail() ? 'A realistic customer' : 'A realistic buyer'), objective: 'Respond to the objection honestly and agree on a fair next step' },
-        adaptiveDifficulty: false, requestId: core.requestId(),
-      } });
+      const result = await core.api('/api/sessions', { method: 'POST', body: sessionBody() });
       model.session = result.session;
       message('them', result.session.transcript?.[0]?.text || model.objection);
     });
@@ -152,6 +164,7 @@
     if (action === 'example') { readSetup(); model.objection = button.dataset.text; render(); document.getElementById('oc-objection')?.focus(); return; }
     if (action === 'roleplay') { readSetup(); startRoleplay(); return; }
     if (action === 'roleplay-now') { startRoleplay(); return; }
+    if (action === 'voice') { readSetup(); startVoice(); return; }
     if (action === 'coach') { readSetup(); coach(); return; }
     if (action === 'feedback') { getFeedback(); return; }
     if (action === 'save') { save(); return; }
@@ -171,7 +184,7 @@
   });
 
   // Show the chat only on the Objection map page.
-  const sync = () => { const show = document.body.dataset.destination === '/practice/objections'; section.hidden = !show; if (show && !root.innerHTML) render(); };
+  const sync = () => { const show = document.body.dataset.destination === '/practice/objections/coach'; section.hidden = !show; if (show && !root.innerHTML) render(); };
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['data-destination'] });
   sync();
   window.AcademyObjectionChat = Object.freeze({ render, roleplay: (text, chosenMarket) => { Object.assign(model, { objection: String(text || '').slice(0, 1000), market: chosenMarket || model.market, messages: [], coaching: null, feedback: null, session: null, error: '' }); render(); startRoleplay(); } });

@@ -63,7 +63,7 @@
     const item=(text,code,extras='')=>`<button type="button" role="menuitem" class="ws-menu-item" data-ws-action="${code}" data-id="${h(r.id)}" ${extras}>${text}</button>`;
     const moveItems=folders().length?`<p class="ws-menu-label" role="presentation">Move to folder</p>${[{id:'',name:'Not in a folder'},...folders()].map(f=>item(`${(r.folderId||'')===f.id?'✓ ':''}${h(f.name)}`,'row-move',`data-folder="${h(f.id)}"${(r.folderId||'')===f.id?' aria-current="true"':''}`)).join('')}`:'';
     const menu=canAuthor()?`<div class="ws-menu-wrap"><button type="button" class="ws-menu-button" data-ws-action="row-menu" data-id="${h(r.id)}" aria-haspopup="menu" aria-expanded="${open}" aria-label="More actions for ${h(r.title)}"><span aria-hidden="true">⋯</span></button>${open?`<div class="ws-menu" role="menu" aria-label="Actions for ${h(r.title)}">${item(`Edit ${noun} settings`,'row-edit')}${moveItems}<hr class="ws-menu-rule">${item(`Delete ${noun}`,'delete','data-danger="true"')}</div>`:''}</div>`:'';
-    const start=isScenario&&!isShared()?`${action('Start call','practice',r.id,true,'data-voice="true"')}${action('Text','practice',r.id,false,'data-voice="false"')}`:'';
+    const start=isShared()?'':isScenario?`${action('Start call','practice',r.id,true,'data-voice="true"')}${action('Text','practice',r.id,false,'data-voice="false"')}`:`${action('Call','objection-practice',r.id,true,'data-voice="true"')}${action('Text','objection-practice',r.id,false,'data-voice="false"')}`;
     return `<li class="ws-row${model.selected===r.id?' selected':''}"><div class="ws-row-main"><button type="button" class="ws-row-title" data-ws-action="select" data-id="${h(r.id)}">${h(r.title)}</button><p>${isScenario?h(String(r.context?.buyer||'').slice(0,140)):`“${h(String(r.statement||'').slice(0,140))}”`}</p><div class="ws-row-meta">${meta.filter(Boolean).map(m=>`<span class="ws-badge">${h(m)}</span>`).join('')}${list(r.tags).map(t=>`<span class="ws-tag">#${h(t)}</span>`).join('')}${showFolder?`<span class="ws-row-folder">${h(folderName(r.folderId))}</span>`:''}<span class="ws-row-date">Updated ${h(date(r.updatedAt||r.createdAt))}</span></div></div><div class="ws-row-actions">${start}${action('Open','select',r.id)}${menu}</div></li>`;
   }
   function browser() {
@@ -193,10 +193,10 @@
       if(code==='assigned-practice') { path=`/api/teams/${encodeURIComponent(button.dataset.team)}/assignments/${encodeURIComponent(id)}/practice`;body=button.dataset.adaptive==='true'?{adaptiveFocus:true}:{}; }
       else if(isShared()) {
         const publishKind=code==='objection-practice'?'objections':'scenarios';
-        const published=await mutate(api(publishKind,id,'assign'),code==='objection-practice'?{responseIndex:Number(button.dataset.index)||0,market:$('ws-objectionMarket')?.value||'b2b'}:{},'POST','Saved practice published.');
+        const published=await mutate(api(publishKind,id,'assign'),code==='objection-practice'?{...(button.dataset.index!==undefined?{responseIndex:Number(button.dataset.index)}:{}),market:$('ws-objectionMarket')?.value||snapshot().learning?.onboarding?.market||'b2b'}:{},'POST','Saved practice published.');
         if(!published?.assignment?.id) return;
         path=`/api/teams/${encodeURIComponent(model.scope)}/assignments/${encodeURIComponent(published.assignment.id)}/practice`;body={};
-      } else if(code==='objection-practice') {path=api('objections',id,'practice');body.responseIndex=Number(button.dataset.index)||0;body.market=$('ws-objectionMarket')?.value||'b2b';}
+      } else if(code==='objection-practice') {path=api('objections',id,'practice');if(button.dataset.index!==undefined)body.responseIndex=Number(button.dataset.index);body.market=$('ws-objectionMarket')?.value||snapshot().learning?.onboarding?.market||'b2b';}
       else path=api('scenarios',id,'practice');
       const key=`${path}:practice`,result=await mutate(path,operation(key,body),'POST','Call prepared.');
       if(result) {delete model.operations[key];await window.AcademyFeatures.launchSessionResponse(result,{voice:button.dataset.voice==='true'});}return;

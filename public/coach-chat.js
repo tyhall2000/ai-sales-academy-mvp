@@ -190,7 +190,7 @@
     selectTab(next.dataset.ocTab); next.focus();
   });
 
-  const sync = () => { if (document.body.dataset.destination === '/practice/objections' && !model.loaded) { render(); loadThreads(); } };
+  const sync = () => { if (document.body.dataset.destination === '/practice/objections/coach' && !model.loaded) { render(); loadThreads(); } };
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['data-destination'] });
   sync();
 })();

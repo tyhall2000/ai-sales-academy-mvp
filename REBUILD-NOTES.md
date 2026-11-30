@@ -496,3 +496,12 @@ Retail is the first practice track beyond sales calls. It covers sales associate
   - the OpenAI path using only the coach key.
 - **Checked locally:** on the canned-AI test copy, I sent a starter, a follow-up, saved a reply to an attached objection, started a new chat, reopened a conversation, switched to role-play from a reply, and checked the phone layout.
 - **Not verified:** real OpenAI or Gemini answers. Production needs Ty to create a separate OpenAI key and add `OPENAI_COACH_API_KEY` in Vercel. Until then, the live coach chat runs on Gemini.
+
+### AI coach gets its own page (30 November 2026, branch `objection-chat`)
+
+- **Navigation:** the sidebar item is now **Objections**, with three sub-tabs: **AI coach** (first, and where the sidebar link lands), **Objection map**, and **Quick drill**. The coach lives in its own `#coach-view` page, so the Objection map is short again.
+- **Compact layout:** the coach page fits about one screen. The conversation and the saved-chat list scroll inside their own boxes.
+- **Practice:**
+  - objection rows have **Call** and **Text** buttons again. Practising without choosing a saved approach no longer sends approach 0, which failed when an objection had no approaches.
+  - the coach's practice tab offers **Role-play in text**, **Role-play on a call** (opens the existing call studio), and **Quick breakdown**.
+- **Checked on the canned-AI test copy:** the sub-tab order and landing page, the Objection map no longer containing the chat, **Text** from a row opening a text conversation, and **Role-play on a call** opening the call studio. Tests: 1 new page-layout test.

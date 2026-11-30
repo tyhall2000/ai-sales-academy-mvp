@@ -427,3 +427,12 @@
 .cc-hint, .cc-disclaimer { font-size:var(--text-tiny); color:var(--ink-faint); }
 .cc-disclaimer { margin:var(--space-2) 0 0; }
 @media (max-width:860px) { .cc-layout { grid-template-columns:minmax(0,1fr); } .cc-threads { max-height:160px; } .cc-hint { display:none; } }
+
+/* ---- AI coach page: everything fits in about one screen; the conversation scrolls inside its own box ---- */
+.coach-view .page-heading { margin-bottom:var(--space-4); }
+.coach-view .objection-chat { margin:0; }
+.coach-view .oc-top { justify-content:flex-start; margin-bottom:var(--space-3); }
+.coach-view .cc-log { height:clamp(300px, calc(100vh - 420px), 620px); min-height:0; max-height:none; }
+.coach-view #oc-practice-panel .oc-log { max-height:clamp(260px, calc(100vh - 520px), 520px); }
+.coach-view .cc-threads { max-height:clamp(180px, calc(100vh - 400px), 600px); }
+@media (max-width:860px) { .coach-view .cc-log { height:clamp(280px, 60vh, 520px); } .coach-view .cc-threads { max-height:140px; } }

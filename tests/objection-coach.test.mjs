@@ -75,3 +75,17 @@ test('the Objection map page mounts the chat and loads its script', async () => 
   assert(!/innerHTML\s*=\s*[^`]*\+/.test(script), 'chat markup is built from escaped template values');
   assert.match(script, /h\(m\.text\)/, 'messages are escaped');
 });
+
+test('the AI coach is the first Objections sub-tab with its own page, and objection rows offer call and text practice', async () => {
+  const nav = await fs.readFile(new URL('../public/navigation.js', import.meta.url), 'utf8');
+  assert.match(nav, /id: 'objections', label: 'Objections', path: '\/practice\/objections\/coach'/);
+  assert(nav.indexOf("path: '/practice/objections/coach', group: 'objections'") < nav.indexOf("path: '/practice/objections', group: 'objections'"), 'AI coach is listed first');
+  const html = await fs.readFile(new URL('../public/academy.html', import.meta.url), 'utf8');
+  const coachView = html.slice(html.indexOf('<section id="coach-view"'), html.indexOf('<section id="teams-view"'));
+  assert.match(coachView, /id="objection-chat"/, 'the coach lives on its own page');
+  const learningView = html.slice(html.indexOf('<section id="learning-view"'), html.indexOf('<section id="coach-view"'));
+  assert.doesNotMatch(learningView, /id="objection-chat"/, 'the Objection map page stays short');
+  const learning = await fs.readFile(new URL('../public/academy-learning.js', import.meta.url), 'utf8');
+  assert.match(learning, /action\('Call','objection-practice',r\.id,true,'data-voice="true"'\)/);
+  assert.match(learning, /action\('Text','objection-practice',r\.id,false,'data-voice="false"'\)/);
+});
