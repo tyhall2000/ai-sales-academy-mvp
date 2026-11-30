@@ -29,7 +29,26 @@ export function platformAiDefaults({ textModel } = {}) {
     perAccountDailyLimit: 0,
     maxCallSeconds: PLATFORM_CALL_SECONDS.max,
     scenarios: structuredClone(STARTER_SCENARIOS).map(scenario => ({ ...scenario, summary: '', enabled: true })),
+    starterSets: [...STARTER_SETS],
   };
+}
+
+// Built-in starter groups added after an owner may already have saved settings.
+// A saved catalog receives each new group once; after that the owner's edits
+// (including deleting one of these starters) are kept.
+export const STARTER_SETS = Object.freeze(['retail']);
+export function withNewStarterSets(stored) {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return stored;
+  const offered = Array.isArray(stored.starterSets) ? stored.starterSets : [];
+  const scenarios = Array.isArray(stored.scenarios) ? [...stored.scenarios] : [];
+  for (const set of STARTER_SETS) {
+    if (offered.includes(set)) continue;
+    for (const starter of STARTER_SCENARIOS.filter(item => item.market === set)) {
+      if (scenarios.length >= PLATFORM_STARTER_LIMIT) break;
+      if (!scenarios.some(item => item?.id === starter.id)) scenarios.push({ ...structuredClone(starter), summary: '', enabled: true });
+    }
+  }
+  return { ...stored, scenarios, starterSets: [...new Set([...offered, ...STARTER_SETS])] };
 }
 
 function object(value, label) {
@@ -127,8 +146,10 @@ export function validatePlatformAiSettings(input) {
   if (new Set(scenarios.map(scenario => scenario.id)).size !== scenarios.length) {
     throw new PlatformAiSettingsError('Save distinct default role-play scenarios.');
   }
+  // Saves come from an editor that already showed every offered group, so a missing list means all are offered.
+  const starterSets = Array.isArray(settings.starterSets) ? STARTER_SETS.filter(set => settings.starterSets.includes(set)) : [...STARTER_SETS];
   return {
     textModel: settings.textModel, liveModel: settings.liveModel, coachingModel, toolsModel,
-    textEnabled, liveEnabled, dailyLimit, perAccountDailyLimit, maxCallSeconds, scenarios,
+    textEnabled, liveEnabled, dailyLimit, perAccountDailyLimit, maxCallSeconds, scenarios, starterSets,
   };
 }

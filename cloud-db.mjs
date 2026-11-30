@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createCloudPostgresPool, postgresSql } from './cloud-pg.mjs';
-import { platformAiDefaults, validatePlatformAiSettings } from './platform-ai-settings.mjs';
+import { platformAiDefaults, validatePlatformAiSettings, withNewStarterSets } from './platform-ai-settings.mjs';
 import { resolveScopedAiPolicy, scopedAiDenial, validateScopedAiPolicy } from './scoped-ai-policy.mjs';
 
 export class CloudDatabaseError extends Error {
@@ -57,7 +57,7 @@ function platformSettingsResult(row, defaults) {
   const revision = Number(row.version);
   if (!Number.isSafeInteger(revision) || revision < 1 || !Array.isArray(row.state?.scenarios) ||
       row.state.scenarios.some(scenario => typeof scenario?.id !== 'string')) throw unavailable();
-  return { revision, settings: validatePlatformAiSettings(row.state) };
+  return { revision, settings: validatePlatformAiSettings(withNewStarterSets(row.state)) };
 }
 
 /** Parameterized SQL. Practice-state writes require a workspace lease. */

@@ -408,3 +408,10 @@ Retail is the first practice track beyond sales calls. It covers sales associate
 
   The chooser heading assertion in `academy-learning-page.test.mjs` was updated to the new wording.
 - **Not verified:** real AI text or voice with a retail customer, the call-studio wording during a live retail call, and retail team assignments with real hosted accounts.
+
+### Retail as saved scenarios, and a row actions menu (30 November 2026, branch `retail-track`)
+
+- **Starter examples:** existing saved Owner Dashboard catalogs (`platform-ai-settings.mjs`) receive the five retail starters once, tracked by `starterSets`. An owner who later deletes one won't see it come back. In the new-scenario chooser, starters are grouped into sales and retail, with the account's own practice type (from Preferences) first.
+- **Demo workspace:** now includes three retail scenarios in a "Retail floor" folder alongside the sales example. An existing saved demo receives them once (`demoSets`). Personal accounts still start empty and show only what each person saves.
+- **Row actions menu:** scenario and objection rows replace the folder dropdown with a "⋯" More actions menu (Edit settings, Move to folder, Delete). It closes on Escape or an outside click and returns focus to its button.
+- **Tests:** 2 more in `tests/retail-track.test.mjs`. The menu was checked in the local preview: open, Escape, move to a folder and back, and edit.

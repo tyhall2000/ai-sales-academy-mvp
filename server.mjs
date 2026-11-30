@@ -14,7 +14,7 @@ import { normalizeAcademyLearning, recordAcademyCall, recommendDifficulty, callP
 import { normalizeAcademyLibrary } from './academy-library.mjs';
 import { referenceContext } from './academy-scenarios.mjs';
 import { createTeamsApi, isTeamsError } from './teams-api.mjs';
-import { demoLibraryFixtures } from './demo-fixtures.mjs';
+import { demoLibraryFixtures, addDemoSets, DEMO_SETS } from './demo-fixtures.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BODY = 32000;
@@ -246,7 +246,7 @@ export async function createAppServer({
   if (!validateModel(config.model)) config.model = DEFAULT_MODEL;
   const fallbackState = {
     version: 1, profile: learning.createProfile(), sessions: [], usage: { date: day(), requests: 0 },
-    ...(demoMode ? { academyLibrary: demoLibraryFixtures() } : {}),
+    ...(demoMode ? { academyLibrary: demoLibraryFixtures(), demoSets: [...DEMO_SETS] } : {}),
   };
   let state = persistence ? await persistence.readState(clone(fallbackState)) : await readJsonFile(statePath, fallbackState);
   if (state.version !== 1 || !Array.isArray(state.sessions) || !state.profile) {
@@ -260,6 +260,7 @@ export async function createAppServer({
   if (!state.workspace || !Array.isArray(state.workspace.assignments)) state.workspace = createWorkspace();
   for (const assignment of state.workspace.assignments) assignment.buyerSettings = learning.normalizeBuyerSettings(assignment.buyerSettings);
   if (!Array.isArray(state.tools)) state.tools = [];
+  if (demoMode) state = addDemoSets(state);
   state.academyLearning = normalizeAcademyLearning(state.academyLearning);
   state.academyLibrary = normalizeAcademyLibrary(state.academyLibrary);
   // Reconcile genuine saved calls in memory; reads never overwrite saved work.

@@ -154,3 +154,31 @@ test('the server rejects mismatched tracks and conversation types', async t => {
   assert.equal(implied.status, 201);
   assert.equal(implied.data.session.market, 'retail');
 });
+
+test('saved owner starter catalogs receive the retail examples once, and later deletions are kept', async () => {
+  const { withNewStarterSets, validatePlatformAiSettings, platformAiDefaults } = await import('../platform-ai-settings.mjs');
+  const salesOnly = { ...platformAiDefaults(), scenarios: platformAiDefaults().scenarios.filter((item) => item.market !== 'retail') };
+  delete salesOnly.starterSets;
+  const upgraded = validatePlatformAiSettings(withNewStarterSets(salesOnly));
+  assert.equal(upgraded.scenarios.filter((item) => item.market === 'retail').length, 5);
+  assert.deepEqual(upgraded.starterSets, ['retail']);
+  // The owner deletes one retail starter and saves; reloading must not bring it back.
+  const edited = validatePlatformAiSettings({ ...upgraded, scenarios: upgraded.scenarios.filter((item) => item.id !== 'retail-loyalty-close') });
+  const reloaded = validatePlatformAiSettings(withNewStarterSets(edited));
+  assert.equal(reloaded.scenarios.some((item) => item.id === 'retail-loyalty-close'), false);
+  assert.equal(reloaded.scenarios.filter((item) => item.market === 'retail').length, 4);
+});
+
+test('the demo workspace shows sales and retail examples, and an existing demo receives retail once', async () => {
+  const { demoLibraryFixtures, addDemoSets } = await import('../demo-fixtures.mjs');
+  const fresh = demoLibraryFixtures();
+  assert(fresh.scenarios.some((item) => item.market === 'b2b'));
+  assert.equal(fresh.scenarios.filter((item) => item.market === 'retail').length, 3);
+  const existing = { academyLibrary: { ...fresh, scenarios: fresh.scenarios.filter((item) => item.market !== 'retail'), folders: fresh.folders.slice(0, 1) } };
+  const upgraded = addDemoSets(existing);
+  assert.equal(upgraded.academyLibrary.scenarios.filter((item) => item.market === 'retail').length, 3);
+  assert.deepEqual(upgraded.demoSets, ['retail']);
+  assert.equal(addDemoSets(upgraded), upgraded, 'a demo that already has the retail set is left unchanged');
+  const trimmed = { ...upgraded, academyLibrary: { ...upgraded.academyLibrary, scenarios: upgraded.academyLibrary.scenarios.filter((item) => item.id !== 'demo-retail-loyalty') } };
+  assert.equal(addDemoSets(trimmed).academyLibrary.scenarios.some((item) => item.id === 'demo-retail-loyalty'), false);
+});
