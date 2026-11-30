@@ -1,11 +1,13 @@
 // Small, bounded Gemini REST integration. The API key is never sent to the browser.
+import { enginesFor } from './ai-engines.mjs';
 export const DEFAULT_MODEL = 'gemini-flash-lite-latest';
+// Every Gemini text model in the engine catalog, cheapest default first, so the Owner Dashboard can choose any of them.
 export const SUPPORTED_MODELS = Object.freeze([
   { id: 'gemini-flash-lite-latest', name: 'Gemini Flash-Lite (recommended)' },
-  { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite' },
-  { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash-Lite (compatibility)' },
-  { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
-]);
+  ...enginesFor('gemini').filter((engine) => engine.id !== 'gemini-flash-lite-latest').map((engine) => ({ id: engine.id, name: engine.name })),
+].map((entry) => Object.freeze(entry)));
+/** Google removed sampling controls (temperature) from Gemini 3.6 and later. */
+export const noSamplingControls = (model) => /^gemini-(4|3\.[6-9])/.test(String(model));
 
 export class ProviderError extends Error {
   constructor(code, message, status = 502, retryAfter = null) {
@@ -81,7 +83,7 @@ export async function callGemini({
   const legacyConfiguration = model === 'gemini-2.5-flash-lite' || model === 'gemini-flash-lite-latest';
   if (!legacyConfiguration) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
   // Google deprecates sampling controls on Gemini 3.6+; keep them off 3.8.
-  if (model !== 'gemini-3.8-flash') generationConfig.temperature = temperature;
+  if (!noSamplingControls(model)) generationConfig.temperature = temperature;
   if (schema) {
     if (legacyConfiguration) {
       // Earlier models retain the legacy structured JSON generation fields.

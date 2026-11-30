@@ -1,5 +1,5 @@
 // Turn-based Google audio integration. No browser API key and no paid fallback.
-import { DEFAULT_MODEL, validateModel } from './provider.mjs';
+import { DEFAULT_MODEL, validateModel, noSamplingControls } from './provider.mjs';
 
 export const VOICE_CONFIG = Object.freeze({
   provider: 'Google Gemini',
@@ -122,7 +122,7 @@ export async function transcribeAudio({ apiKey, model = DEFAULT_MODEL, audioBase
     generationConfig.responseMimeType = 'application/json';
     generationConfig.responseJsonSchema = TRANSCRIPTION_SCHEMA;
   } else {
-    if (model === 'gemini-3.8-flash') delete generationConfig.temperature;
+    if (noSamplingControls(model)) delete generationConfig.temperature;
     generationConfig.responseFormat = { text: { mimeType: 'APPLICATION_JSON', schema: TRANSCRIPTION_SCHEMA } };
   }
   const result = await googleRequest({ apiKey, fetchImpl, path: `models/${encodeURIComponent(model)}:generateContent`, body: {
@@ -165,7 +165,7 @@ export async function transcribeCallAudio({ apiKey, model = DEFAULT_MODEL, audio
     generationConfig.responseMimeType = 'application/json';
     generationConfig.responseJsonSchema = TRANSCRIPTION_SCHEMA;
   } else {
-    if (model === 'gemini-3.8-flash') delete generationConfig.temperature;
+    if (noSamplingControls(model)) delete generationConfig.temperature;
     generationConfig.responseFormat = { text: { mimeType: 'APPLICATION_JSON', schema: TRANSCRIPTION_SCHEMA } };
   }
   const result = await googleRequest({ apiKey, fetchImpl, path: `models/${encodeURIComponent(model)}:generateContent`, body: {

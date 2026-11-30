@@ -2,12 +2,15 @@
 // It uses its own server-only key (OPENAI_COACH_API_KEY), separate from the
 // Gemini key used for practice and voice. No tools, web search or storage.
 import { ProviderError, boundedResponse } from './provider.mjs';
+import { enginesFor } from './ai-engines.mjs';
 
 export const OPENAI_COACH_DEFAULT_MODEL = 'gpt-6-sol';
 const ENDPOINT = 'https://api.openai.com/v1/responses';
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 
-export function validOpenAiModel(model) { return typeof model === 'string' && MODEL_PATTERN.test(model); }
+export const OPENAI_MODELS = Object.freeze(enginesFor('openai').map((engine) => engine.id));
+/** Only models in the engine catalog (with known prices) can be used. */
+export function validOpenAiModel(model) { return typeof model === 'string' && MODEL_PATTERN.test(model) && OPENAI_MODELS.includes(model); }
 
 function outputText(result) {
   if (typeof result?.output_text === 'string') return result.output_text;
