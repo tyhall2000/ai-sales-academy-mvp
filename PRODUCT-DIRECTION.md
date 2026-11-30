@@ -150,6 +150,72 @@ That totals about 36 seconds. Longer messages, more replies (up to 12), or more 
 
 The AI tools (SOPs, scripts, call plans, offer and objection help) use the same metering.
 
+## Usage metering: turning AI usage into seconds (all engines)
+
+One rule covers every AI feature and every engine (Gemini, OpenAI, Claude, and others added later): **charge the real AI cost of each action, converted into seconds of the same minute allowance.** Users can choose a cheaper or premium engine and see how fast it uses their allowance.
+
+**1. Measure.** Every provider reports the tokens used on each request. Record, per request:
+- uncached input tokens;
+- cached input tokens (the cheaper rate for repeated text);
+- output tokens;
+- reasoning ("thinking") tokens, billed as output;
+- any per-request fee, such as web search, if one is ever enabled.
+
+**2. Price.** Multiply by the engine's rates from a price table in the Owner Dashboard (per million tokens):
+
+> AI cost ($) = (uncached input × input rate + cached input × cached rate + (output + reasoning) × output rate) ÷ 1,000,000
+
+**3. Convert.** Each allowance minute is worth $0.08 of AI cost, so:
+
+> seconds charged = AI cost ÷ $0.08 × 60 = **AI cost × 750**
+
+In other words, every 1¢ of AI cost uses 7.5 seconds of allowance.
+
+**4. Round once per action.** Add up every request in one action and round up to the next whole second, with a minimum of 1 second. An action is one chat reply, one complete text practice including its feedback, one document review or rewrite, or one quick-generator draft. Never round each request separately.
+
+**5. Voice is simpler.** A connected call is charged second for second (1 second of call = 1 second of allowance). The $0.08 per minute already covers the voice engine plus the post-call review.
+
+**Worked examples** (typical sizes, at current list prices):
+
+| Engine (input / output per million tokens) | Coach reply, about 6K in / 1.5K out | Full review or rewrite, about 10K in / 4K out | 8-reply text practice with feedback |
+|---|---|---|---|
+| Claude Haiku 5.5 ($0.10 / $0.50) | $0.0014 → **2 s** | $0.003 → **3 s** | $0.0024 → **2 s** |
+| Gemini 3.8 Flash ($0.75 / $3.75, introductory) | $0.0101 → **8 s** | $0.0225 → **17 s** | $0.018 → **14 s** |
+| OpenAI `gpt-6-sol` ($2 / $10) | $0.027 → **21 s** | $0.060 → **45 s** | $0.048 → **36 s** |
+| Claude Sonnet 5.5 ($2 / $10) | $0.027 → **21 s** | $0.060 → **45 s** | $0.048 → **36 s** |
+| Claude Opus 5.5 ($4 / $20) | $0.054 → **41 s** | $0.120 → **90 s** | $0.095 → **72 s** |
+
+Reasoning tokens and prompt caching move these numbers up or down. The charge always follows the actual usage.
+
+**Rules for edge cases:**
+- **Failed, blocked, empty or invalid AI answers** (for example, a review that fails its checks) are not charged. We absorb that cost.
+- **A retry the user asks for** is a new action and is charged.
+- **Caching discounts** are passed on automatically, because cached tokens are priced at the cached rate.
+- **Price changes:** each usage record stores the rate it was charged at. Updating the price table changes future actions only.
+- **Guardrails:**
+  - each action has a maximum output size;
+  - users see an estimate range before a long action ("about 15–45 seconds");
+  - teams can set a per-person daily cap so one user can't drain the shared pool;
+  - users get a warning at 80% of their allowance.
+
+**What users see:**
+- the engine picker shows a plain label (*uses less*, *standard*, or *uses about 3× more*);
+- after each action, a small note shows the seconds used;
+- the usage page breaks down minutes by voice and text, and by engine.
+
+**Records for billing and support:** one usage row per action, holding the account, team, feature, engine and model, the token counts by type, the rate version, the dollar cost, the seconds charged and the time. Plans include minutes; a team's rows draw from its shared pool. Overage packs top up the pool. The same rows can be reported to Stripe if usage-based invoices are ever needed.
+
+**Optional knobs:**
+- **The $0.08-per-minute conversion can be set separately for text and voice.** Raising the text figure (for example to $0.10) makes text use less allowance than voice.
+- **The owner and team admins choose which engines are offered.** For example, Claude Opus could be limited to Team or Enterprise plans.
+
+Status: designed, not built. Token usage is already recorded on each coach reply (`usage` in `coach-chat.mjs`), and `provider.mjs` reads Gemini input and output tokens. Still needed:
+- cached and reasoning token counts;
+- the price table in the Owner Dashboard;
+- the usage ledger (a database change that needs Ty's approval);
+- the per-action rounding and charging;
+- the usage display.
+
 ## Voice cost check
 
 - OpenAI `gpt-live-1.1` is billed by duration: $0.05 per active minute, per second. Some reports mention $0.02 per minute on standby for WebRTC sessions. The backend reasoning and post-call review are billed separately as tokens.
