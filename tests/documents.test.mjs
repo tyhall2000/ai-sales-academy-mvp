@@ -88,3 +88,42 @@ test('documents upload, feed the coach, and coach revisions save as new document
   assert.equal((await api('/api/academy/documents')).data.documents.length, 2);
   assert.equal((await api('/api/academy/coach/threads', { topic: 'work', message: 'Hi', documentId: 'missing', requestId: 'work-2' })).status, 404);
 });
+
+test('the working draft keeps restorable versions, and only complete revisions replace it', async () => {
+  const { setDraft, revisedVersion, COACH_LIMITS } = await import('../coach-chat.mjs');
+  assert.equal(revisedVersion('Intro\n=== Revised version ===\nShort\n=== End ==='), null, 'a fragment is not treated as a full document');
+  assert.equal(revisedVersion('=== Revised version ===\nInbound SOP\n1. Call back within five minutes.\n=== End ===\nChanges'), 'Inbound SOP\n1. Call back within five minutes.');
+  let thread = { id: 't', title: 'SOP', messages: [] };
+  for (let i = 0; i < COACH_LIMITS.draftVersions + 3; i += 1) thread = setDraft(thread, { text: `Version ${i} of the SOP text`, source: i % 2 ? 'ai' : 'user' }, `2026-11-30T00:0${i}:00Z`);
+  assert.equal(thread.draft.text, `Version ${COACH_LIMITS.draftVersions + 2} of the SOP text`);
+  assert.equal(thread.draft.versions.length, COACH_LIMITS.draftVersions);
+  assert.equal(thread.draft.versions[0].text, `Version ${COACH_LIMITS.draftVersions + 1} of the SOP text`, 'newest earlier version first');
+  assert.throws(() => setDraft(thread, { text: 'x'.repeat(COACH_LIMITS.draftChars + 1) }, 'now'), /16,000 characters/);
+});
+
+test('the document workspace starts from the upload, applies coach rewrites, keeps user edits and restores versions, using a stronger model', async t => {
+  const calls = [];
+  const api = await localApp(t, async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return gemini('## Overall verdict\nSolid start.\n=== Revised version ===\nInbound lead SOP\n1. The on-duty rep calls back within 5 minutes.\n2. Log the outcome in the CRM.\n=== End ===\n- Named the owner.');
+  });
+  const doc = (await api('/api/academy/documents', { title: 'Inbound SOP', kind: 'sop', text: 'Inbound lead SOP\n1. Call back quickly.\n2. Ask about timing.' })).data.document;
+  const started = await api('/api/academy/coach/threads', { topic: 'work', message: 'Rewrite it with your top fixes.', documentId: doc.id, requestId: 'ws-1' });
+  assert.equal(started.status, 200);
+  const thread = started.data.thread;
+  assert.match(calls[0].url, /models\/gemini-3\.8-flash:generateContent/, 'coach uses Gemini 3.8 Flash, not Flash-Lite');
+  assert.equal(calls[0].body.generationConfig.maxOutputTokens, 8192);
+  assert.match(JSON.stringify(calls[0].body.systemInstruction), /Call back quickly/, 'the upload is the starting draft');
+  assert.match(thread.draft.text, /on-duty rep calls back within 5 minutes/, 'the complete revision replaced the draft');
+  assert.equal(thread.draft.source, 'ai');
+  assert.equal(thread.draft.versions[0].text, 'Inbound lead SOP\n1. Call back quickly.\n2. Ask about timing.', 'the original stays restorable');
+  const edited = await api(`/api/academy/coach/threads/${thread.id}/draft`, { text: 'Inbound lead SOP\n1. The on-duty rep calls back within 3 minutes.', title: 'Inbound SOP v2' }, 'PUT');
+  assert.equal(edited.status, 200); assert.equal(edited.data.thread.draft.title, 'Inbound SOP v2');
+  await api(`/api/academy/coach/threads/${thread.id}/messages`, { message: 'Is step 1 realistic?', requestId: 'ws-2' });
+  assert.match(JSON.stringify(calls[1].body.systemInstruction), /within 3 minutes/, 'the coach sees the user’s latest edit');
+  const original = edited.data.thread.draft.versions.find((v) => /Call back quickly/.test(v.text)) || (await api(`/api/academy/coach/threads/${thread.id}`)).data.thread.draft.versions.find((v) => /Call back quickly/.test(v.text));
+  const restored = await api(`/api/academy/coach/threads/${thread.id}/draft/restore`, { versionId: original.id });
+  assert.equal(restored.status, 200); assert.match(restored.data.thread.draft.text, /Call back quickly/);
+  assert.equal((await api(`/api/academy/coach/threads/${thread.id}/draft/restore`, { versionId: 'nope' })).status, 404);
+  assert.equal((await api(`/api/academy/documents/${doc.id}`)).data.document.text, 'Inbound lead SOP\n1. Call back quickly.\n2. Ask about timing.', 'the uploaded document itself never changes');
+});

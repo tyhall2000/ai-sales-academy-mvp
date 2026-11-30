@@ -42,7 +42,7 @@ export async function callOpenAI({ apiKey, model = OPENAI_COACH_DEFAULT_MODEL, i
     response = await fetchImpl(ENDPOINT, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, instructions, input, max_output_tokens: Math.min(Math.max(Number(maxOutputTokens) || 1600, 256), 4096), store: false }),
+      body: JSON.stringify({ model, instructions, input, max_output_tokens: Math.min(Math.max(Number(maxOutputTokens) || 1600, 256), 12000), store: false }),
       redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });

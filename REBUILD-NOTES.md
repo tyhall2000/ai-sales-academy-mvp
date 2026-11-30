@@ -528,3 +528,27 @@ Retail is the first practice track beyond sales calls. It covers sales associate
   - an end-to-end flow: upload Word and PDF, chat with the document attached, separate conversation lists, save a revision, the original unchanged, delete, and a missing attachment refused.
 - **Checked on the canned-AI test copy:** sub-tab order, adding a document by paste, a starter review showing the revised-version box, saving the revision, and the objection coach still working.
 - **Not verified:** real AI review quality, a real PDF going through Gemini, and Word files from Google Docs or Microsoft Word in a browser upload. Those paths are covered by tests with generated files.
+
+### Deeper coaching and a document workspace (30 November 2026, branch `work-coach`)
+
+- **Why the answers were thin:** the coach ran on the default text model (Gemini Flash-Lite), was capped at 1,600 output tokens, and was told to keep answers short.
+- **What changed:**
+  - **Model:** without an OpenAI key, both coaches now use the owner's coaching model if one is set, otherwise `gemini-3.8-flash`, with up to 8,192 output tokens and a 90-second timeout. OpenAI allows up to 12,000 output tokens.
+  - **Length limits:** messages can be up to 4,000 characters. Conversations are capped at 10, with 30 messages each, to keep the stored workspace bounded.
+  - **Instructions:** both coaches are now told to be thorough and specific, never generic. The Offer & Script coach gives a full review (verdict, a 1–5 scorecard per dimension with evidence, what's working, prioritised fixes with rewritten wording, and what's missing) and writes **complete** documents rather than fragments.
+- **Document workspace** (`public/doc-workspace.js`):
+  - **Layout:** saved workspaces and documents on the left, the chat in the middle, and the **working draft** on the right.
+  - **Starting:**
+    - dropping or uploading a file (or pasting text) uploads it and immediately starts a full baseline review;
+    - start cards write an SOP, a script, a call plan or an offer from scratch;
+    - the only control left is a small practice-type selector.
+  - **Editing:**
+    - when the coach returns a complete revised version, the server replaces the draft (`setDraft`), and the chat shows a short "applied" card instead of repeating the document;
+    - the user's own edits autosave, and the coach always sees the latest draft;
+    - one-click actions are tailored to the document type (review, apply fixes, shorten, tone, plus SOP, script, call-plan and offer specifics);
+    - **Improve selected text** works on a highlighted passage.
+  - **Versions and export:** up to 4 earlier versions can be restored. **Copy**, **Download .md** and **Save to Your documents** export the draft, and uploaded originals never change.
+  - **Routes:** `PUT /api/academy/coach/threads/:id/draft` and `POST /api/academy/coach/threads/:id/draft/restore`.
+- **Tests:** 2 new tests in `tests/documents.test.mjs` cover the draft and version logic, and the full workspace flow: the stronger model, the upload as the starting draft, a revision applied, user edits seen by the coach, restore, and the original unchanged. 1 page test checks that the workspace script loads after the shared helpers.
+- **Checked on the canned-AI test copy:** paste-to-review, the canvas filling with the revision, autosave, Improve selected text, and version history.
+- **Not verified:** the quality of real AI answers from Gemini 3.8 Flash or OpenAI. The cost per request is higher than Flash-Lite.

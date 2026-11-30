@@ -25,6 +25,8 @@
       const line = raw.trimEnd();
       if (/^=== Revised version ===$/.test(line.trim())) { close(); out.push('<div class="cc-revision"><p class="cc-revision-label">Revised version</p>'); inRevision = true; continue; }
       if (/^=== End ===$/.test(line.trim()) && inRevision) { close(); out.push('</div>'); inRevision = false; continue; }
+      const heading = /^\s*#{2,4}\s+(.*)$/.exec(line);
+      if (heading) { close(); out.push(`<h4 class="cc-h">${inline(heading[1])}</h4>`); continue; }
       const bullet = /^\s*[-•]\s+(.*)$/.exec(line), numbered = /^\s*\d{1,2}[.)]\s+(.*)$/.exec(line);
       if (bullet || numbered) {
         const type = bullet ? 'ul' : 'ol';
@@ -73,7 +75,7 @@
     async function send(text) {
       const message = String(text || '').trim();
       if (!message || model.busy) return;
-      if (message.length > 2000) { model.error = 'Keep each message to 2,000 characters or fewer.'; render(); return; }
+      if (message.length > 4000) { model.error = 'Keep each message to 4,000 characters or fewer.'; render(); return; }
       if (!aiReady()) return;
       model.draft = '';
       const pending = { id: 'pending', role: 'user', text: message };
@@ -197,7 +199,7 @@
           <div class="oc-log cc-log" role="log" aria-live="polite" aria-label="Conversation with the coach">${thread || model.pendingFirst ? messagesHTML(thread) : newChatSetup()}${model.busy ? '<p class="oc-typing">Working…</p>' : ''}</div>
           ${model.notice ? `<p class="cc-notice" role="status">${h(model.notice)}</p>` : ''}
           ${model.error ? `<p class="inline-error" role="alert">${h(model.error)}${/key|connect/i.test(model.error) ? ' <button type="button" class="text-button" data-cc="connect">Connect AI</button>' : ''}</p>` : ''}
-          <form class="cc-composer" data-cc-form="send"><label class="sr-only" for="${id('input')}">Message the coach</label><textarea id="${id('input')}" rows="2" maxlength="2000" placeholder="${h(thread ? config.followUpPlaceholder : config.placeholder)}"${model.busy ? ' disabled' : ''}>${h(model.draft)}</textarea><div class="cc-composer-row"><span class="cc-hint">Enter sends · Shift+Enter for a new line · uses the site’s AI and counts toward today’s AI limit</span><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button></div></form>
+          <form class="cc-composer" data-cc-form="send"><label class="sr-only" for="${id('input')}">Message the coach</label><textarea id="${id('input')}" rows="2" maxlength="4000" placeholder="${h(thread ? config.followUpPlaceholder : config.placeholder)}"${model.busy ? ' disabled' : ''}>${h(model.draft)}</textarea><div class="cc-composer-row"><span class="cc-hint">Enter sends · Shift+Enter for a new line · uses the site’s AI and counts toward today’s AI limit</span><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button></div></form>
           <p class="cc-disclaimer">${h(config.disclaimer)}</p>
         </div></div>`;
       const log = panel.querySelector('.cc-log');
@@ -276,18 +278,6 @@
     });
   }
 
-  // ---- Offer & Script coach (Offers → AI coach) ----
-  createCoach({
-    panel: document.getElementById('wc-chat-panel'), topic: 'work', destination: '/offers/coach', prefix: 'wc',
-    documents: true,
-    welcomeTitle: 'Improve your offers, scripts, call plans and SOPs',
-    welcomeText: () => 'Upload what you already use, or pick an offer you’ve saved, and ask for an honest review. Then ask the coach to fix it: it writes a complete revised version you can save. Or start from scratch and it will draft one with you.',
-    starters: (retail, attached) => attached
-      ? ['Review this: what’s working, what’s weak, and what should I fix first?', 'Rewrite it with your top three improvements.', 'Make it shorter and easier to say out loud.', 'What would my ideal customer push back on here?']
-      : retail
-        ? ['Help me write a checkout script for offering our loyalty programme.', 'Draft an SOP for handling a return outside the policy window.', 'What makes a good service-desk script for upset customers?', 'Help me build a short offer for a seasonal promotion.']
-        : ['Help me build an offer for my ideal customer from scratch.', 'Draft a cold-call script I can adapt.', 'Create a call plan for a first discovery meeting.', 'Draft an SOP for following up after a sales call.'],
-    placeholder: 'Ask for a review, a rewrite, or a new draft…', followUpPlaceholder: 'Ask a follow-up, or say “rewrite it with those changes”…',
-    disclaimer: 'AI drafts need your review. Check facts, prices, policies and legal requirements before you use them. Your original documents are never changed.',
-  });
+  // Shared helpers for the Offers & scripts document workspace (public/doc-workspace.js).
+  window.AcademyCoachKit = Object.freeze({ format, revisedText, when });
 })();

@@ -338,10 +338,18 @@ export async function createAppServer({
 
   // The objection coach chat may use its own OpenAI key, kept separate from the Gemini practice and voice key.
   // It still passes through the same request reservation, so site, account and team AI limits apply.
+  // Without an OpenAI key, the coach uses a stronger Gemini model than practice replies (owner coaching model if set,
+  // otherwise Gemini 3.8 Flash) and room for complete documents. Flash-Lite answers were too shallow for document work.
+  const COACH_GEMINI_DEFAULT = 'gemini-3.8-flash';
   const coachCall = openAiCoachKey ? async ({ instructions, messages }) => {
     await reserveProviderRequest('text', { task: 'tools' });
-    return callOpenAI({ apiKey: openAiCoachKey, model: validOpenAiModel(openAiCoachModel) ? openAiCoachModel : OPENAI_COACH_DEFAULT_MODEL, instructions, messages, fetchImpl });
-  } : undefined;
+    return callOpenAI({ apiKey: openAiCoachKey, model: validOpenAiModel(openAiCoachModel) ? openAiCoachModel : OPENAI_COACH_DEFAULT_MODEL, instructions, messages, maxOutputTokens: 8000, fetchImpl, timeoutMs: 90000 });
+  } : async ({ instructions, messages }) => {
+    const admitted = await reserveProviderRequest('text', { task: 'tools' });
+    const chosen = [admitted?.policy?.coachingModel, envCoachingModel].find((model) => validateModel(model)) || COACH_GEMINI_DEFAULT;
+    const result = await callGemini({ system: instructions, messages, maxOutputTokens: 8192, temperature: 0.6, apiKey: key(), model: chosen, fetchImpl, timeoutMs: 90000 });
+    return { text: result.text, usage: result.usage, model: result.model, provider: 'gemini' };
+  };
 
   function publicTool(tool) {
     const result = clone(tool);

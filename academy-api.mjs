@@ -200,12 +200,18 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     const notes = referenceContext(references(`${learnerText} ${saved.objections.find(o => o.id === thread.attachments?.objectionId)?.statement || ''}`));
     const topic = coachChat.topicOf(thread.topic);
     const instructions = topic === 'work'
-      ? coachChat.workCoachInstructions({ market: thread.market, attachments: thread.attachments || {}, library: saved, documents: documents.documentsOf(state), referenceContext: notes })
+      ? coachChat.workCoachInstructions({ market: thread.market, attachments: thread.attachments || {}, library: saved, documents: documents.documentsOf(state), draft: thread.draft, referenceContext: notes })
       : coachChat.coachInstructions({ market: thread.market, attachments: thread.attachments || {}, library: saved, referenceContext: notes });
     const messages = coachChat.historyWindow([...thread.messages, { role: 'user', text: learnerText }]);
     const answer = await chatProvider({ instructions, messages });
     const current = coachChat.threadsOf(getState()).find(t => t.id === thread.id) || thread;
-    const result = coachChat.appendExchange(getState(), current, { learnerText, reply: answer.text, provider: answer.provider, model: answer.model, usage: answer.usage, requestId, now: timestamp() });
+    let result = coachChat.appendExchange(getState(), current, { learnerText, reply: answer.text, provider: answer.provider, model: answer.model, usage: answer.usage, requestId, now: timestamp() });
+    // In the document workspace a complete revised version replaces the working draft; the previous draft stays restorable.
+    const revised = topic === 'work' ? coachChat.revisedVersion(answer.text) : null;
+    if (revised) {
+      const updated = coachChat.setDraft(result.thread, { text: revised.slice(0, coachChat.COACH_LIMITS.draftChars), source: 'ai', note: 'Coach revision' }, timestamp());
+      result = { state: coachChat.storeThread(result.state, updated), thread: updated };
+    }
     setState(result.state); await persist();
     return { status: 200, body: { thread: publicThread(result.thread), threads: coachChat.threadsOf(getState()).map(coachChat.threadSummary) } };
   }
@@ -213,13 +219,32 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     const threads = () => coachChat.threadsOf(getState());
     const topicFilter = query?.get?.('topic');
     if (pathname === '/api/academy/coach/threads' && method === 'GET') return { status: 200, body: { threads: threads().filter(t => !topicFilter || coachChat.topicOf(t.topic) === topicFilter).map(coachChat.threadSummary) } };
-    const match = /^\/api\/academy\/coach\/threads(?:\/([A-Za-z0-9_-]{1,80}))?(?:\/(messages))?$/.exec(pathname);
+    const match = /^\/api\/academy\/coach\/threads(?:\/([A-Za-z0-9_-]{1,80}))?(?:\/(messages|draft|draft\/restore))?$/.exec(pathname);
     if (!match) fail(404, 'ACADEMY_NOT_FOUND', 'That coach action is not available.');
     const [, threadId, sub] = match;
     const find = () => { const thread = threads().find(t => t.id === threadId); if (!thread) fail(404, 'COACH_THREAD_NOT_FOUND', 'That conversation was not found.'); return thread; };
     if (threadId && !sub && method === 'GET') return { status: 200, body: { thread: publicThread(find()) } };
     if (threadId && !sub && method === 'DELETE') { find(); setState({ ...getState(), coachThreads: threads().filter(t => t.id !== threadId) }); await persist(); return { status: 200, body: { deleted: true, threads: threads().map(coachChat.threadSummary) } }; }
-    if (method !== 'POST') fail(405, 'ACADEMY_METHOD_NOT_ALLOWED', 'That coach action is not available.');
+    // The learner's own edits to the working draft, and restoring an earlier version.
+    if (threadId && sub === 'draft' && method === 'PUT') {
+      return locked('coach-chat', threadId, async () => {
+        try {
+          const updated = coachChat.setDraft(find(), { text: body?.text, title: body?.title, kind: body?.kind, source: 'user' }, timestamp());
+          setState(coachChat.storeThread(getState(), updated)); await persist();
+          return { status: 200, body: { thread: publicThread(updated) } };
+        } catch (error) { if (error instanceof coachChat.CoachChatError) fail(error.status, error.code, error.message); throw error; }
+      });
+    }
+    if (threadId && sub === 'draft/restore' && method === 'POST') {
+      return locked('coach-chat', threadId, async () => {
+        const thread = find(), version = (thread.draft?.versions || []).find(v => v.id === body?.versionId);
+        if (!version) fail(404, 'COACH_VERSION_NOT_FOUND', 'That earlier version was not found.');
+        const updated = coachChat.setDraft(thread, { text: version.text, source: 'restore', note: 'Restored an earlier version' }, timestamp());
+        setState(coachChat.storeThread(getState(), updated)); await persist();
+        return { status: 200, body: { thread: publicThread(updated) } };
+      });
+    }
+    if (method !== 'POST' || sub === 'draft' || sub === 'draft/restore') fail(405, 'ACADEMY_METHOD_NOT_ALLOWED', 'That coach action is not available.');
     const requestId = operationId(body);
     try {
       const learnerText = coachChat.learnerMessage(body);
@@ -229,7 +254,13 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
           if (prior) return { status: 200, body: { thread: publicThread(prior), threads: threads().map(coachChat.threadSummary) } };
           const attachments = coachChat.attachmentsFrom(body, library.libraryOf(getState()), documents.documentsOf(getState()));
           const market = MARKETS.includes(body.market) ? body.market : getState().academyLearning?.onboarding?.market || 'b2b';
-          return coachReply(coachChat.newThread({ market, attachments, firstMessage: learnerText, now: timestamp(), topic: body.topic }), learnerText, requestId);
+          let fresh = coachChat.newThread({ market, attachments, firstMessage: learnerText, now: timestamp(), topic: body.topic });
+          // A document workspace starts from the attached document, or an empty draft of the chosen kind.
+          if (fresh.topic === 'work') {
+            const doc = attachments.documentId && documents.documentsOf(getState()).find(d => d.id === attachments.documentId);
+            fresh = coachChat.setDraft(fresh, { text: doc ? doc.text.slice(0, coachChat.COACH_LIMITS.draftChars) : '', title: doc ? doc.title : body.title, kind: doc ? doc.kind : body.kind, source: doc ? 'upload' : 'user' }, timestamp());
+          }
+          return coachReply(fresh, learnerText, requestId);
         });
       }
       if (threadId && sub === 'messages') {

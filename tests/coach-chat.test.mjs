@@ -38,7 +38,7 @@ test('coach instructions set a role, honest boundaries and treat attached data a
 
 test('messages, attachments and history are validated and bounded', () => {
   assert.throws(() => coach.learnerMessage({ message: '   ' }), /Type a message/);
-  assert.throws(() => coach.learnerMessage({ message: 'x'.repeat(2001) }), /2,000 characters/);
+  assert.throws(() => coach.learnerMessage({ message: 'x'.repeat(4001) }), /4,000 characters/);
   assert.equal(coach.learnerMessage({ message: ' Hi\u0007 ' }), 'Hi');
   assert.throws(() => coach.attachmentsFrom({ objectionId: 'missing' }, createAcademyLibrary()), /not found/);
   const long = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: 'y'.repeat(1500) }));

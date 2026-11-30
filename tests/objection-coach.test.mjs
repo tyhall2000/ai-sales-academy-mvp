@@ -89,3 +89,12 @@ test('the AI coach is the first Objections sub-tab with its own page, and object
   assert.match(learning, /action\('Call','objection-practice',r\.id,true,'data-voice="true"'\)/);
   assert.match(learning, /action\('Text','objection-practice',r\.id,false,'data-voice="false"'\)/);
 });
+
+test('the Offers & scripts coach page loads the document workspace after the shared chat helpers', async () => {
+  const html = await fs.readFile(new URL('../public/academy.html', import.meta.url), 'utf8');
+  assert(html.indexOf('/coach-chat.js') < html.indexOf('/doc-workspace.js'), 'helpers load first');
+  assert.match(html, /<section id="workcoach-view"[\s\S]*id="wc-chat-panel"/);
+  const script = await fs.readFile(new URL('../public/doc-workspace.js', import.meta.url), 'utf8');
+  assert.match(script, /h\(m\.text\)/, 'learner messages are escaped');
+  assert.match(script, /kit\.format\(m\.text\)/, 'coach replies go through the escaping formatter');
+});
