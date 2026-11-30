@@ -222,9 +222,9 @@ Status: designed, not built. Token usage is already recorded on each coach reply
 
 | Provider | Model | Price per 1M tokens (input / cached input / output) | Picker label |
 |---|---|---|---|
-| Gemini | `gemini-4-carbon` (most capable) | $2 / $0.10 / $10, **then $4 / $0.20 / $20 from 1 Dec 2026** | uses about 5× more |
+| Gemini | `gemini-4-carbon` (most capable) | $2 / $0.10 / $10, **then $4 / $0.20 / $20 from 1 Dec 2026** | about 3× more now, about 5× more from 1 Dec |
 | Gemini | `gemini-4-neon` | $3 / $0.15 / $15 | uses about 4× more |
-| Gemini | `gemini-4-argon` | $2 / $0.10 / $10, **then $4 / $0.20 / $20 from 1 Dec 2026** | uses about 5× more |
+| Gemini | `gemini-4-argon` | $2 / $0.10 / $10, **then $4 / $0.20 / $20 from 1 Dec 2026** | about 3× more now, about 5× more from 1 Dec |
 | Gemini | `gemini-4-hydrogen` | $1.50 / $0.075 / $7.50 | uses about 2× more |
 | Gemini | `gemini-3.8-flash` (recommended coach default) | $0.75 / $0.075 / $3.75, **then $1.50 / $0.15 / $7.50 from 1 Jan 2027** | standard |
 | Gemini | `gemini-3.6-flash` | same as 3.8 Flash | standard |
@@ -235,7 +235,7 @@ Status: designed, not built. Token usage is already recorded on each coach reply
 | OpenAI | `gpt-6.2-sol` (balanced) | $2 / $0.10 / $10 | uses about 3× more |
 | OpenAI | `gpt-6.1-sol` | $2 / $0.10 / $10 | uses about 3× more |
 | OpenAI | `gpt-6-sol` (current coach default) | $2 / $0.20 / $10 | uses about 3× more |
-| OpenAI | `gpt-6.1-terra` (fast) | $1 / $0.05 / $5 | uses about 1–2× more |
+| OpenAI | `gpt-6.1-terra` (fast) | $1 / $0.05 / $5 | standard (about 1.3×) |
 | OpenAI | `gpt-6-luna` (lowest cost) | $0.10 / $0.01 / $0.50 | uses less |
 
 "Picker label" compares a typical coach reply with Gemini 3.8 Flash at today's prices. The worked examples above use today's prices. From 1 January 2027, Gemini 3.8 Flash doubles in price, so the default coach will use about twice as many seconds per reply. That makes the $0.08-per-minute figure worth reviewing before launch.
