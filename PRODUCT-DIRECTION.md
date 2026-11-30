@@ -84,10 +84,65 @@ Each +100-minute upgrade at $30 costs $8–$12 to deliver.
 5. **Custom voices.** Only verified voices with documented consent. Never clone a real person's voice without that person's recorded permission.
 6. **The website.** The public FAQ currently says final plans and pricing have not been announced. Keep it that way until billing actually works.
 
+## Decisions (30 November 2026)
+
+- **How a minute is counted:** connected voice time, metered **per second** with no rounding per call.
+- **Running out of minutes mid-cycle:** practice stops. The app then:
+  - prompts the workspace's billing approver to buy overage;
+  - tells learners that more minutes need the approver's OK.
+
+  Email delivery is still off, so the prompt is in-app until a sender domain is verified.
+- **Who approves purchases:** each business decides. A workspace setting names the billing approver. It defaults to the team owner, who can assign it to another member.
+- **Payment provider:** Stripe or Whop. Recommendation: **Stripe** (see the comparison below).
+- **Free trial:** wanted, but not yet decided. The cost estimate is below.
+- **Text practice:** count it against minutes only if it costs money. It does cost money, though little, so it should count. The proposal is below.
+
+## Text practice cost (estimated 30 November 2026)
+
+Measured from the app's real prompts, a typical 8-reply text practice uses about **13,700 input and 2,000 output tokens**, including the feedback. The hard cap of 12 replies uses about 25,000 input tokens. Reasoning models may bill extra hidden "thinking" output tokens on top of this.
+
+| Model (published price per 1M tokens, input / output) | Cost per text practice |
+|---|---:|
+| OpenAI `gpt-6-sol`: $2 / $10 (third-party listings; confirm on OpenAI's pricing page) | about $0.05, up to about $0.12 with 12 replies or reasoning tokens |
+| Google Gemini 3.8 Flash: $0.75 / $3.75 (reported introductory price) | about $0.02 |
+| Google Gemini 3.5 Flash-Lite: $0.30 / $2.50 | about $0.01 |
+
+**Proposal:**
+- One text practice, including its feedback, counts as **1 minute** of allowance. At the $0.08 planning rate that covers `gpt-6-sol` with room for retries.
+- The AI tools (SOPs, scripts, call plans, offer and objection help) use the same rule, at 1 minute per generated draft or review.
+
+The alternative is a separate daily cap on text use, so voice minutes aren't touched.
+
+## Voice cost check
+
+- OpenAI `gpt-live-1.1` is billed by duration: $0.05 per active minute, per second. Some reports mention $0.02 per minute on standby for WebRTC sessions. The backend reasoning and post-call review are billed separately as tokens.
+- A 15-minute call is about $0.75 of voice plus about $0.05 for the review, which is roughly $0.053 per minute. That is below the $0.08 base estimate.
+- Gemini Live prices for `gemini-3.8-live` are inconsistent across third-party sources. Confirm them on Google's pricing page.
+- One report says the Gemini 3.1 Flash Live Preview and 2.5 native-audio preview models shut down on 17 November 2026. Both are still listed as options in `live.mjs` and should be checked.
+
+## Free trial cost
+
+At $0.08 / $0.12 per minute:
+- **20 voice minutes plus 5 text practices** (25 minutes in all) costs about **$2.00 / $3.00** per trial account.
+- **30 minutes in all** costs about **$2.40 / $3.60**.
+
+At a 10% trial-to-paid rate, the trial cost per paying customer is about $20–$36, against a first payment of $59–$69. Requiring a card up front at sign-up (a Stripe-supported trial) and verified Google sign-in limits abuse.
+
+## Stripe or Whop
+
+| | Stripe | Whop |
+|---|---|---|
+| Card fees (as reported) | 2.9% + 30¢; Stripe Billing adds a separate fee on billing volume (confirm the current rate) | about 2.7% + 30¢ headline, plus payout, FX and instant-payout fees |
+| Per-seat team plans, mid-cycle upgrades, renewal-dated changes | Built in (subscription quantity, proration controls, customer portal) | Oriented to creator memberships and digital products |
+| Per-second metered usage and overage | Built in (usage meters and events) | Limited |
+| B2B invoices, tax and enterprise quotes | Built in (Stripe Tax and Invoicing are paid add-ons) | Limited |
+
+**Recommendation:** Stripe, because per-seat Team pricing, pooled metered minutes, upgrades that keep the renewal date, and overage purchases are exactly what Stripe Billing is built for. On a $59 seat, card fees are about $2.01, plus the Billing fee.
+
+Both providers' fees come from third-party and vendor pages. Confirm on [Stripe's pricing page](https://stripe.com/pricing) and [Whop's fee docs](https://docs.whop.com/fees.md) before launch.
+
 ## Open decisions
 
-- Does text practice use the minute allowance, or only connected voice time?
-- Is there a free trial or a free tier?
-- How is a "connected minute" counted: from when the buyer answers until hang-up, rounded per call or per second?
-- When a team's pool runs out mid-cycle, does practice stop, or is there an overage price?
-- Which payment provider, and who is the billing admin on a Team: the owner only, or a separate role?
+- Free trial: length and allowance (for example, 7 days and 25 minutes), and whether a card is required up front.
+- Text and tool use: confirm the "1 minute each" rule, or choose a separate daily cap.
+- Overage price, for example a 100-minute pack per workspace at the $30 upgrade rate.
