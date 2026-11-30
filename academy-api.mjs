@@ -203,9 +203,9 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
       ? coachChat.workCoachInstructions({ market: thread.market, attachments: thread.attachments || {}, library: saved, documents: documents.documentsOf(state), draft: thread.draft, referenceContext: notes })
       : coachChat.coachInstructions({ market: thread.market, attachments: thread.attachments || {}, library: saved, referenceContext: notes });
     const messages = coachChat.historyWindow([...thread.messages, { role: 'user', text: learnerText }]);
-    const answer = await chatProvider({ instructions, messages });
+    const answer = await chatProvider({ instructions, messages, engine: getState().aiPreferences?.coachEngine });
     const current = coachChat.threadsOf(getState()).find(t => t.id === thread.id) || thread;
-    let result = coachChat.appendExchange(getState(), current, { learnerText, reply: answer.text, provider: answer.provider, model: answer.model, usage: answer.usage, requestId, now: timestamp() });
+    let result = coachChat.appendExchange(getState(), current, { learnerText, reply: answer.text, provider: answer.provider, model: answer.model, usage: answer.usage, seconds: answer.seconds, requestId, now: timestamp() });
     // In the document workspace a complete revised version replaces the working draft; the previous draft stays restorable.
     const revised = topic === 'work' ? coachChat.revisedVersion(answer.text) : null;
     if (revised) {

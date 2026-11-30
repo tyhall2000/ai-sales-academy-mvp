@@ -171,7 +171,7 @@ One rule covers every AI feature and every engine (Gemini, OpenAI, Claude, and o
 
 In other words, every 1¢ of AI cost uses 7.5 seconds of allowance.
 
-**4. Round once per action.** Add up every request in one action and round up to the next whole second, with a minimum of 1 second. An action is one chat reply, one complete text practice including its feedback, one document review or rewrite, or one quick-generator draft. Never round each request separately.
+**4. Round only the monthly total.** Store the exact cost of every call and round only the month's total, up to a whole second. This replaces the earlier per-action rounding, which could overcharge many small replies.
 
 **5. Voice is simpler.** A connected call is charged second for second (1 second of call = 1 second of allowance). The $0.08 per minute already covers the voice engine plus the post-call review.
 
@@ -215,6 +215,25 @@ Status: designed, not built. Token usage is already recorded on each coach reply
 - the usage ledger (a database change that needs Ty's approval);
 - the per-action rounding and charging;
 - the usage display.
+
+## Pricing fairness rules (agreed 30 November 2026)
+
+- **Text and coaching** are charged by actual token cost converted to allowance (cost × 750 seconds). **Users see seconds and minutes, never tokens.**
+- **No rounding per action.** The exact cost of every AI call is stored, and only the monthly total is rounded, up to a whole second. Per-action notes show tenths ("used 0.8 sec"), so frequent small replies are never rounded up.
+- **Voice** is charged second for second, so "200 minutes" means 200 minutes of talking. **Premium voice engines that cost more than $0.08 per minute** (for example ElevenLabs) must show a multiplier before use, such as "Premium voice uses 1.5 minutes per minute".
+- **The margin comes from the plan price, not the conversion rate:** about $0.35 of revenue per allowance minute on the $69 / 200-minute plan, against $0.08 of AI cost. The per-token rate is never marked up quietly.
+- **Monthly check against invoices.** Each month, compare the AI providers' invoices (Google, OpenAI, and later Anthropic) with the allowance deducted (total seconds × $0.08 ÷ 60).
+  - Costs we absorb on purpose include failed answers that weren't charged, PDF reading and price rises.
+  - If absorbed costs stay under about 5–10%, leave the rate alone.
+  - If they grow, change the $0.08 rate openly, with notice, for future usage only.
+- **So nobody is blindsided:**
+  - model picker labels (*uses less*, *standard*, *uses about N× more*);
+  - a one-time confirmation when switching to a pricier model;
+  - an estimate before big jobs;
+  - the exact seconds after each reply;
+  - a usage meter with alerts at 50%, 80% and 100% (once plan allowances exist);
+  - a breakdown by voice, text and model;
+  - team controls over which models are allowed, and per-person caps (still to build).
 
 ## Engine catalog (checked 30 November 2026)
 

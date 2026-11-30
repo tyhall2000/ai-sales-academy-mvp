@@ -582,3 +582,40 @@ Retail is the first practice track beyond sales calls. It covers sales associate
   - a Claude prompt being created;
   - the objection coach's + menu: practice type, attaching an objection, closing on an outside click.
 - **Not verified:** opening a downloaded .docx in Microsoft Word itself (a generated file reads back correctly in tests), the browser print dialog, and real AI quality.
+
+## Model picker and usage meter (30 November 2026, branch `tool-studio`)
+
+- **Pricing rules** are recorded in `PRODUCT-DIRECTION.md` under "Pricing fairness rules":
+  - users see seconds and minutes, never tokens;
+  - only the monthly total is rounded;
+  - voice is second for second, and premium voices must show a multiplier;
+  - the margin comes from the plan price;
+  - provider invoices are checked against deducted minutes every month.
+- **Metering** (`usage-meter.mjs`):
+  - every Gemini call that goes through `providerCall` (practice, feedback, tools, PDF reading) and every coach reply is recorded at its exact cost: tokens × the catalog price, with cached input at the cached rate and thinking tokens as output;
+  - live calls are recorded second for second when they end;
+  - the record lives in the workspace's `usageLedger`, the current month plus two earlier ones (no database change);
+  - a model without a listed price is flagged as unpriced, not guessed;
+  - `provider.mjs` now reads Gemini's cached and thinking token counts.
+- **Model picker:**
+  - `GET` and `PUT /api/academy/engines` list the catalog with availability (a provider counts as available only when its key is set), labels, and typical, full-rewrite and maximum seconds, and save the person's choice in `aiPreferences.coachEngine`;
+  - both coaches use the chosen model when it's available, otherwise the owner's coaching model, then the default;
+  - `public/model-picker.js` adds a chip beside each coach's message box. It opens a popover grouped by provider; providers without a key show as "not set up on this site yet";
+  - switching to a model that uses more than 1.5× as much asks for confirmation first.
+- **Transparency:**
+  - each coach reply shows "Used N sec · model";
+  - the document workspace shows the full-rewrite estimate and maximum for the current model;
+  - a top-bar meter shows usage, or the minutes left once `ACADEMY_ALLOWANCE_MINUTES` is set;
+  - **Review → AI usage** shows the monthly total, voice against text, usage by feature and by model, recent activity, how minutes are counted, and 50, 80 and 100% alerts when an allowance exists.
+- **Tests:** `tests/usage-meter.test.mjs` (3) covers:
+  - exact metering with monthly-only rounding (8 small replies are not rounded up one by one);
+  - voice second for second;
+  - alerts and month boundaries;
+  - unpriced models;
+  - the picker routes, the coach using the chosen model, and the seconds on the reply matching the hand calculation.
+- **Checked on the canned-AI test copy:** the picker labels, OpenAI shown as not set up, the switch confirmation, seconds on a reply, the top-bar meter, the usage page, and the SOP workspace estimate.
+- **Not built yet:**
+  - team-admin allowlists and per-person caps;
+  - plan allowances (no billing yet);
+  - metering for the direct transcription, speech-synthesis and call-import calls;
+  - the monthly invoice comparison itself, which is a manual step for now.

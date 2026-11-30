@@ -7,6 +7,8 @@ import * as learning from './learning.mjs';
 import * as tracks from './practice-tracks.mjs';
 import { callGemini, DEFAULT_MODEL, SUPPORTED_MODELS, ProviderError, validateModel } from './provider.mjs';
 import { callOpenAI, OPENAI_COACH_DEFAULT_MODEL, validOpenAiModel } from './openai-provider.mjs';
+import { ENGINES, engineById, usageLabel, usageCost, allowanceSeconds } from './ai-engines.mjs';
+import { recordTextUsage, recordVoiceUsage, usageSummary } from './usage-meter.mjs';
 import { buildToolRequest, validateDocument, createWorkspace, workspaceGuidance, ToolValidationError } from './tools.mjs';
 import { VOICE_CONFIG, CALL_IMPORT_CONFIG, transcribeAudio, transcribeCallAudio, validateCallAudio, synthesizeSpeech, VoiceError } from './voice.mjs';
 import { LIVE_CONFIG, createLiveManager, LiveError, serverOrigins } from './live.mjs';
@@ -208,6 +210,7 @@ export async function createAppServer({
   envKey = process.env.GEMINI_API_KEY || '',
   openAiCoachKey = process.env.OPENAI_COACH_API_KEY || '',
   openAiCoachModel = process.env.OPENAI_COACH_MODEL || '',
+  monthlyAllowanceMinutes = Number(process.env.ACADEMY_ALLOWANCE_MINUTES) || null,
   envModel = process.env.GEMINI_MODEL || '',
   envCoachingModel,
   envToolsModel,
@@ -333,7 +336,10 @@ export async function createAppServer({
 
   async function providerCall(options, task = 'practice', teamId) {
     const admitted = await reserveProviderRequest('text', { task, teamId });
-    return callGemini({ ...options, apiKey: key(), model: modelFor(task, admitted?.policy), fetchImpl });
+    const result = await callGemini({ ...options, apiKey: key(), model: modelFor(task, admitted?.policy), fetchImpl });
+    // Meter the exact cost of this call (tokens × the model's price, converted into allowance seconds).
+    recordTextUsage(state, { feature: options.feature || task, engine: result.model, usage: result.usage, at: now() });
+    return result;
   }
 
   // The objection coach chat may use its own OpenAI key, kept separate from the Gemini practice and voice key.
@@ -341,15 +347,33 @@ export async function createAppServer({
   // Without an OpenAI key, the coach uses a stronger Gemini model than practice replies (owner coaching model if set,
   // otherwise Gemini 3.8 Flash) and room for complete documents. Flash-Lite answers were too shallow for document work.
   const COACH_GEMINI_DEFAULT = 'gemini-3.8-flash';
-  const coachCall = openAiCoachKey ? async ({ instructions, messages }) => {
-    await reserveProviderRequest('text', { task: 'tools' });
-    return callOpenAI({ apiKey: openAiCoachKey, model: validOpenAiModel(openAiCoachModel) ? openAiCoachModel : OPENAI_COACH_DEFAULT_MODEL, instructions, messages, maxOutputTokens: 8000, fetchImpl, timeoutMs: 90000 });
-  } : async ({ instructions, messages }) => {
+  // Which providers have a key, and the coach model used when the person hasn't picked one.
+  const providersReady = () => ({ gemini: Boolean(key()), openai: Boolean(openAiCoachKey) });
+  const defaultCoachEngine = () => openAiCoachKey ? (validOpenAiModel(openAiCoachModel) ? openAiCoachModel : OPENAI_COACH_DEFAULT_MODEL) : (validateModel(envCoachingModel) ? envCoachingModel : COACH_GEMINI_DEFAULT);
+  const engineReady = (id) => { const engine = engineById(id); return Boolean(engine && providersReady()[engine.provider] && (engine.provider === 'openai' ? validOpenAiModel(id) : validateModel(id))); };
+  const coachCall = async ({ instructions, messages, engine: preferred }) => {
     const admitted = await reserveProviderRequest('text', { task: 'tools' });
-    const chosen = [admitted?.policy?.coachingModel, envCoachingModel].find((model) => validateModel(model)) || COACH_GEMINI_DEFAULT;
-    const result = await callGemini({ system: instructions, messages, maxOutputTokens: 8192, temperature: 0.6, apiKey: key(), model: chosen, fetchImpl, timeoutMs: 90000 });
-    return { text: result.text, usage: result.usage, model: result.model, provider: 'gemini' };
+    // The person's chosen model when it is set up; otherwise the owner's coaching model, then the default.
+    const chosen = engineReady(preferred) ? preferred : [admitted?.policy?.coachingModel].find((model) => validateModel(model)) || defaultCoachEngine();
+    let result;
+    if (engineById(chosen)?.provider === 'openai') result = { ...(await callOpenAI({ apiKey: openAiCoachKey, model: chosen, instructions, messages, maxOutputTokens: 8000, fetchImpl, timeoutMs: 90000 })), provider: 'openai' };
+    else { const reply = await callGemini({ system: instructions, messages, maxOutputTokens: 8192, temperature: 0.6, apiKey: key(), model: chosen, fetchImpl, timeoutMs: 90000 }); result = { text: reply.text, usage: reply.usage, model: reply.model, provider: 'gemini' }; }
+    const metered = recordTextUsage(state, { feature: 'coach', engine: result.model, usage: result.usage, at: now() });
+    return { ...result, seconds: metered.seconds };
   };
+
+  /** Models a person can pick for the AI coaches, with plain usage labels and typical seconds per reply. */
+  function engineList() {
+    const today = now(), current = engineReady(state.aiPreferences?.coachEngine) ? state.aiPreferences.coachEngine : defaultCoachEngine();
+    const typical = (id, usage) => { const cost = usageCost(id, usage, today); return cost == null ? null : allowanceSeconds(cost); };
+    return {
+      current, defaultEngine: defaultCoachEngine(), chosenByUser: Boolean(state.aiPreferences?.coachEngine && engineReady(state.aiPreferences.coachEngine)),
+      engines: ENGINES.map((engine) => ({
+        id: engine.id, provider: engine.provider, name: engine.name, note: engine.note, available: engineReady(engine.id), label: usageLabel(engine.id, today),
+        typicalReplySeconds: typical(engine.id, { inputTokens: 6000, outputTokens: 1500 }), fullRewriteSeconds: typical(engine.id, { inputTokens: 10000, outputTokens: 4000 }), maxReplySeconds: typical(engine.id, { inputTokens: 24000, outputTokens: 8192 }),
+      })),
+    };
+  }
 
   function publicTool(tool) {
     const result = clone(tool);
@@ -540,6 +564,17 @@ export async function createAppServer({
           const admitted = await reserveProviderRequest('text', { task: 'tools', teamId });
           return json(200, await transcribeCallAudio({ apiKey: key(), model: modelFor('tools', admitted?.policy), audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs: body.durationMs, permissionConfirmed: body.permissionConfirmed, fetchImpl }));
         }
+        // Model picker and usage meter.
+        if (pathname === '/api/academy/engines' && req.method === 'GET') return json(200, engineList());
+        if (pathname === '/api/academy/engines' && req.method === 'PUT') {
+          const body = await bodyJson(req);
+          const choice = body?.engineId === null || body?.engineId === '' ? null : body?.engineId;
+          if (choice !== null && !engineReady(choice)) throw new HttpError(400, 'ENGINE_UNAVAILABLE', 'That AI model is not set up on this site yet.');
+          state.aiPreferences = { ...(state.aiPreferences || {}), coachEngine: choice };
+          await persist();
+          return json(200, engineList());
+        }
+        if (pathname === '/api/academy/usage' && req.method === 'GET') return json(200, { usage: usageSummary(state, { now: now(), allowanceMinutes: monthlyAllowanceMinutes }) });
         if (pathname === '/api/academy' || pathname.startsWith('/api/academy/')) {
           const result = await academyApi.handle({ pathname, method: req.method, body: req.method === 'GET' ? {} : await bodyJson(req, pathname === '/api/academy/documents' ? 4 * 1024 * 1024 + 8192 : 100 * 1024), query: parsed.searchParams });
           return json(result.status, result.body);
@@ -879,7 +914,10 @@ export async function createAppServer({
     onEnd: async (sessionId, metadata) => {
       const session = state.sessions.find((item) => item.id === sessionId);
       if (!session) return;
-      session.liveCall = { ...session.liveCall, ...metadata, active: false };
+      const startedAt = Date.parse(session.liveCall?.startedAt || ''), endedAt = Date.parse(metadata?.endedAt || '') || Date.now();
+      // Voice counts second for second.
+      if (Number.isFinite(startedAt) && !session.liveCall?.metered) recordVoiceUsage(state, { seconds: (endedAt - startedAt) / 1000, engine: session.liveCall?.model || 'voice', at: new Date(endedAt).toISOString() });
+      session.liveCall = { ...session.liveCall, ...metadata, active: false, metered: true };
       session.updatedAt = now();
       await persist();
       if (onLiveEnded) await onLiveEnded(sessionId, metadata);

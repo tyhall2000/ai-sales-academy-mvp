@@ -33,6 +33,7 @@
     { path: '/review/history', group: 'review', title: 'Call history', view: 'history' },
     { path: '/review/bookmarks', group: 'review', title: 'Saved moments', view: 'learning', section: 'feedback' },
     { path: '/review/progress', group: 'review', title: 'Progress', view: 'learning', section: 'progress' },
+    { path: '/review/usage', group: 'review', title: 'AI usage', view: 'usage' },
     { path: '/learn/plan', group: 'review', title: 'Practice focus', view: 'plan' },
     { path: '/learn/profile', group: 'review', title: 'Preferences', view: 'learning', section: 'profile' },
     { path: '/review/call', group: 'review', title: 'Call review', view: 'feedback', contextual: true },
@@ -136,6 +137,7 @@
       } else if (route.view === 'today') { renderToday(); core.showView('today'); }
       else if (route.view === 'home') { window.AcademyHome?.render(); core.showView('home'); }
       else if (route.view === 'coach') core.showView('coach');
+      else if (route.view === 'usage') { window.AcademyUsage?.render(); core.showView('usage'); }
       else core.showView('setup');
       updateNavigation(route); if (writeHash) setHash(route.path, replace); else if (window.location.hash !== `#${route.path}` && !scenarioAnchor) setHash(route.path, true);
       if (scenarioAnchor) $('scenario-form')?.scrollIntoView();
@@ -187,7 +189,7 @@
     if (path) apply(path, { writeHash: false }).catch(err => core.notice(err.message, true));
     else if (path === false) { if (core.getState().view === 'session' && core.getState().session && !core.getState().session.assessment) { const route = routes.get('/practice/call'); updateNavigation(route); setHash(route.path, true); } else apply('/practice/scenarios', { replace: true }); }
   });
-  core.addViews({ today: 'Today', coach: 'AI coach' });
+  core.addViews({ today: 'Today', coach: 'AI coach', usage: 'AI usage' });
   window.AcademyNavigation = Object.freeze({ onBootstrap, onViewChange: reflectView, onSubsectionChange, onEnvelope: () => { if (ready && core.getState().view === 'today') renderToday(); if (ready && core.getState().view === 'home') window.AcademyHome?.render(); }, navigate: path => apply(path), isApplying: () => applying });
   if (core.getState().booted) onBootstrap();
 })();

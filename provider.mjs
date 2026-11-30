@@ -175,5 +175,8 @@ function safeUsage(usage = {}) {
     inputTokens: Number.isFinite(usage.promptTokenCount) ? usage.promptTokenCount : 0,
     outputTokens: Number.isFinite(usage.candidatesTokenCount) ? usage.candidatesTokenCount : 0,
     totalTokens: Number.isFinite(usage.totalTokenCount) ? usage.totalTokenCount : 0,
+    // Cached input is billed at the cheaper cached rate; "thinking" tokens are billed as output.
+    cachedInputTokens: Number.isFinite(usage.cachedContentTokenCount) ? usage.cachedContentTokenCount : 0,
+    reasoningTokens: Number.isFinite(usage.thoughtsTokenCount) ? usage.thoughtsTokenCount : 0,
   };
 }

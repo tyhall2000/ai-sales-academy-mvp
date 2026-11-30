@@ -90,7 +90,7 @@
         model.thread = result.thread; model.threads = list(result.threads).filter((t) => t.topic === topic); model.pendingFirst = null;
       });
       if (model.thread) model.thread.messages = model.thread.messages.filter((m) => m.id !== 'pending');
-      if (model.error) { model.draft = message; model.pendingFirst = null; }
+      if (model.error) { model.draft = message; model.pendingFirst = null; } else window.dispatchEvent(new Event('academy-usage-changed'));
       render(); focusComposer();
     }
     async function copy(messageId) {
@@ -192,7 +192,8 @@
       if (config.attachObjection && model.thread?.attachments?.objectionId && canAuthor()) actions.push(`<button type="button" class="text-button" data-cc="save-approach" data-id="${h(m.id)}"${model.saved[m.id] ? ' disabled' : ''}>${model.saved[m.id] || 'Save as a response approach'}</button>`);
       if (config.documents) actions.push(`<button type="button" class="text-button" data-cc="save-document" data-id="${h(m.id)}"${model.saved[m.id] ? ' disabled' : ''}>${model.saved[m.id] || (revisedText(m.text) ? 'Save revised version to Your documents' : 'Save to Your documents')}</button>`);
       if (config.roleplay) actions.push(`<button type="button" class="text-button" data-cc="roleplay" data-id="${h(m.id)}">Practise in role-play</button>`);
-      return `<div class="cc-msg-actions">${actions.join('')}</div>`;
+      const used = Number.isFinite(m.seconds) ? `<span class="cc-used" title="Text is charged by the AI it actually uses: $0.08 of AI = 1 minute">Used ${m.seconds < 1 ? 'under 1' : m.seconds} sec${m.model ? ` · ${h(window.AcademyModelPicker?.nameOf(m.model) || m.model)}` : ''}</span>` : '';
+      return `<div class="cc-msg-actions">${actions.join('')}${used}</div>`;
     }
     function messagesHTML(thread) {
       const messages = [...list(thread?.messages), ...(model.pendingFirst && !thread ? [model.pendingFirst] : [])];
@@ -217,7 +218,7 @@
           <div class="oc-log cc-log" role="log" aria-live="polite" aria-label="Conversation with the coach">${thread || model.pendingFirst ? messagesHTML(thread) : newChatSetup()}${model.busy ? '<p class="oc-typing">Working…</p>' : ''}</div>
           ${model.notice ? `<p class="cc-notice" role="status">${h(model.notice)}</p>` : ''}
           ${model.error ? `<p class="inline-error" role="alert">${h(model.error)}${/key|connect/i.test(model.error) ? ' <button type="button" class="text-button" data-cc="connect">Connect AI</button>' : ''}</p>` : ''}
-          <form class="cc-composer cc-composer-pro" data-cc-form="send">${thread ? '' : `<div class="cc-ctx">${config.attachObjection || list(library().offers).length ? `<span class="cc-menu-wrap"><button type="button" class="cc-plus" data-cc="menu" aria-haspopup="menu" aria-expanded="${Boolean(model.menuOpen)}" aria-label="Add context">+</button>${contextMenu()}</span>` : ''}${contextChips()}</div>`}<label class="sr-only" for="${id('input')}">Message the coach</label><textarea id="${id('input')}" rows="2" maxlength="4000" placeholder="${h(thread ? config.followUpPlaceholder : config.placeholder)}"${model.busy ? ' disabled' : ''}>${h(model.draft)}</textarea><div class="cc-composer-row"><span class="cc-hint">Enter sends · Shift+Enter for a new line · uses the site’s AI and counts toward today’s AI limit</span><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button></div></form>
+          <form class="cc-composer cc-composer-pro" data-cc-form="send">${thread ? '' : `<div class="cc-ctx">${config.attachObjection || list(library().offers).length ? `<span class="cc-menu-wrap"><button type="button" class="cc-plus" data-cc="menu" aria-haspopup="menu" aria-expanded="${Boolean(model.menuOpen)}" aria-label="Add context">+</button>${contextMenu()}</span>` : ''}${contextChips()}</div>`}<label class="sr-only" for="${id('input')}">Message the coach</label><textarea id="${id('input')}" rows="2" maxlength="4000" placeholder="${h(thread ? config.followUpPlaceholder : config.placeholder)}"${model.busy ? ' disabled' : ''}>${h(model.draft)}</textarea><div class="cc-composer-row">${window.AcademyModelPicker?.chipHTML() || ''}<span class="cc-hint">Enter sends · Shift+Enter for a new line</span><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button></div></form>
           <p class="cc-disclaimer">${h(config.disclaimer)}</p>
         </div></div>`;
       const log = panel.querySelector('.cc-log');
@@ -262,6 +263,7 @@
 
     document.addEventListener('click', (event) => { if (model.menuOpen && !event.composedPath().includes(panel)) { model.menuOpen = false; render(); } });
     panel.addEventListener('keydown', (event) => { if (event.key === 'Escape' && model.menuOpen) { model.menuOpen = false; render(); panel.querySelector('.cc-plus')?.focus(); } });
+    window.AcademyModelPicker?.onChange(() => { if (document.body.dataset.destination === destination) render(); });
     const sync = () => { if (document.body.dataset.destination === destination && !model.loaded) { render(); loadThreads(); } };
     new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['data-destination'] });
     sync();

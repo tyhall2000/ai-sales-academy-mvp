@@ -190,12 +190,12 @@ export function newThread({ market, attachments, firstMessage, now, topic }) {
 }
 
 /** Append a learner turn and the coach's reply; keep the newest threads and messages within limits. */
-export function appendExchange(state, thread, { learnerText, reply, provider, model, usage, requestId, now }) {
+export function appendExchange(state, thread, { learnerText, reply, provider, model, usage, seconds, requestId, now }) {
   const replyText = clean(reply, COACH_LIMITS.replyChars);
   if (!replyText) fail(502, 'COACH_EMPTY_REPLY', 'The coach returned an empty answer. Nothing was saved; try again.');
   const next = {
     ...thread,
-    messages: [...thread.messages, { id: randomUUID(), role: 'user', text: learnerText, at: now }, { id: randomUUID(), role: 'assistant', text: replyText, at: now, provider, model, usage }].slice(-COACH_LIMITS.messages),
+    messages: [...thread.messages, { id: randomUUID(), role: 'user', text: learnerText, at: now }, { id: randomUUID(), role: 'assistant', text: replyText, at: now, provider, model, usage, ...(Number.isFinite(seconds) ? { seconds: Math.round(seconds * 10) / 10 } : {}) }].slice(-COACH_LIMITS.messages),
     requestIds: [...(thread.requestIds || []), requestId].filter(Boolean).slice(-40),
     updatedAt: now,
   };

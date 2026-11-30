@@ -98,7 +98,7 @@
       if (draft()?.text && draft().text !== before && draft().source === 'ai') model.notice = 'The coach updated your draft. Earlier versions are in Version history.';
     });
     if (model.thread) model.thread.messages = model.thread.messages.filter((m) => m.id !== 'pending');
-    if (model.error) { model.input = text; model.pending = null; }
+    if (model.error) { model.input = text; model.pending = null; } else window.dispatchEvent(new Event('academy-usage-changed'));
     render(); document.getElementById('wc-input')?.focus();
   }
   async function openThread(threadId) {
@@ -150,7 +150,7 @@
     let body = kit.format(m.text);
     // The full revised document lives in the draft; keep the chat readable with a short card instead.
     body = body.replace(/<div class="cc-revision">[\s\S]*?<\/div>/, '<div class="wc-applied"><strong>Revised version applied to your draft →</strong><span>Open Version history to compare or restore the previous version.</span></div>');
-    return `<div class="oc-msg oc-coach cc-reply"><span class="oc-who">Coach${m.provider === 'openai' ? ' · OpenAI' : m.provider === 'gemini' ? ' · Gemini' : ''}</span><div class="cc-text">${body}</div><div class="cc-msg-actions"><button type="button" class="text-button" data-wc="copy-reply" data-id="${h(m.id)}">Copy</button></div></div>`;
+    return `<div class="oc-msg oc-coach cc-reply"><span class="oc-who">Coach${m.provider === 'openai' ? ' · OpenAI' : m.provider === 'gemini' ? ' · Gemini' : ''}</span><div class="cc-text">${body}</div><div class="cc-msg-actions"><button type="button" class="text-button" data-wc="copy-reply" data-id="${h(m.id)}">Copy</button>${Number.isFinite(m.seconds) ? `<span class="cc-used">Used ${m.seconds < 1 ? 'under 1' : m.seconds} sec${m.model ? ` · ${h(window.AcademyModelPicker?.nameOf(m.model) || m.model)}` : ''}</span>` : ''}</div></div>`;
   }
   function messages() {
     const all = [...list(model.thread?.messages), ...(model.pending && !model.thread ? [model.pending] : [])];
@@ -185,6 +185,7 @@
     return `<section class="wc-canvas" aria-label="Working draft">
       <div class="wc-canvas-head"><input id="wc-draft-title" class="wc-title" maxlength="120" value="${h(d.title)}" aria-label="Draft title"><span class="ws-badge">${h(KINDS[d.kind] || 'Document')}</span><span id="wc-save-state" class="wc-save" role="status">${h(model.saveState)}</span></div>
       <div class="wc-actions" role="group" aria-label="Ask the coach">${actions.map((a, i) => `<button type="button" class="oc-chip" data-wc="action" data-index="${i}"${model.busy ? ' disabled' : ''}>${h(a.label)}</button>`).join('')}<button type="button" class="oc-chip wc-selection" data-wc="improve-selection" disabled title="Select part of the draft first">Improve selected text</button></div>
+      <p class="wc-estimate">${h(window.AcademyModelPicker?.estimateText() || '')}</p>
       <label class="sr-only" for="wc-draft">Working draft</label>
       <textarea id="wc-draft" class="wc-draft" spellcheck="true" maxlength="16000" placeholder="Your draft appears here. Ask the coach to write it, or type and paste here directly.">${h(d.text)}</textarea>
       <div class="wc-canvas-foot"><span class="cc-hint">${words.toLocaleString()} words · your edits save automatically and the coach always sees the latest version</span>
@@ -201,7 +202,7 @@
         ${active ? `<div class="oc-log cc-log wc-log" role="log" aria-live="polite" aria-label="Conversation with the coach">${messages()}${model.busy ? '<p class="oc-typing">The coach is working on it… thorough reviews and full rewrites can take up to a minute.</p>' : ''}</div>` : `${startScreen()}${model.busy ? '<p class="oc-typing">Working… a full review can take up to a minute.</p>' : ''}`}
         ${model.notice ? `<p class="cc-notice" role="status">${h(model.notice)}</p>` : ''}
         ${model.error ? `<p class="inline-error" role="alert">${h(model.error)}${/key|connect/i.test(model.error) ? ' <button type="button" class="text-button" data-wc="connect">Connect AI</button>' : ''}</p>` : ''}
-        <form class="cc-composer" data-wc-form="send"><label class="sr-only" for="wc-input">Message the coach</label><textarea id="wc-input" rows="2" maxlength="4000" placeholder="${active ? 'Ask anything: “why is step 3 weak?”, “rewrite the opening”, “make it fit retail”…' : `Or describe the ${NOUN[currentKind]} you need, in your own words…`}"${model.busy ? ' disabled' : ''}>${h(model.input)}</textarea><div class="cc-composer-row"><span class="cc-hint">Enter sends · Shift+Enter new line · uses the site’s AI and counts toward today’s limit</span><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button></div></form>
+        <form class="cc-composer" data-wc-form="send"><label class="sr-only" for="wc-input">Message the coach</label><textarea id="wc-input" rows="2" maxlength="4000" placeholder="${active ? 'Ask anything: “why is step 3 weak?”, “rewrite the opening”, “make it fit retail”…' : `Or describe the ${NOUN[currentKind]} you need, in your own words…`}"${model.busy ? ' disabled' : ''}>${h(model.input)}</textarea><div class="cc-composer-row">${window.AcademyModelPicker?.chipHTML() || ''}<span class="cc-hint">Enter sends · Shift+Enter new line</span><button type="submit" class="button button-primary"${model.busy ? ' disabled' : ''}>Send</button></div></form>
         <p class="cc-disclaimer">AI drafts need your review. Check facts, prices, policies and legal requirements before you use them. Uploaded originals are never changed.</p>
       </div>
       ${active ? canvas() : ''}
@@ -279,6 +280,7 @@
   window.addEventListener('beforeunload', () => { if (saveTimer) saveDraftNow(); });
 
   const TOOL_PATHS = ['/workspace/sop', '/workspace/script', '/workspace/prep'];
+  window.AcademyModelPicker?.onChange(() => { if (TOOL_PATHS.includes(document.body.dataset.destination) && !saveTimer) render(); });
   const sync = () => { if (TOOL_PATHS.includes(document.body.dataset.destination) && !model.loaded) { render(); load(); } };
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['data-destination'] });
   sync();

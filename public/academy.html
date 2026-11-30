@@ -25,7 +25,9 @@
   <script src="/features.js" defer></script>
   <script src="/academy-learning.js" defer></script>
   <script src="/objection-chat.js" defer></script>
+  <script src="/model-picker.js" defer></script>
   <script src="/coach-chat.js" defer></script>
+  <script src="/usage-page.js" defer></script>
   <script src="/docx-export.js" defer></script>
   <script src="/doc-workspace.js" defer></script>
   <script src="/tool-studio.js" defer></script>
@@ -232,6 +234,10 @@
         <section id="coach-view" class="view coach-view" aria-labelledby="coach-title" hidden>
           <div class="page-heading"><div><p class="eyebrow">Objections</p><h1 id="coach-title">AI coach</h1><p class="lead">Chat with an AI coach about any objection, or practise answering one in text or on a call.</p></div></div>
           <section id="objection-chat" class="panel objection-chat" aria-labelledby="coach-title" hidden><div class="oc-top"><div class="oc-tabs" role="tablist" aria-label="Objection coach modes"><button type="button" role="tab" id="oc-tab-chat" aria-controls="oc-chat-panel" aria-selected="true" data-oc-tab="chat">Chat with the coach</button><button type="button" role="tab" id="oc-tab-practice" aria-controls="oc-practice-panel" aria-selected="false" tabindex="-1" data-oc-tab="practice">Role-play and quick breakdown</button></div></div><div id="oc-chat-panel" role="tabpanel" aria-labelledby="oc-tab-chat"></div><div id="oc-practice-panel" role="tabpanel" aria-labelledby="oc-tab-practice" hidden></div></section>
+        </section>
+        <section id="usage-view" class="view usage-view" aria-labelledby="usage-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">Review</p><h1 id="usage-title">AI usage</h1><p class="lead">How many minutes you’ve used this month, where they went, and which AI models used them.</p></div></div>
+          <div id="usage-content"></div>
         </section>
         <section id="teams-view" class="view teams-view" aria-labelledby="teams-title" hidden>
           <div class="page-heading"><div><p class="eyebrow">Shared team practice</p><h1 id="teams-title">Practice with your team.</h1><p class="lead">Create a team, assign practice, and choose which assigned results to share.</p></div><button type="button" class="button button-secondary" id="teams-refresh">Refresh teams</button></div>

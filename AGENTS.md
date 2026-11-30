@@ -71,7 +71,7 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
   - scoped team authoring and assignments;
   - current-role checks and result-sharing rules;
   - owner/manager analytics, which never include transcripts or quotes.
-- `provider.mjs`, `live.mjs`, `voice.mjs`: Google text, live voice, and transcription. `ai-engines.mjs`: the catalog of offered Gemini and OpenAI text models, their dated prices, and the usage-to-seconds helpers. `openai-provider.mjs`: OpenAI Responses API, used only by the objection coach chat when the server-only `OPENAI_COACH_API_KEY` is set (model `OPENAI_COACH_MODEL`, default `gpt-6-sol`). Without that key, the coach chat uses Gemini.
+- `provider.mjs`, `live.mjs`, `voice.mjs`: Google text, live voice, and transcription. `ai-engines.mjs`: the catalog of offered Gemini and OpenAI text models, their dated prices, and the usage-to-seconds helpers. `usage-meter.mjs`: meters every AI call into the workspace's `usageLedger`. Text is charged at its exact cost × 750 seconds, with only the monthly total rounded; voice counts second for second. Users pick the coach model with `public/model-picker.js`; usage shows in Review → AI usage (`public/usage-page.js`) and a top-bar meter. `openai-provider.mjs`: OpenAI Responses API, used only by the objection coach chat when the server-only `OPENAI_COACH_API_KEY` is set (model `OPENAI_COACH_MODEL`, default `gpt-6-sol`). Without that key, the coach chat uses Gemini.
 - UI scripts are in `public/`: `app.js`, `home.js`, `academy-learning.js`, `navigation.js`, `call-studio.js`, `live-call.js`, `review.js`, `teams.js`, `team-analytics.js`. The marketing, auth and admin pages have their own CSS.
 
 ## Commands
