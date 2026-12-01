@@ -861,3 +861,19 @@ Move 2 from the competitor review: classes for sales instructors, built on the e
 **Not verified**
 - The real Supabase database. The new class-code lookup is a JSON-path query on `academy_teams` with no index, which is fine at this size.
 - Student-paid semester access. Billing doesn't exist yet, so classes are free like teams.
+
+## MCP server (local) and Fathom import (1 December 2026, branch `sales-classroom`)
+
+**What changed**
+- **`mcp-server.mjs`:** a stdio MCP server for the **local** app. Tools: `get_skill_profile`, `list_library`, `get_call_source`, `import_call_transcript` (requires `permission_confirmed: true`), `add_objection`. It calls the running local app's HTTP API with the CSRF token, so the app's own checks apply. Hand-written JSON-RPC, no new dependency. The hosted version needs OAuth and is planned in `MCP-PLAN.md`.
+- **Import from Fathom** (Library → Call sources → Import call → Import from Fathom): `POST /api/academy/connectors/fathom/meetings` and `/transcript` (`connectors.mjs`). The user's API key goes in the `X-Api-Key` header to `api.fathom.ai` for that request only; it is never stored, logged, put in a URL or returned. The key field has no form name and password fields are no longer kept in editor drafts. Responses are capped at 4 MB, with a 15-second timeout and no redirects. Speaker names become "Me" (matched to the recorder by email or name) and "Speaker 2/3…", timestamps are kept, and the transcript stops at 40,000 characters. The existing permission tick and review still apply before saving.
+- **`MCP-PLAN.md`:** research on the MCP auth spec, Better Auth's OAuth Provider, Fathom, Granola, HighLevel/LeadConnector, Coconote and ERP options, plus the decisions waiting on Ty.
+
+**Tested**
+- `npm test`: 416 total, 411 passed, 0 failed, 5 skipped. New tests cover the Fathom list (fixed host, key only in the header, no invitee names returned), errors that never echo the key, invalid input never reaching Fathom, size and network failures, speaker relabelling and truncation, the route's CSRF check, the MCP tools against a real local app (including the permission refusal), and the stdio process (parse error, app not running).
+- In the in-app browser with a simulated Fathom: listed two calls, imported one, and saw "Me / Speaker 2" labels; the key field was cleared.
+
+**Not verified**
+- A real Fathom account and key.
+- The MCP server inside Claude Desktop or Claude Code (only tested by protocol).
+- The hosted MCP server, OAuth connections, HighLevel, Granola, Coconote and ERP: planned, not built.

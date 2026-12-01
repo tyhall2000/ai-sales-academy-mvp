@@ -80,11 +80,12 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
   - current-role checks and result-sharing rules;
   - owner/manager analytics, which never include transcripts or quotes.
 - `provider.mjs`, `live.mjs`, `voice.mjs`: Google text, live voice, and transcription. `ai-engines.mjs`: the catalog of offered Gemini and OpenAI text models, their dated prices, and the usage-to-seconds helpers. `usage-meter.mjs`: meters every AI call into the workspace's `usageLedger`. Text is charged at its exact cost × 750 seconds, with only the monthly total rounded; voice counts second for second. Users pick the coach model with `public/model-picker.js`; usage shows in Review → AI usage (`public/usage-page.js`) and a top-bar meter. `openai-provider.mjs`: OpenAI Responses API, used only by the objection coach chat when the server-only `OPENAI_COACH_API_KEY` is set (model `OPENAI_COACH_MODEL`, default `gpt-6-sol`). Without that key, the coach chat uses Gemini.
+- `connectors.mjs`: imports from other apps (Fathom so far). A pasted API key is used for one request and never stored, logged or returned; only the vendor's fixed host is contacted; speaker names become "Me" and "Speaker N". `mcp-server.mjs`: the local stdio MCP server, a thin client of the local app's own API. `MCP-PLAN.md` holds the hosted MCP and connection plan and the decisions that wait on Ty. Connections import data for review; they never give the practice or coaching models CRM, ERP or other external tools.
 - UI scripts are in `public/`: `app.js`, `home.js`, `academy-learning.js`, `navigation.js`, `call-studio.js`, `live-call.js`, `review.js`, `call-audio.js`, `student-practice.js`, `rehearsal.js`, `teams.js`, `team-analytics.js`. The marketing, auth and admin pages have their own CSS.
 
 ## Commands
 
-- `npm test` runs the suite against simulated providers. The last full run was 410 total, 405 passed, 0 failed, 5 optional database checks skipped.
+- `npm test` runs the suite against simulated providers. The last full run was 416 total, 411 passed, 0 failed, 5 optional database checks skipped.
 - `npm start` runs the app locally. Use `PORT=4318 npm start` in `claude-code-rebuild/`, and the default port 4317 in `prototype/`.
 - For a clean install, use `npm ci`. Do not upgrade packages or change frameworks without a reason Ty has agreed to.
 

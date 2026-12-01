@@ -10,6 +10,7 @@ import { callOpenAI, OPENAI_COACH_DEFAULT_MODEL, validOpenAiModel } from './open
 import { ENGINES, engineById, usageLabel, usageCost, allowanceSeconds } from './ai-engines.mjs';
 import { recordTextUsage, recordVoiceUsage, usageSummary } from './usage-meter.mjs';
 import { buildToolRequest, validateDocument, createWorkspace, workspaceGuidance, ToolValidationError } from './tools.mjs';
+import { listFathomMeetings, fathomTranscript, ConnectorError } from './connectors.mjs';
 import { VOICE_CONFIG, CALL_IMPORT_CONFIG, transcribeAudio, transcribeCallAudio, validateCallAudio, synthesizeSpeech, VoiceError } from './voice.mjs';
 import { LIVE_CONFIG, createLiveManager, LiveError, serverOrigins } from './live.mjs';
 import { createAcademyApi, isAcademyError } from './academy-api.mjs';
@@ -615,6 +616,14 @@ export async function createAppServer({
           validateCallAudio(body);
           const admitted = await reserveProviderRequest('text', { task: 'tools', teamId });
           return json(200, await transcribeCallAudio({ apiKey: key(), model: modelFor('tools', admitted?.policy), audioBase64: body.audioBase64, mimeType: body.mimeType, durationMs: body.durationMs, permissionConfirmed: body.permissionConfirmed, fetchImpl }));
+        }
+        // Import a call from Fathom. The learner's API key is used for this one request and never stored or logged.
+        const fathomRoute = /^\/api\/academy\/connectors\/fathom\/(meetings|transcript)$/.exec(pathname);
+        if (fathomRoute && req.method === 'POST') {
+          await teamsApi.authorizeAuthoring();
+          const body = await bodyJson(req, 8192);
+          try { return json(200, fathomRoute[1] === 'meetings' ? await listFathomMeetings({ apiKey: body?.apiKey, cursor: body?.cursor, fetchImpl }) : await fathomTranscript({ apiKey: body?.apiKey, recordingId: body?.recordingId, recorder: body?.recorder, fetchImpl })); }
+          catch (error) { if (error instanceof ConnectorError) throw new HttpError(error.status, error.code, error.message); throw error; }
         }
         // Model picker and usage meter.
         if (pathname === '/api/academy/engines' && req.method === 'GET') return json(200, engineList());

@@ -771,3 +771,9 @@
 .ta-done[data-done=late], .ta-done[data-done=shared] { color:var(--ink-accent); font-weight:600; }
 .ta-done[data-done=missing] { color:var(--ink); }
 .ta-csv { margin-top:12px; }
+.ws-connector { margin-top:16px; border-top:1px solid var(--line); padding-top:14px; }
+.ws-connector summary { cursor:pointer; font-size:14px; font-weight:600; }
+.ws-fathom-list { list-style:none; padding:0; margin:12px 0; }
+.ws-fathom-list li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--line); }
+.ws-fathom-list li div { display:grid; gap:3px; font-size:13px; }
+.ws-fathom-list li span { color:var(--ink-muted); font-size:12px; }
