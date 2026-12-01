@@ -816,3 +816,27 @@ Move 1 from the competitor review: practice against the objections from your own
 - Safari's audio decoding.
 - A live voice replay with a real microphone.
 - Memory use on a 30-minute file on a low-end phone.
+
+## Review my real calls, characters from calls, and skill trends (1 December 2026, branch `real-call-review`)
+
+**What changed**
+- **Review my skills on this call** (Library → Call sources → a call). The learner picks which speaker label is theirs, the type of conversation, and the call's date. `call-review.mjs` turns the transcript into turns (the chosen label is the learner; everyone else is the buyer role) and runs the **same four-skill rubric and `validateAssessment` checks as practice**, with a real-call introduction: it is formative feedback for the learner's own plan, not a grade, performance review or employment assessment. Evidence must exactly quote the learner's own lines; a buyer line can never count as the learner's skill.
+  - Results show each skill's level with the rationale and quotes, the skill to work on next, and how each buyer concern was handled.
+  - **Personal library only.** Team library calls are refused (403), because a company call is not the reviewer's own.
+  - Saved on the call as `skillReview` and re-checked on load. A rename keeps it; an edited transcript drops it. "Remove from my profile" deletes it and keeps the call.
+  - Lines that start with a timestamp (`00:01:23 Me:`, `[1:23] Me:`) are recognised. A transcript needs at least two speaker labels and two of the learner's own turns.
+- **Skill index, trends and adaptation** (`learningDashboard`):
+  - Each skill now has a dated `history` mixing practice and real-call observations, a `trend` (improving, steady or slipping: the last two observations against the two before; needs at least three), its latest evidence and source, and a real-call count.
+  - When the most recent evidence for a skill is a real call that showed a gap, that skill leads `recommendations.focusSkills` (the call's priority skill first), so generated scenarios, variations and next actions follow it.
+  - Real calls are **not** part of the practice score, and reviews with a transcription concern never count. Team analytics are unchanged and never read them.
+  - Review → Progress shows each skill's level, trend and recent observations as dots (a ring marks a real call), plus a list of reviewed real calls. The skill cards now read this skill index; before, they showed the older practice-only profile.
+- **Create a buyer character** from a call. An AI draft of a fictional buyer (name, role, priorities, conversational style, typical objections) and a fictional company opens in the buyer editor, with a ticked option to save and link the company too. Nothing is saved until the author saves. A draft whose person or company name appears capitalised in the transcript is rejected, so the character stays fictional. It works in team libraries.
+
+**Tested**
+- `npm test`: 406 total, 401 passed, 0 failed, 5 database checks skipped. New tests cover speaker labels and timestamps, turn building, settings checks, buyer lines refused as evidence, stored-review re-checks, trends and focus order, the transcription-concern exclusion, the team-library refusal, the fictional-name check, and the HTTP flow (idempotent review, dashboard update, character not saved, rename keeps the review, an edited transcript removes it, delete).
+- In the in-app browser on the canned-AI copy: reviewing a call (results panel), drafting and saving a character with its company linked, and Review → Progress with three reviewed calls (trend "Steady", dots, call list). No sideways scroll at phone width.
+
+**Not verified**
+- Real Gemini reviews of real calls: how well a real model rates them and how often its quotes fail the exact-match checks.
+- Real recordings whose speaker labels drift between parts.
+- A visible "Improving" or "Slipping" trend in the browser (the canned AI always returns the same levels; the unit test covers both).

@@ -350,3 +350,32 @@ test('replaying an analyzed call saves its quoted objections and a matching scen
   assert.match(background, /in these words: “that is too expensive for us right now\.”/);
   assert.ok(background.indexOf('vendor') < background.indexOf('expensive'));
 });
+
+test('reviewing my own real call saves checked evidence to my skill profile, and editing or removing it takes it back out', async t => {
+  const { TRANSCRIPT, REVIEW } = await import('./call-review-fixtures.mjs');
+  let providerCalls = 0;
+  const persona = { name: 'Riley Okafor', role: 'Operations manager', priorities: 'Fewer missed calls', personality: 'Direct', objections: 'Has a vendor', company: { name: 'Northgate Home Services', industry: 'Home services', size: '12 people', description: 'Fictional.' } };
+  const app = await appFor(t, { fetchImpl: async (_url, options) => { providerCalls++; const request = JSON.parse(options.body); return candidate(request.generationConfig.responseJsonSchema?.properties?.company ? persona : REVIEW); } });
+  const call = (await app.api('/api/academy/calls', { title: 'My lost call', transcript: TRANSCRIPT, permissionConfirmed: true })).body.result;
+  const settings = { learnerSpeaker: 'Me', market: 'b2b', callType: 'cold', callDate: '2026-11-20' };
+  const [first, retry] = await Promise.all([app.api(`/api/academy/calls/${call.id}/review`, { requestId: 'review-once', ...settings }), app.api(`/api/academy/calls/${call.id}/review`, { requestId: 'review-once', ...settings })]);
+  assert.equal(first.status, 200); assert.equal(retry.status, 200); assert.equal(providerCalls, 1, 'A repeated request reuses the saved review.');
+  assert.equal(first.body.result.skills.find(item => item.skillId === 'objections').status, 'needs_practice');
+  let academy = (await app.api('/api/academy')).body;
+  assert.equal(academy.dashboard.totals.reviewedRealCalls, 1);
+  assert.equal(academy.dashboard.recommendations.focusSkill, 'objections');
+  assert.equal(academy.dashboard.readiness.skills.find(item => item.skillId === 'opening').history[0].source, 'real_call');
+  const draft = await app.api(`/api/academy/calls/${call.id}/persona`, { learnerSpeaker: 'Me' });
+  assert.equal(draft.status, 200); assert.equal(draft.body.result.buyer.name, 'Riley Okafor');
+  assert.equal((await app.api('/api/academy')).body.library.buyers.length, 0, 'A drafted character is saved only when the author saves it.');
+  await app.api('/api/academy/calls', { id: call.id, title: 'Renamed call' });
+  assert.ok((await app.api('/api/academy')).body.library.callSources[0].skillReview, 'A rename keeps the review.');
+  await app.api('/api/academy/calls', { id: call.id, transcript: `${TRANSCRIPT}\nBuyer: Bye.` });
+  academy = (await app.api('/api/academy')).body;
+  assert.equal(academy.library.callSources[0].skillReview, undefined, 'An edited transcript retires the review.');
+  assert.equal(academy.dashboard.totals.reviewedRealCalls, 0);
+  assert.equal((await app.api(`/api/academy/calls/${call.id}/review`, { requestId: 'review-two', ...settings })).status, 200);
+  assert.equal((await app.api(`/api/academy/calls/${call.id}/review`, undefined, 'DELETE')).status, 200);
+  assert.equal((await app.api('/api/academy')).body.dashboard.totals.reviewedRealCalls, 0);
+  assert.equal((await app.api(`/api/academy/calls/${call.id}/review`, { requestId: 'review-three', ...settings, learnerSpeaker: 'Nobody' })).status, 400);
+});

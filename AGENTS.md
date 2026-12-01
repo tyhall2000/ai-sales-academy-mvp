@@ -37,7 +37,9 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
   - exact-quote objection extraction;
   - scenario suggestions, which are saved only when the user explicitly saves them;
   - full-length recordings (up to 30 minutes), split in the browser by `public/call-audio.js` into parts of under three minutes and transcribed in order, with nothing stored;
-  - **Replay this call** (`replayCall` in `academy-library.mjs`): an explicit action that saves the call's quoted objections and one replay scenario (tagged `call replay`), with no AI request. The buyer raises those objections in call order, using the exact quote when it is 200 characters or less. A replay keeps the difficulty the learner chose.
+  - **Replay this call** (`replayCall` in `academy-library.mjs`): an explicit action that saves the call's quoted objections and one replay scenario (tagged `call replay`), with no AI request. The buyer raises those objections in call order, using the exact quote when it is 200 characters or less. A replay keeps the difficulty the learner chose;
+  - **Review my skills on this call** (`call-review.mjs`): the learner picks their own speaker label, and the coach rates the four skills with the practice rubric and `validateAssessment`, so evidence can only quote the learner's own lines. Reviews are personal-library only (refused for team libraries), are dropped when the transcript changes, and are never part of the practice score or team analytics. They feed the skill history, trends and practice focus in `learningDashboard`. Show levels with evidence, never a grade or a number;
+  - **Create a buyer character** from a call: an AI draft of a fictional buyer and company, saved only when the author saves it. Names spoken in the call are rejected.
 - Preserve the Home overview, transcript-linked coaching, bookmarks, progress, evidence-based adaptive practice, and retained-strength review. A practice score is not proof of revenue and not an employment assessment.
 - Preserve the SOP builder, script improvement, call preparation, saved and editable tool documents, and approved private reference notes.
 - Preserve the Objection coach (Objections → AI coach, `coach-chat.mjs` and `public/coach-chat.js`): a saved, ChatGPT-style chat with no form dropdowns. Context comes from a "+" menu in the message box. Under Offers & scripts, the **SOP builder**, **Script improver** and **Call preparation** are separate sub-tabs, each with three modes:
@@ -71,7 +73,7 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
 - `server.mjs`: local HTTP server and app composition. `cloud.mjs` and `api/index.mjs`: the hosted Vercel request adapter. `/api/health` also pings the database.
 - `cloud-auth.mjs`, `cloud-security.mjs`, `cloud-admin.mjs`: Better Auth, access checks, and owner controls. **Better Auth is the account system, not Supabase Auth.**
 - `cloud-db.mjs`, `cloud-pg.mjs`, `cloud-teams.mjs`: Supabase PostgreSQL storage and team operations. The hosted schema has 19 tables. References to 14 tables describe the historical migration.
-- `academy-api.mjs`, `academy-library.mjs`, `academy-scenarios.mjs`, `academy-learning.mjs`: saved libraries (including folders), structured AI requests, evidence and adaptation.
+- `academy-api.mjs`, `academy-library.mjs`, `academy-scenarios.mjs`, `academy-learning.mjs`: saved libraries (including folders), structured AI requests, evidence and adaptation. `call-review.mjs`: real-call skill reviews and fictional characters drawn from calls.
 - `teams-api.mjs` and `team-analytics.mjs` handle:
   - scoped team authoring and assignments;
   - current-role checks and result-sharing rules;
@@ -81,7 +83,7 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
 
 ## Commands
 
-- `npm test` runs the suite against simulated providers. The last full run was 400 total, 395 passed, 0 failed, 5 optional database checks skipped.
+- `npm test` runs the suite against simulated providers. The last full run was 406 total, 401 passed, 0 failed, 5 optional database checks skipped.
 - `npm start` runs the app locally. Use `PORT=4318 npm start` in `claude-code-rebuild/`, and the default port 4317 in `prototype/`.
 - For a clean install, use `npm ci`. Do not upgrade packages or change frameworks without a reason Ty has agreed to.
 

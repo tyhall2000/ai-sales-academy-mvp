@@ -122,7 +122,7 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
       providerCall: (options, task) => providerCall(options, task, teamId),
       createSession: () => fail(403, 'TEAM_PUBLISH_REQUIRED', 'Publish this saved scenario to the team before starting a practice.'), publicSession, nextExercise,
       locked: (name, key, operation) => locked(`team-library:${teamId}:${name}`, key, operation),
-      authorizeAuthoring: async () => { await teams.library(actor, teamId); }, isPracticeActive,
+      authorizeAuthoring: async () => { await teams.library(actor, teamId); }, isPracticeActive, libraryScope: 'team',
     });
     const response = await adapter.handle({ pathname: `/api/academy${suffix}`, method, body });
     const current = await teams.library(actor, teamId);

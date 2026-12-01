@@ -441,19 +441,42 @@ function streaks(days, now) {
   return { currentDays: current, longestDays: longest, calendarBasis: 'UTC' };
 }
 
+/** Reviews of the learner's own real calls (saved on personal call sources), oldest first. A review with a transcription concern never counts. */
+function realCallReviews(state, at) {
+  const sources = Array.isArray(state?.academyLibrary?.callSources) ? state.academyLibrary.callSources.slice(0, 50) : [];
+  return sources.filter(call => plain(call) && typeof call.id === 'string' && plain(call.skillReview) && call.skillReview.transcriptionConcern !== true && Array.isArray(call.skillReview.skills) && call.skillReview.skills.length === SKILLS.length && call.skillReview.skills.every(item => plain(item) && SKILL_IDS.has(item.skillId) && STATUSES.has(item.status)))
+    .map(call => {
+      const review = call.skillReview, date = /^\d{4}-\d{2}-\d{2}$/.test(review.callDate || '') ? `${review.callDate}T12:00:00.000Z` : timestamp(review.reviewedAt);
+      return { callSourceId: call.id, title: String(call.title || 'Real call').slice(0, 120), date, prioritySkillId: SKILL_IDS.has(review.prioritySkillId) ? review.prioritySkillId : null, skills: review.skills.map(item => ({ skillId: item.skillId, status: item.status })) };
+    })
+    .filter(review => review.date && Date.parse(review.date) <= Date.parse(at) + DAY)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.callSourceId.localeCompare(b.callSourceId));
+}
+const TREND_POINTS = Object.freeze({ needs_practice: 0, developing: 1, demonstrated: 2 });
+/** Compares the two most recent observations with the two before them. Fewer than three observations is not a trend. */
+function skillTrend(statuses) {
+  if (statuses.length < 3) return null;
+  const average = list => list.reduce((sum, status) => sum + TREND_POINTS[status], 0) / list.length;
+  const change = average(statuses.slice(-2)) - average(statuses.slice(-4, -2));
+  return change > 0.25 ? 'improving' : change < -0.25 ? 'slipping' : 'steady';
+}
+
 export function learningDashboard(state, sessions = state?.sessions ?? [], now) {
   fullState(state);
   const at = clock(now), calls = realCalls(sessions, at);
   let reconciled = state;
   for (const call of calls) reconciled = recordAcademyCall(reconciled, call, callAt(call));
-  const learning = normalizeAcademyLearning(reconciled.academyLearning), callIds = new Set(calls.map(call => call.id));
+  const learning = normalizeAcademyLearning(reconciled.academyLearning), callIds = new Set(calls.map(call => call.id)), reviews = realCallReviews(state, at);
   const skillSignals = SKILLS.map(skill => {
     const observations = calls.flatMap(call => call.assessment.skills.filter(item => item.skillId === skill.id && item.status !== 'not_observed'));
     const latestStatus = observations.at(-1)?.status ?? 'not_observed', demonstratedCount = observations.filter(item => item.status === 'demonstrated').length;
-    return { skillId: skill.id, label: skill.label, latestStatus, bestStatus: demonstratedCount ? 'demonstrated' : observations.some(item => item.status === 'developing') ? 'developing' : observations.length ? 'needs_practice' : 'not_observed', observedCount: observations.length, demonstratedCount, recentStatuses: observations.slice(-2).map(item => item.status), needsReview: demonstratedCount > 0 && latestStatus !== 'demonstrated' };
+    // Practice and the learner's reviewed real calls form one dated history per skill, so progress and slips show across both.
+    const history = [...calls.flatMap(call => call.assessment.skills.filter(item => item.skillId === skill.id && item.status !== 'not_observed').map(item => ({ date: callAt(call), status: item.status, source: 'practice' }))), ...reviews.flatMap(review => review.skills.filter(item => item.skillId === skill.id && item.status !== 'not_observed').map(item => ({ date: review.date, status: item.status, source: 'real_call' })))].sort((a, b) => a.date.localeCompare(b.date));
+    const realCall = history.filter(item => item.source === 'real_call');
+    return { skillId: skill.id, label: skill.label, trend: skillTrend(history.map(item => item.status)), history: history.slice(-8), latestSource: history.at(-1)?.source ?? null, latestEvidenceStatus: history.at(-1)?.status ?? 'not_observed', realCall: { observedCount: realCall.length, latestStatus: realCall.at(-1)?.status ?? 'not_observed' }, latestStatus, bestStatus: demonstratedCount ? 'demonstrated' : observations.some(item => item.status === 'developing') ? 'developing' : observations.length ? 'needs_practice' : 'not_observed', observedCount: observations.length, demonstratedCount, recentStatuses: observations.slice(-2).map(item => item.status), needsReview: demonstratedCount > 0 && latestStatus !== 'demonstrated' };
   });
   const observedSkillCount = skillSignals.filter(item => item.observedCount).length, repeatDemonstratedSkillCount = skillSignals.filter(item => item.recentStatuses.length === 2 && item.recentStatuses.every(status => status === 'demonstrated')).length;
-  const readiness = { label: !observedSkillCount ? 'No call evidence yet' : observedSkillCount < 4 || skillSignals.some(item => item.observedCount < 2) ? 'Gathering practice evidence' : repeatDemonstratedSkillCount >= 3 ? 'Showing more consistency' : 'Building consistency', provisional: true, calibrated: false, basis: 'Observed, transcript-checked practice only. This is an uncalibrated practice signal, not a forecast or certification.', observedSkillCount, repeatDemonstratedSkillCount, skills: skillSignals };
+  const readiness = { label: !observedSkillCount ? 'No call evidence yet' : observedSkillCount < 4 || skillSignals.some(item => item.observedCount < 2) ? 'Gathering practice evidence' : repeatDemonstratedSkillCount >= 3 ? 'Showing more consistency' : 'Building consistency', provisional: true, calibrated: false, basis: 'Observed, transcript-checked practice only. This is an uncalibrated practice signal, not a forecast or certification.', realCallBasis: reviews.length ? `Skill trends also include ${reviews.length} of your own real call${reviews.length === 1 ? '' : 's'}, reviewed with the same rubric. Real calls are not part of the practice score.` : null, observedSkillCount, repeatDemonstratedSkillCount, skills: skillSignals };
   const practiceScore = { ...scorePracticeStatuses(skillSignals.map(item => item.latestStatus)), evidenceLevel: skillSignals.some(item => item.observedCount < 2) ? 'limited' : 'forming', basis: 'Latest usable observation of each skill across saved practice calls.' };
   const practiceScoreTrend = calls.map(session => {
     const { score, observedSkills, totalSkills } = callPracticeScore(session);
@@ -469,7 +492,10 @@ export function learningDashboard(state, sessions = state?.sessions ?? [], now) 
   });
   const pending = learning.scheduledReviews.filter(item => !item.completedAt && callIds.has(item.sourceSessionId)).sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
   const duePractice = pending.filter(item => Date.parse(item.dueAt) <= Date.parse(at)), upcomingPractice = pending.filter(item => Date.parse(item.dueAt) > Date.parse(at));
-  const focusSkills = [...new Set([...duePractice.filter(item => item.kind === 'targeted').map(item => item.skillId), ...skillSignals.filter(item => ['needs_practice', 'developing'].includes(item.latestStatus)).map(item => item.skillId), ...duePractice.filter(item => item.kind === 'strength_review').map(item => item.skillId)])];
+  // When the most recent evidence for a skill is a real call that showed a gap, it leads the practice plan (the call's priority skill first).
+  const latestReview = reviews.at(-1);
+  const realCallFocus = skillSignals.filter(item => item.latestSource === 'real_call' && ['needs_practice', 'developing'].includes(item.latestEvidenceStatus)).map(item => item.skillId).sort((a, b) => Number(b === latestReview?.prioritySkillId) - Number(a === latestReview?.prioritySkillId));
+  const focusSkills = [...new Set([...duePractice.filter(item => item.kind === 'targeted').map(item => item.skillId), ...realCallFocus, ...skillSignals.filter(item => ['needs_practice', 'developing'].includes(item.latestStatus)).map(item => item.skillId), ...duePractice.filter(item => item.kind === 'strength_review').map(item => item.skillId)])];
   const knowledgeFocusSkills = learning.diagnostic?.result.skillBreakdown.filter(item => item.correctCount < item.total).map(item => item.skillId) ?? [];
   const availableCourses = COURSES.filter(course => !learning.onboarding.market || course.market === learning.onboarding.market);
   const courseRank = course => Number(course.skillIds.some(id => focusSkills.includes(id))) * 2 + Number(course.skillIds.some(id => knowledgeFocusSkills.includes(id)));
@@ -483,7 +509,7 @@ export function learningDashboard(state, sessions = state?.sessions ?? [], now) 
   }
   if (focusSkills[0] && !nextActions.some(action => action.type === 'review' && action.focusSkillId === focusSkills[0])) {
     const course = availableCourses.find(item => item.skillIds.includes(focusSkills[0])), nextLesson = course?.lessons.find(item => item.skillIds.includes(focusSkills[0]));
-    nextActions.push({ type: 'review', label: `Practice ${SKILLS.find(item => item.id === focusSkills[0]).label.toLowerCase()}`, reason: 'A usable call observation suggests focused practice. Earlier demonstrated strengths remain in the profile.', focusSkillId: focusSkills[0], lessonId: nextLesson?.id ?? null, courseId: course?.id ?? null, dueAt: null });
+    nextActions.push({ type: 'review', label: `Practice ${SKILLS.find(item => item.id === focusSkills[0]).label.toLowerCase()}`, reason: realCallFocus.includes(focusSkills[0]) ? 'Your latest reviewed real call showed room to grow here. Practice it before your next call.' : 'A usable call observation suggests focused practice. Earlier demonstrated strengths remain in the profile.', focusSkillId: focusSkills[0], lessonId: nextLesson?.id ?? null, courseId: course?.id ?? null, dueAt: null });
   }
   const recommendedCourse = COURSES.find(course => course.id === courseIds[0]), recommendedLesson = recommendedCourse?.lessons.find(item => !learning.lessonProgress[item.id]?.completedAt);
   if (recommendedLesson) nextActions.push({ type: 'lesson', label: recommendedLesson.title, reason: knowledgeFocusSkills.some(id => recommendedLesson.skillIds.includes(id)) ? 'A knowledge-check answer suggests reviewing this concept; it does not establish a call-skill weakness.' : 'Continue the original draft learning material.', focusSkillId: recommendedLesson.skillIds[0], lessonId: recommendedLesson.id, courseId: recommendedCourse.id });
@@ -493,5 +519,5 @@ export function learningDashboard(state, sessions = state?.sessions ?? [], now) 
     return { date, completedCalls: entries.length, observedSkillEvents: entries.reduce((sum, call) => sum + call.assessment.skills.filter(item => item.status !== 'not_observed').length, 0), practiceMinutes: measured.length ? Math.round(measured.reduce((sum, value) => sum + value, 0) / 6) / 10 : null };
   });
   const measured = calls.map(durationSeconds).filter(value => value !== null);
-  return { notice: NOTICE, onboardingComplete: Boolean(learning.onboarding.completedAt), totals: { completedCalls: calls.length, observedCalls: calls.filter(call => call.assessment.skills.some(item => item.status !== 'not_observed')).length, completedLessons: courseProgress.reduce((sum, course) => sum + course.completedLessons, 0), totalLessons: LESSONS.size, completedCourses: courseProgress.filter(course => course.completed).length, totalCourses: COURSES.length, practiceMinutes: measured.length ? Math.round(measured.reduce((sum, value) => sum + value, 0) / 6) / 10 : null, measuredVoiceCalls: measured.length }, practiceTimeNote: 'Recorded voice segments only; text practice and missing historical durations are not estimated.', week: { start: weekStart.toISOString(), completedCalls: calls.filter(call => Date.parse(callAt(call)) >= weekStart.getTime()).length, goal: learning.onboarding.weeklyPracticeGoal }, streak: streaks(calls.map(call => dayString(callAt(call))), at), readiness, practiceScore, practiceScoreTrend, timeSeries, courseProgress, duePractice, upcomingPractice, nextActions: nextActions.slice(0, 5), recommendations: { courseIds, focusSkills, focusSkill: focusSkills[0] ?? null, knowledgeFocusSkills, difficulty: recommendDifficulty(state, calls, { focusSkill: focusSkills[0] ?? null, now: at }) } };
+  return { notice: NOTICE, onboardingComplete: Boolean(learning.onboarding.completedAt), realCallReviews: reviews.slice(-10).reverse().map(review => ({ callSourceId: review.callSourceId, title: review.title, date: review.date, prioritySkillId: review.prioritySkillId, statuses: Object.fromEntries(review.skills.map(item => [item.skillId, item.status])) })), totals: { reviewedRealCalls: reviews.length, completedCalls: calls.length, observedCalls: calls.filter(call => call.assessment.skills.some(item => item.status !== 'not_observed')).length, completedLessons: courseProgress.reduce((sum, course) => sum + course.completedLessons, 0), totalLessons: LESSONS.size, completedCourses: courseProgress.filter(course => course.completed).length, totalCourses: COURSES.length, practiceMinutes: measured.length ? Math.round(measured.reduce((sum, value) => sum + value, 0) / 6) / 10 : null, measuredVoiceCalls: measured.length }, practiceTimeNote: 'Recorded voice segments only; text practice and missing historical durations are not estimated.', week: { start: weekStart.toISOString(), completedCalls: calls.filter(call => Date.parse(callAt(call)) >= weekStart.getTime()).length, goal: learning.onboarding.weeklyPracticeGoal }, streak: streaks(calls.map(call => dayString(callAt(call))), at), readiness, practiceScore, practiceScoreTrend, timeSeries, courseProgress, duePractice, upcomingPractice, nextActions: nextActions.slice(0, 5), recommendations: { courseIds, focusSkills, focusSkill: focusSkills[0] ?? null, knowledgeFocusSkills, difficulty: recommendDifficulty(state, calls, { focusSkill: focusSkills[0] ?? null, now: at }) } };
 }

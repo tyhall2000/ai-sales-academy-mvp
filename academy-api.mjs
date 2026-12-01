@@ -8,6 +8,7 @@ import { objectionCoachRequest, validateObjectionCoaching, ObjectionCoachError }
 import * as coachChat from './coach-chat.mjs';
 import * as documents from './documents.mjs';
 import { MARKETS, callTypeFits } from './practice-tracks.mjs';
+import { callReviewRequest, validateCallReview, personaRequest, validatePersona, CallReviewError } from './call-review.mjs';
 
 export class AcademyApiError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -23,7 +24,7 @@ const timestamp = () => new Date().toISOString();
 /** Account/workspace ownership and CSRF are enforced by the existing router.
  * This API never accepts a workspace/user ID and never accesses another workspace.
  */
-export function createAcademyApi({ getState, setState, persist, providerCall, createSession, publicSession, nextExercise, locked, starterScenarios = STARTER_SCENARIOS, isPracticeActive = () => false, authorizeAuthoring = async () => {}, coachCall }) {
+export function createAcademyApi({ getState, setState, persist, providerCall, createSession, publicSession, nextExercise, locked, starterScenarios = STARTER_SCENARIOS, isPracticeActive = () => false, authorizeAuthoring = async () => {}, coachCall, libraryScope = 'personal' }) {
   // The coach chat uses a separate OpenAI key when the server provides one, otherwise the existing Gemini text model.
   const chatProvider = coachCall || (async ({ instructions, messages }) => { const r = await providerCall({ system: instructions, messages, maxOutputTokens: 1600 }, 'tools'); return { text: r.text, usage: r.usage, model: r.model, provider: 'gemini' }; });
   function snapshot(extra = {}) {
@@ -171,6 +172,45 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
       setState(outcome.state); remember(requestId, signature, itemId); await persist();
       return { status: 200, body: snapshot({ result: outcome.result }) };
     });
+  }
+  // Reviews the learner's own real call with the practice rubric. Personal library only: a team library call is company content, not the reviewer's own call.
+  async function reviewCall(itemId, body) {
+    await authorizeAuthoring();
+    if (libraryScope !== 'personal') fail(403, 'ACADEMY_REVIEW_PERSONAL', 'Skill reviews are for calls in your private library. Import your own call there to review it.');
+    const requestId = operationId(body), original = library.getLibraryItem(getState(), 'callSources', itemId);
+    const offer = original.offerId ? library.libraryOf(getState()).offers.find(item => item.id === original.offerId) : null;
+    let prepared;
+    try { prepared = callReviewRequest(original, body, offer); }
+    catch (error) { if (error instanceof CallReviewError) fail(error.status, error.code, error.message); throw error; }
+    const digest = createHash('sha256').update(original.transcript).digest('hex');
+    const signature = JSON.stringify({ action: 'call-review', itemId, digest, settings: prepared.settings });
+    return locked('academy-call-review', `${requestId}:${signature}`, async () => {
+      const prior = receipt(requestId, signature);
+      if (prior) {
+        const record = library.getLibraryItem(getState(), 'callSources', itemId);
+        if (!record.skillReview) fail(409, 'ACADEMY_REQUEST_EXPIRED', 'That review was removed or the transcript changed. Start a fresh review.');
+        return { status: 200, body: snapshot({ result: record.skillReview }) };
+      }
+      const response = await providerCall(prepared.request, 'coaching');
+      await authorizeAuthoring();
+      if (library.getLibraryItem(getState(), 'callSources', itemId).transcript !== original.transcript) fail(409, 'ACADEMY_SOURCE_CHANGED', 'The transcript changed during this review. Nothing was saved; try again.');
+      let raw = response.data;
+      if (!raw && response.text) { try { raw = JSON.parse(response.text); } catch { /* rejected below */ } }
+      let review;
+      try { review = validateCallReview(raw, prepared.turns, prepared.settings, timestamp()); }
+      catch (error) { if (error instanceof CallReviewError) throw new ProviderError(error.code, error.message, error.status); throw error; }
+      const outcome = library.storeCallReview(getState(), itemId, review, timestamp());
+      setState(outcome.state); remember(requestId, signature, itemId); await persist();
+      return { status: 200, body: snapshot({ result: outcome.result }) };
+    });
+  }
+  // Drafts a fictional buyer and company inspired by a call. Nothing is saved; the author reviews and saves it.
+  async function callPersona(itemId, body) {
+    await authorizeAuthoring();
+    const call = library.getLibraryItem(getState(), 'callSources', itemId);
+    const response = await providerCall(personaRequest(call, body?.learnerSpeaker), 'tools');
+    try { return { status: 200, body: { result: validatePersona(response.data, call.transcript) } }; }
+    catch (error) { if (error instanceof CallReviewError) throw new ProviderError(error.code, error.message, error.status); throw error; }
   }
   // Builds a prompt the learner copies to an outside assistant. No AI call, nothing saved, no minutes used.
   function objectionPrompt(itemId, body) {
@@ -335,7 +375,7 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     }
     if (scenario && scenario[2] === 'practice' && method === 'POST') return practice(body, library.scenarioForPractice(getState(), scenario[1]));
     if (scenario && !scenario[2] && method === 'DELETE') return commit(library.deleteLibraryItem(getState(), 'scenarios', scenario[1]));
-    const item = /^\/api\/academy\/(offers|companies|buyers|calls|objections|folders)(?:\/([a-zA-Z0-9_-]+))?(?:\/(refine|analyze|practice|prompt|replay))?$/.exec(pathname);
+    const item = /^\/api\/academy\/(offers|companies|buyers|calls|objections|folders)(?:\/([a-zA-Z0-9_-]+))?(?:\/(refine|analyze|practice|prompt|replay|review|persona))?$/.exec(pathname);
     if (item) {
       const [, area, itemId, action] = item, key = area === 'calls' ? 'callSources' : area;
       if (!itemId && method === 'POST') return commit(library.saveLibraryItem(getState(), key, body, timestamp()));
@@ -344,6 +384,9 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
       if (itemId && action === 'practice' && area === 'objections' && method === 'POST') return practice(body, library.objectionForPractice(getState(), itemId, body));
       if (itemId && action === 'prompt' && area === 'objections' && method === 'POST') return objectionPrompt(itemId, body);
       // Replay a real call: no AI request, built from the reviewed analysis. Personal library only.
+      if (itemId && action === 'review' && area === 'calls' && method === 'POST') return reviewCall(itemId, body || {});
+      if (itemId && action === 'review' && area === 'calls' && method === 'DELETE') { await authorizeAuthoring(); return commit(library.deleteCallReview(getState(), itemId)); }
+      if (itemId && action === 'persona' && area === 'calls' && method === 'POST') return callPersona(itemId, body || {});
       if (itemId && action === 'replay' && area === 'calls' && method === 'POST') { await authorizeAuthoring(); return commit(library.replayCall(getState(), itemId, body || {}, timestamp())); }
       if (itemId && method === 'POST' && ((area === 'offers' && action === 'refine') || (area === 'calls' && action === 'analyze'))) return analyzeItem(key, itemId, body);
     }

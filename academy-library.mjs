@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { MARKETS, ALL_CALL_TYPES, ATTITUDES, callTypeFits, defaultCallType, isRetail } from './practice-tracks.mjs';
+import { storedCallReview } from './call-review.mjs';
 
 export class AcademyLibraryError extends Error {
   constructor(status, code, message) { super(message); this.name = 'AcademyLibraryError'; this.status = status; this.code = code; }
@@ -441,7 +442,10 @@ function callRecord(input, existing, at, stored = false) {
   object(input, 'The call source');
   const permissionConfirmed = boolean(input.permissionConfirmed, existing?.permissionConfirmed ?? false, 'Call permission');
   if (!permissionConfirmed) fail(400, 'ACADEMY_PERMISSION_REQUIRED', 'Confirm that you have permission to use this call and have removed customer names, contact details, and other sensitive information.');
-  return { ...base(existing, at), title: text(input.title, 'Call title', 120, { required: true, fallback: existing?.title }), transcript: text(input.transcript, 'Call transcript', CALL_TRANSCRIPT_LIMIT, { required: true, fallback: existing?.transcript }), sourceType: option(input.sourceType, ['transcript', 'audio_transcript'], existing?.sourceType || 'transcript', 'call source'), permissionConfirmed: true, ...links(input, existing, ['offerId', 'buyerId', 'companyId']), ...(existing?.analysis ? { analysis: storedAnalysis(existing.analysis, 'call') } : {}), ...(stored && input.analysis ? { analysis: storedAnalysis(input.analysis, 'call') } : {}) };
+  const transcript = text(input.transcript, 'Call transcript', CALL_TRANSCRIPT_LIMIT, { required: true, fallback: existing?.transcript });
+  // A skill review of the learner's own call is kept only while its quotes still match the transcript.
+  const review = storedCallReview(stored && input.skillReview ? input.skillReview : existing?.skillReview, transcript);
+  return { ...base(existing, at), title: text(input.title, 'Call title', 120, { required: true, fallback: existing?.title }), transcript, sourceType: option(input.sourceType, ['transcript', 'audio_transcript'], existing?.sourceType || 'transcript', 'call source'), permissionConfirmed: true, ...links(input, existing, ['offerId', 'buyerId', 'companyId']), ...(existing?.analysis ? { analysis: storedAnalysis(existing.analysis, 'call') } : {}), ...(stored && input.analysis ? { analysis: storedAnalysis(input.analysis, 'call') } : {}), ...(review ? { skillReview: review } : {}) };
 }
 function objectionRecord(input, existing, at) {
   object(input, 'The objection');
@@ -465,16 +469,18 @@ export function saveLibraryItem(state, key, input, now) {
   const library = libraryOf(state), at = clock(now), parser = EXTRA_PARSERS[key];
   let previous = existingRecord(library[key], input, 'item');
   // Client-supplied analyses and privilege markers never enter stored records.
-  const clean = { ...input }; delete clean.analysis; delete clean.__trustedAnalysis;
+  const clean = { ...input }; delete clean.analysis; delete clean.__trustedAnalysis; delete clean.skillReview;
   let record = parser(clean, previous, at);
   validateLinks(library, record, key);
   if (key === 'folders' && library.folders.some(item => item.id !== record.id && item.name.toLocaleLowerCase() === record.name.toLocaleLowerCase())) fail(409, 'ACADEMY_FOLDER_EXISTS', 'A folder with this name already exists in this workspace.');
   if (!previous) { previous = library[key].find(item => sameContent(item, record)); if (previous) record = parser(clean, previous, at); }
   // An edited offer/transcript invalidates its old AI analysis.
   if (previous?.analysis && (key === 'offers' || key === 'callSources')) {
-    const before = { ...previous }, after = { ...record }; delete before.analysis; delete after.analysis;
+    const before = { ...previous }, after = { ...record }; delete before.analysis; delete after.analysis; delete before.skillReview; delete after.skillReview;
     if (!sameContent(before, after)) delete record.analysis;
   }
+  // An edited transcript also retires its skill review, so the profile only uses evidence from the words now saved.
+  if (key === 'callSources' && record.skillReview && previous?.transcript !== record.transcript) delete record.skillReview;
   return saved(state, { ...library, [key]: replace(library[key], record, LIMITS[key]) }, record);
 }
 export function deleteLibraryItem(state, key, selectedId) {
@@ -573,6 +579,20 @@ export function replayCall(state, callId, input = {}, now) {
   const record = outcome.result, final = libraryOf(outcome.state);
   const included = composeBuyerBackground(record, (record.objectionIds || []).map(oid => final.objections.find(o => o.id === oid)).filter(Boolean)).includedObjectionIds.length;
   return { state: outcome.state, result: { scenario: record, objections: objectionIds.length, included } };
+}
+/** Saves a checked real-call review on the call (personal library only; the API enforces that). */
+export function storeCallReview(state, callId, review, now) {
+  const library = libraryOf(state), record = getLibraryItem(state, 'callSources', callId);
+  const checked = storedCallReview(review, record.transcript);
+  if (!checked) fail(400, 'ACADEMY_INVALID_REVIEW', 'The review did not match this call’s transcript. Nothing was saved.');
+  record.skillReview = checked; record.updatedAt = clock(now);
+  return saved(state, { ...library, callSources: replace(library.callSources, record, LIMITS.callSources) }, checked);
+}
+/** Removes a call's review from the skill profile. The call and its transcript are kept. */
+export function deleteCallReview(state, callId) {
+  const library = libraryOf(state), record = getLibraryItem(state, 'callSources', callId);
+  delete record.skillReview;
+  return saved(state, { ...library, callSources: replace(library.callSources, record, LIMITS.callSources) }, { deleted: true, id: record.id });
 }
 export function objectionForPractice(state, selectedId, input = {}) {
   const library = libraryOf(state), objection = getLibraryItem(state, 'objections', selectedId);
