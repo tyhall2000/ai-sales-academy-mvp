@@ -790,3 +790,29 @@ connected.
 Transcription of rehearsal parts uses the request budget like other
 transcription. It is not yet metered into the minutes ledger, the same as
 existing transcription.
+
+## Replay a real call (1 December 2026, branch `real-call-replay`)
+
+Move 1 from the competitor review: practice against the objections from your own real calls, without Gong or any call recorder.
+
+**What changed**
+- **Full-length recordings.** Library → Call sources → Import call now accepts recordings of up to 30 minutes and 150 MB (it was a 3 MB, roughly five-minute excerpt). `public/call-audio.js` decodes the file in the browser, mixes it to mono 8 kHz phone-quality audio, and splits it into parts of at most 170 seconds, cutting at the quietest 300 ms near each boundary. Each part goes to the existing `/calls/transcribe` endpoint unchanged (WAV, under 3 MB and five minutes), and the texts are joined in order. Parts without speech are skipped. If a later part fails, the earlier parts are kept and the message says where it stopped. A browser that can't decode the format still sends a file of 3 MB or less as it is, as before. Each part is one AI request against the daily limit (a 30-minute call is about 11).
+- **Longer transcripts.** A call source can hold up to 40,000 characters (`CALL_TRANSCRIPT_LIMIT`, was 20,000). The 2 MB library storage limit still applies.
+- **Replay this call.** An analyzed call with at least one exact-quote objection shows a "Replay this call" panel: conversation type, difficulty (default Advanced), buyer attitude (default Skeptical), and Replay by voice / Replay in text. `POST /api/academy/calls/:id/replay` (`replayCall`):
+  - saves each quoted objection to the Objection map, linked to the call, with its exact quote re-checked against the transcript;
+  - saves one scenario titled "Replay: <call>", tagged `call replay`, linking those objections in the order they came up in the call;
+  - makes **no AI request**. Scenario generation was not used, because it is told to invent a *different* concern.
+
+  Replaying again updates the same scenario and objections (no duplicates). It works in team libraries too, through the same adapter and role checks; team practice then publishes an assignment, as with any team scenario.
+- **Buyer brief uses the real words.** `composeBuyerBackground` now writes a linked objection that has an exact quote of 200 characters or less as `The buyer may say, in these words: "<quote>"` instead of the summary. Longer quotes still use the summary. This also applies to existing scenarios that link call-sourced objections. The 1,200-character brief limit is unchanged; if not every objection fits, the learner is told how many fit before the call starts.
+- A replay starts with `adaptiveDifficulty: false`, so the chosen difficulty is kept.
+
+**Tested**
+- `npm test`: 400 total, 395 passed, 0 failed, 5 database checks skipped. New tests: the replay route (needs analysis, market/type check, no AI call, call order, exact quotes in the brief, a repeat replay reuses everything), and the splitter (mono mixing, contiguous parts under the upload limits, the cut lands in silence, the WAV passes `validateCallAudio`).
+- In the in-app browser on the canned-AI copy (port 4319): a generated 7-minute, 12.8 MB WAV imported as 3 parts and was joined; save, analyze, replay in text, and the call studio opened as "Replay: …" with both quotes in the buyer brief in order. A second replay reused the scenario and kept Advanced. The phone layout has no sideways scroll.
+
+**Not verified**
+- A real recording (MP3/M4A from a phone or Zoom) with real Gemini transcription, including whether speaker labels stay consistent across parts.
+- Safari's audio decoding.
+- A live voice replay with a real microphone.
+- Memory use on a 30-minute file on a low-end phone.

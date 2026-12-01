@@ -35,7 +35,9 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
   - permissioned or redacted call-source import;
   - transcript review;
   - exact-quote objection extraction;
-  - scenario suggestions, which are saved only when the user explicitly saves them.
+  - scenario suggestions, which are saved only when the user explicitly saves them;
+  - full-length recordings (up to 30 minutes), split in the browser by `public/call-audio.js` into parts of under three minutes and transcribed in order, with nothing stored;
+  - **Replay this call** (`replayCall` in `academy-library.mjs`): an explicit action that saves the call's quoted objections and one replay scenario (tagged `call replay`), with no AI request. The buyer raises those objections in call order, using the exact quote when it is 200 characters or less. A replay keeps the difficulty the learner chose.
 - Preserve the Home overview, transcript-linked coaching, bookmarks, progress, evidence-based adaptive practice, and retained-strength review. A practice score is not proof of revenue and not an employment assessment.
 - Preserve the SOP builder, script improvement, call preparation, saved and editable tool documents, and approved private reference notes.
 - Preserve the Objection coach (Objections → AI coach, `coach-chat.mjs` and `public/coach-chat.js`): a saved, ChatGPT-style chat with no form dropdowns. Context comes from a "+" menu in the message box. Under Offers & scripts, the **SOP builder**, **Script improver** and **Call preparation** are separate sub-tabs, each with three modes:
@@ -75,11 +77,11 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
   - current-role checks and result-sharing rules;
   - owner/manager analytics, which never include transcripts or quotes.
 - `provider.mjs`, `live.mjs`, `voice.mjs`: Google text, live voice, and transcription. `ai-engines.mjs`: the catalog of offered Gemini and OpenAI text models, their dated prices, and the usage-to-seconds helpers. `usage-meter.mjs`: meters every AI call into the workspace's `usageLedger`. Text is charged at its exact cost × 750 seconds, with only the monthly total rounded; voice counts second for second. Users pick the coach model with `public/model-picker.js`; usage shows in Review → AI usage (`public/usage-page.js`) and a top-bar meter. `openai-provider.mjs`: OpenAI Responses API, used only by the objection coach chat when the server-only `OPENAI_COACH_API_KEY` is set (model `OPENAI_COACH_MODEL`, default `gpt-6-sol`). Without that key, the coach chat uses Gemini.
-- UI scripts are in `public/`: `app.js`, `home.js`, `academy-learning.js`, `navigation.js`, `call-studio.js`, `live-call.js`, `review.js`, `student-practice.js`, `rehearsal.js`, `teams.js`, `team-analytics.js`. The marketing, auth and admin pages have their own CSS.
+- UI scripts are in `public/`: `app.js`, `home.js`, `academy-learning.js`, `navigation.js`, `call-studio.js`, `live-call.js`, `review.js`, `call-audio.js`, `student-practice.js`, `rehearsal.js`, `teams.js`, `team-analytics.js`. The marketing, auth and admin pages have their own CSS.
 
 ## Commands
 
-- `npm test` runs the suite against simulated providers. The last full run was 397 total, 392 passed, 0 failed, 5 optional database checks skipped.
+- `npm test` runs the suite against simulated providers. The last full run was 400 total, 395 passed, 0 failed, 5 optional database checks skipped.
 - `npm start` runs the app locally. Use `PORT=4318 npm start` in `claude-code-rebuild/`, and the default port 4317 in `prototype/`.
 - For a clean install, use `npm ci`. Do not upgrade packages or change frameworks without a reason Ty has agreed to.
 

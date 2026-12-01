@@ -335,7 +335,7 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
     }
     if (scenario && scenario[2] === 'practice' && method === 'POST') return practice(body, library.scenarioForPractice(getState(), scenario[1]));
     if (scenario && !scenario[2] && method === 'DELETE') return commit(library.deleteLibraryItem(getState(), 'scenarios', scenario[1]));
-    const item = /^\/api\/academy\/(offers|companies|buyers|calls|objections|folders)(?:\/([a-zA-Z0-9_-]+))?(?:\/(refine|analyze|practice|prompt))?$/.exec(pathname);
+    const item = /^\/api\/academy\/(offers|companies|buyers|calls|objections|folders)(?:\/([a-zA-Z0-9_-]+))?(?:\/(refine|analyze|practice|prompt|replay))?$/.exec(pathname);
     if (item) {
       const [, area, itemId, action] = item, key = area === 'calls' ? 'callSources' : area;
       if (!itemId && method === 'POST') return commit(library.saveLibraryItem(getState(), key, body, timestamp()));
@@ -343,6 +343,8 @@ export function createAcademyApi({ getState, setState, persist, providerCall, cr
       if (itemId && !action && method === 'GET') return { status: 200, body: { result: library.getLibraryItem(getState(), key, itemId) } };
       if (itemId && action === 'practice' && area === 'objections' && method === 'POST') return practice(body, library.objectionForPractice(getState(), itemId, body));
       if (itemId && action === 'prompt' && area === 'objections' && method === 'POST') return objectionPrompt(itemId, body);
+      // Replay a real call: no AI request, built from the reviewed analysis. Personal library only.
+      if (itemId && action === 'replay' && area === 'calls' && method === 'POST') { await authorizeAuthoring(); return commit(library.replayCall(getState(), itemId, body || {}, timestamp())); }
       if (itemId && method === 'POST' && ((area === 'offers' && action === 'refine') || (area === 'calls' && action === 'analyze'))) return analyzeItem(key, itemId, body);
     }
     if (pathname === '/api/academy/references' && method === 'POST') return commit(library.saveReference(getState(), body, timestamp()));

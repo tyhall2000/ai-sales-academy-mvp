@@ -317,3 +317,36 @@ test('a saved scenario variation is an explicit child with stable retry ID and l
   assert.deepEqual(result.body.library.scenarios.find(item => item.id === baseline.id), baseline);
   assert.equal((await app.api(`/api/academy/scenarios/foreign-baseline/variant`, { requestId: 'foreign-parent' })).status, 404);
 });
+
+test('replaying an analyzed call saves its quoted objections and a matching scenario without an AI request, and replaying again reuses them', async t => {
+  let providerCalls = 0;
+  const transcript = 'Speaker 1: Thanks for taking the call.\nSpeaker 2: We already have a vendor for this.\nSpeaker 1: What do you like about them?\nSpeaker 2: Honestly, that is too expensive for us right now.';
+  const draft = { ...callDraft, objections: [
+    { title: 'Price', statement: 'The price is too high right now.', category: 'Price', quote: 'that is too expensive for us right now.', responses: [{ label: 'Clarify', text: 'Compared with what?' }] },
+    { title: 'Has a vendor', statement: 'They already use a vendor.', category: 'Status quo', quote: 'We already have a vendor for this.', responses: [] },
+  ] };
+  const app = await appFor(t, { fetchImpl: async () => { providerCalls++; return candidate(draft); } });
+  const call = (await app.api('/api/academy/calls', { title: 'Lost renewal call', transcript, permissionConfirmed: true })).body.result;
+  assert.equal((await app.api(`/api/academy/calls/${call.id}/replay`, {})).status, 409, 'A replay needs an analysis first.');
+  assert.equal((await app.api(`/api/academy/calls/${call.id}/analyze`, { requestId: 'replay-analysis' })).status, 200);
+  const before = providerCalls;
+  assert.equal((await app.api(`/api/academy/calls/${call.id}/replay`, { market: 'retail', callType: 'cold' })).status, 400, 'The conversation type must fit the market.');
+  const first = await app.api(`/api/academy/calls/${call.id}/replay`, { market: 'b2b', callType: 'cold', difficulty: 'advanced', attitude: 'skeptical' });
+  assert.equal(first.status, 200); assert.equal(providerCalls, before, 'Building a replay makes no AI request.');
+  const { scenario, objections, included } = first.body.result;
+  assert.equal(objections, 2); assert.equal(included, 2);
+  assert.equal(scenario.callSourceId, call.id); assert.equal(scenario.focusSkill, 'objections'); assert.equal(scenario.callType, 'cold'); assert.ok(scenario.tags.includes('call replay'));
+  let lib = (await app.api('/api/academy')).body.library;
+  const saved = scenario.objectionIds.map(id => lib.objections.find(o => o.id === id));
+  assert.deepEqual(saved.map(o => o.sourceQuote), ['We already have a vendor for this.', 'that is too expensive for us right now.'], 'Objections follow the order of the call.');
+  const again = await app.api(`/api/academy/calls/${call.id}/replay`, { market: 'b2b', callType: 'discovery', difficulty: 'intermediate' });
+  assert.equal(again.body.result.scenario.id, scenario.id); assert.equal(again.body.result.scenario.callType, 'discovery');
+  lib = (await app.api('/api/academy')).body.library;
+  assert.equal(lib.objections.length, 2); assert.equal(lib.scenarios.filter(s => s.callSourceId === call.id).length, 1);
+  const { scenarioForPractice } = await import('../academy-library.mjs');
+  const disk = JSON.parse(await fs.readFile(path.join(app.dataDir, 'learning.json'), 'utf8'));
+  const background = scenarioForPractice(disk, scenario.id).buyerSettings.background;
+  assert.match(background, /The buyer may say, in these words: “We already have a vendor for this\.”/);
+  assert.match(background, /in these words: “that is too expensive for us right now\.”/);
+  assert.ok(background.indexOf('vendor') < background.indexOf('expensive'));
+});

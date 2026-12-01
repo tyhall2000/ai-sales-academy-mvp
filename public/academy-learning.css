@@ -79,6 +79,9 @@
 .ws-file:focus-visible + .ws-drop { outline:2px solid var(--accent); }
 .ws-drop { margin-top:16px; padding:25px; border:1px dashed var(--line-strong); color:var(--ink-muted); text-align:center; border-radius:6px; font-size:12px; }
 .ws-transcript { white-space:pre-wrap; overflow-wrap:anywhere; padding:20px; max-height:450px; overflow-y:auto; font-size:12px; line-height:1.9; color:var(--ink-body); background:var(--canvas); border-radius:6px; margin-top:20px; }
+.ws-replay { padding:21px; margin:24px 0; background:var(--canvas); border:1px solid var(--line); border-radius:8px; }
+.ws-replay h3 { font-size:15px; margin-top:4px; }
+.ws-replay .ws-actions { margin-top:14px; }
 .ws-extracted { border-left:2px solid var(--a-40); padding:7px 0 7px 20px; margin-top:27px; }
 .ws-extracted blockquote { margin:0 0 15px; font-size:14px; color:var(--ink-body); line-height:1.8; }
 .ws-starters { margin:30px 0 0; border-top:1px solid var(--line); padding-top:24px; }

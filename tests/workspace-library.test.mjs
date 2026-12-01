@@ -43,7 +43,7 @@ test('saved scenario links stay within one workspace, retain fictional buyer ide
 
 test('call sources require deliberate permission, reject large transcripts and never fabricate source quote provenance', () => {
   error(() => library.saveCallSource(empty(), { title: 'Call', transcript: 'Buyer: That is too expensive.' }, NOW));
-  error(() => library.saveCallSource(empty(), { title: 'Call', transcript: 'x'.repeat(20001), permissionConfirmed: true }, NOW));
+  error(() => library.saveCallSource(empty(), { title: 'Call', transcript: 'x'.repeat(library.CALL_TRANSCRIPT_LIMIT + 1), permissionConfirmed: true }, NOW));
   const call = library.saveCallSource(empty(), { title: 'Redacted fictional call', transcript: 'Buyer: That is too expensive.\nSeller: What are you comparing it with?', permissionConfirmed: true, sourceType: 'audio_transcript' }, NOW);
   const objection = library.saveObjection(call.state, { title: 'Price concern', statement: 'That is too expensive.', callSourceId: call.result.id, sourceQuote: 'That is too expensive.', responses: [{ label: 'Explore', text: 'What feels expensive compared with your current approach?' }] }, NOW);
   assert.equal(objection.result.responses.length, 1);

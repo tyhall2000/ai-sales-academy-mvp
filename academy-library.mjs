@@ -116,6 +116,9 @@ function scenarioRecord(input, existing, at) {
 const BRIEF_FIELDS = Object.freeze({ priorities: 400, currentSolution: 300, concerns: 400, successCriteria: 300, prepNotes: 500 });
 const BRIEF_LABELS = Object.freeze({ priorities: 'Buyer priorities', currentSolution: 'What the buyer uses today', concerns: 'Likely pushback' });
 export const BUYER_BACKGROUND_LIMIT = 1200;
+const REPLAY_QUOTE_LIMIT = 200;
+export const REPLAY_TAG = 'call replay';
+export const CALL_TRANSCRIPT_LIMIT = 40000;
 function briefRecord(input, existing) {
   const provided = input === undefined || input === null ? {} : object(input, 'Scenario brief');
   const result = {};
@@ -134,7 +137,9 @@ export function composeBuyerBackground(record, objections = []) {
   // scenario is saved, so this never fails a practice start; it stops adding.
   const included = [];
   for (const objection of objections) {
-    const line = `The buyer may say: ${objection.statement}`;
+    // An objection saved from a real call carries the buyer's exact words. A short quote is used instead of the summary, so a replay sounds like the call and more objections fit.
+    const quote = typeof objection.sourceQuote === 'string' && objection.sourceQuote.trim() && objection.sourceQuote.length <= REPLAY_QUOTE_LIMIT ? objection.sourceQuote.trim() : '';
+    const line = quote ? `The buyer may say, in these words: “${quote}”` : `The buyer may say: ${objection.statement}`;
     if ((composed ? composed.length + 1 : 0) + line.length > BUYER_BACKGROUND_LIMIT) break;
     composed = composed ? `${composed}\n${line}` : line; included.push(objection.id);
   }
@@ -436,7 +441,7 @@ function callRecord(input, existing, at, stored = false) {
   object(input, 'The call source');
   const permissionConfirmed = boolean(input.permissionConfirmed, existing?.permissionConfirmed ?? false, 'Call permission');
   if (!permissionConfirmed) fail(400, 'ACADEMY_PERMISSION_REQUIRED', 'Confirm that you have permission to use this call and have removed customer names, contact details, and other sensitive information.');
-  return { ...base(existing, at), title: text(input.title, 'Call title', 120, { required: true, fallback: existing?.title }), transcript: text(input.transcript, 'Call transcript', 20000, { required: true, fallback: existing?.transcript }), sourceType: option(input.sourceType, ['transcript', 'audio_transcript'], existing?.sourceType || 'transcript', 'call source'), permissionConfirmed: true, ...links(input, existing, ['offerId', 'buyerId', 'companyId']), ...(existing?.analysis ? { analysis: storedAnalysis(existing.analysis, 'call') } : {}), ...(stored && input.analysis ? { analysis: storedAnalysis(input.analysis, 'call') } : {}) };
+  return { ...base(existing, at), title: text(input.title, 'Call title', 120, { required: true, fallback: existing?.title }), transcript: text(input.transcript, 'Call transcript', CALL_TRANSCRIPT_LIMIT, { required: true, fallback: existing?.transcript }), sourceType: option(input.sourceType, ['transcript', 'audio_transcript'], existing?.sourceType || 'transcript', 'call source'), permissionConfirmed: true, ...links(input, existing, ['offerId', 'buyerId', 'companyId']), ...(existing?.analysis ? { analysis: storedAnalysis(existing.analysis, 'call') } : {}), ...(stored && input.analysis ? { analysis: storedAnalysis(input.analysis, 'call') } : {}) };
 }
 function objectionRecord(input, existing, at) {
   object(input, 'The objection');
@@ -524,6 +529,50 @@ export function storeLibraryAnalysis(state, key, selectedId, analysis, now) {
   record.analysis = key === 'offers' ? validateOfferAnalysis(analysis) : validateCallAnalysis(analysis, record.transcript);
   record.updatedAt = clock(now);
   return saved(state, { ...library, [key]: replace(library[key], record, LIMITS[key]) }, record.analysis);
+}
+/**
+ * "Replay this call": saves the objections an analysis quoted from a real call
+ * (each exact quote is checked against the transcript again) and a scenario
+ * whose buyer raises those same concerns, in the order they came up. No AI
+ * request: the scenario is built from the reviewed analysis, so nothing is
+ * invented. Repeating a replay updates the same scenario and objections.
+ */
+export function replayCall(state, callId, input = {}, now) {
+  object(input, 'Replay settings');
+  const call = getLibraryItem(state, 'callSources', callId);
+  const found = (call.analysis?.objections || []).filter(item => typeof item.quote === 'string' && call.transcript.includes(item.quote));
+  if (!found.length) fail(409, 'ACADEMY_REPLAY_NEEDS_OBJECTIONS', 'Analyze this call first. A replay needs at least one objection quoted from the call.');
+  const market = option(input.market, MARKETS, 'b2b', 'market');
+  const callType = option(input.callType, ALL_CALL_TYPES, defaultCallType(market), 'call type');
+  if (!callTypeFits(market, callType)) fail(400, 'ACADEMY_INVALID_INPUT', isRetail(market) ? 'Choose the sales floor, the checkout, or the service desk for retail practice.' : 'Choose a cold call or a discovery call for sales practice.');
+  const attitude = option(input.attitude, ATTITUDES, 'skeptical', 'buyer attitude');
+  const difficulty = option(input.difficulty, ['beginner', 'intermediate', 'advanced'], 'advanced', 'difficulty');
+  const ordered = [...found].sort((a, b) => call.transcript.indexOf(a.quote) - call.transcript.indexOf(b.quote));
+  let current = state; const objectionIds = [];
+  for (const item of ordered) {
+    const existing = libraryOf(current).objections.find(o => o.callSourceId === call.id && o.sourceQuote === item.quote);
+    const outcome = saveLibraryItem(current, 'objections', { ...(existing ? { id: existing.id } : {}), title: item.title, statement: item.statement, category: item.category, responses: existing ? existing.responses : item.responses, callSourceId: call.id, sourceQuote: item.quote, ...(call.offerId ? { offerId: call.offerId } : {}), ...(call.buyerId ? { buyerId: call.buyerId } : {}) }, now);
+    current = outcome.state; objectionIds.push(outcome.result.id);
+  }
+  const library = libraryOf(current);
+  const offer = library.offers.find(item => item.id === call.offerId), buyer = library.buyers.find(item => item.id === call.buyerId);
+  const previous = library.scenarios.find(item => item.callSourceId === call.id && (item.tags || []).includes(REPLAY_TAG));
+  const background = 'Replay of a real call. Raise these concerns in this order, naturally, and accept only answers that address them.';
+  const outcome = saveScenario(current, {
+    ...(previous ? { id: previous.id } : {}),
+    title: `Replay: ${call.title}`.slice(0, 120), market, callType, focusSkill: 'objections',
+    callSourceId: call.id, objectionIds: objectionIds.slice(0, 12), tags: [...new Set([...(previous?.tags || []), REPLAY_TAG])],
+    ...(offer ? { offerId: offer.id } : {}), ...(buyer ? { buyerId: buyer.id } : {}),
+    context: {
+      offer: (offer ? [offer.title, offer.promise].filter(Boolean).join('. ') : 'The offer discussed on the saved call').slice(0, 600),
+      buyer: (buyer ? [buyer.name, buyer.role].filter(Boolean).join(', ') : 'A fictional buyer in the same situation as the saved call').slice(0, 400),
+      objective: 'Handle the concerns that came up on the real call and agree a clear next step.',
+    },
+    buyerSettings: { attitude, difficulty, background },
+  }, now);
+  const record = outcome.result, final = libraryOf(outcome.state);
+  const included = composeBuyerBackground(record, (record.objectionIds || []).map(oid => final.objections.find(o => o.id === oid)).filter(Boolean)).includedObjectionIds.length;
+  return { state: outcome.state, result: { scenario: record, objections: objectionIds.length, included } };
 }
 export function objectionForPractice(state, selectedId, input = {}) {
   const library = libraryOf(state), objection = getLibraryItem(state, 'objections', selectedId);
