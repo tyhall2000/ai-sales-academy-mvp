@@ -53,6 +53,7 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
 - Preserve presentation rehearsal (`rehearsal.mjs`, `public/rehearsal.js`). The AI audience stays silent while the student presents. Speech is recorded in parts under a minute, each transcribed and not stored. The critique uses the supplied rubric's criteria with levels, never marks or a grade. The Q&A session receives the slides, the delivery and the likely questions.
 - Preserve Interviews & presentations (`public/student-practice.js`, routes `/prep/interview` and `/prep/presentation`): a pill-and-card setup with the learner's own materials (saved documents, including PowerPoint, and pasted notes; at most three documents), then the same call studio by voice or text. Materials are untrusted data inside a delimited block. Interviewers never ask for protected personal information, and feedback is never a hiring, admissions or grading decision.
 - Keep the platform owner's demo workspace separate from personal practice, account management, and shared teams. It starts with fictional practice records. Require a verified, current owner session on the server and scope demo call tickets to that workspace.
+- **Classes** (move 2, built on teams): an instructor creates a class (term, section), shares one class code, and publishes assignments (sales, retail, interview or presentation Q&A) with a due date, instructions and their own guidelines or rubric. Classroom settings live in the team's `training_library` JSON (`classroom` key), so there is no new column; only the class code's hash is stored. Verified accounts join straight away, others wait for approval; classes allow 150 members. Class membership gives student access and never makes a student a learner-only member (they keep their own personal practice). Instructor guidelines reach the buyer and feedback as reference data only; levels still come from the fixed four-skill rubric. Completion (on time, late, missing) can be downloaded as a spreadsheet-safe CSV; it records practice done, never a grade.
 - Roles:
   - Solo users author their own personal libraries.
   - Team owners and managers author company libraries, publish assignments, and see team analytics.
@@ -83,7 +84,7 @@ This is Ty Hall's sales-practice application. These rules apply to every coding 
 
 ## Commands
 
-- `npm test` runs the suite against simulated providers. The last full run was 406 total, 401 passed, 0 failed, 5 optional database checks skipped.
+- `npm test` runs the suite against simulated providers. The last full run was 410 total, 405 passed, 0 failed, 5 optional database checks skipped.
 - `npm start` runs the app locally. Use `PORT=4318 npm start` in `claude-code-rebuild/`, and the default port 4317 in `prototype/`.
 - For a clean install, use `npm ci`. Do not upgrade packages or change frameworks without a reason Ty has agreed to.
 

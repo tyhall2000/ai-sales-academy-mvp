@@ -23,10 +23,13 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     if (!actor) return { mode: 'solo', role: 'owner', canAuthor: true, teams: [], billingEnabled: false };
     const teams = await service();
     const result = await teams.list(actor);
-    const available = (result.teams || []).map(team => ({ id: team.id, name: team.name, role: team.role, status: team.status }));
+    const available = (result.teams || []).map(team => ({ id: team.id, name: team.name, role: team.role, status: team.status, kind: team.kind === 'class' ? 'class' : 'team', ...(team.kind === 'class' ? { term: team.term || '' } : {}) }));
     const active = available.filter(team => team.status === 'active');
     const author = active.find(team => team.role === 'owner') || active.find(team => team.role === 'manager');
-    return { mode: author ? 'team_admin' : active.length ? 'team_learner' : 'solo', role: author?.role || (active.length ? 'learner' : 'owner'), canAuthor: Boolean(author) || !active.length, teams: available, billingEnabled: false };
+    // A student in a class still owns their personal practice. Only company-team membership makes someone a learner-only member.
+    const learnerOnly = !author && active.some(team => team.kind !== 'class');
+    const classMember = active.some(team => team.kind === 'class');
+    return { mode: author ? 'team_admin' : learnerOnly ? 'team_learner' : 'solo', role: author?.role || (learnerOnly ? 'learner' : 'owner'), canAuthor: Boolean(author) || !learnerOnly, classMember, teams: available, billingEnabled: false };
   }
   async function authorizeAuthoring() {
     const access = await capabilities();
@@ -62,12 +65,14 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
         return { status: 200, body: envelope(session) };
       }
       if (getState().sessions.length >= 200) fail(409, 'HISTORY_LIMIT', 'This prototype holds 200 practices. Clear practice history in Settings before adding more.');
-      const session = createSession({ ...allowed.practice, focusSkill, mode: 'live', stage: 'practice', adaptiveDifficulty: false });
+      // The assignment was just authorized, so a class's interview or presentation work needs no separate student access.
+      const session = createSession({ ...allowed.practice, focusSkill, mode: 'live', stage: 'practice', adaptiveDifficulty: false }, { teamAuthorized: true });
       session.teamAssignment = structuredClone(allowed.practice.teamAssignment);
       session.teamAssignmentSnapshot = structuredClone(allowed.practice.teamAssignmentSnapshot);
       if (allowed.practice.responseApproach) session.responseApproach = structuredClone(allowed.practice.responseApproach);
       if (body.adaptiveFocus === true) session.teamAdaptation = { baseFocusSkill: allowed.practice.focusSkill, focusSkill: session.focusSkill };
-      session.workspaceGuidance = { playbook: typeof allowed.teamPlaybook === 'string' ? allowed.teamPlaybook.slice(0, 4000) : '', rubricGuidance: '' };
+      // The instructor's guidelines or rubric reach the buyer and the feedback as reference data; the fixed four-skill rubric still decides the levels.
+      session.workspaceGuidance = { playbook: typeof allowed.teamPlaybook === 'string' ? allowed.teamPlaybook.slice(0, 4000) : '', rubricGuidance: typeof allowed.assignment?.classwork?.guidelines === 'string' ? allowed.assignment.classwork.guidelines.slice(0, 3000) : '' };
       session.creationRequestId = `team:${body.requestId}`;
       const state = getState();
       setState({ ...state, sessions: [...state.sessions, session], academyOperations: [...(state.academyOperations ?? []), { id: body.requestId, signature, resultId: session.id }].slice(-400) });
@@ -132,11 +137,11 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     const teams = await service();
     if (method !== 'GET' && isPracticeActive()) fail(409, 'LIVE_CALL_ACTIVE', 'Hang up the current call before changing your team workspace.');
     if (pathname === '/api/teams' && method === 'GET') return { status: 200, body: await teams.list(actor) };
-    if (pathname === '/api/teams' && method === 'POST') { await authorizeAuthoring(); return { status: 201, body: await teams.create(actor, { name: body.name }) }; }
-    if (pathname === '/api/teams/join' && method === 'POST') return { status: 200, body: await teams.join(actor, { token: body.token }) };
+    if (pathname === '/api/teams' && method === 'POST') { await authorizeAuthoring(); return { status: 201, body: await teams.create(actor, { name: body.name, ...(body.kind === 'class' ? { kind: 'class', term: body.term, section: body.section } : {}) }) }; }
+    if (pathname === '/api/teams/join' && method === 'POST') return { status: 200, body: typeof body.code === 'string' ? await teams.joinClass(actor, { code: body.code }) : await teams.join(actor, { token: body.token }) };
     const libraryRoute = /^\/api\/teams\/([a-zA-Z0-9_-]+)\/library(\/.*)?$/.exec(pathname);
     if (libraryRoute) return libraryAction(teams, libraryRoute[1], libraryRoute[2] || '', method, body);
-    const route = /^\/api\/teams\/([a-zA-Z0-9_-]+)(?:\/(invites|members|assignments|submissions|analytics)(?:\/([a-zA-Z0-9_-]+))?(?:\/(practice|submissions))?)?$/.exec(pathname);
+    const route = /^\/api\/teams\/([a-zA-Z0-9_-]+)(?:\/(invites|members|assignments|submissions|analytics|class-code)(?:\/([a-zA-Z0-9_-]+))?(?:\/(practice|submissions))?)?$/.exec(pathname);
     if (!route) fail(404, 'TEAM_NOT_FOUND', 'This team action could not be found.');
     const [, teamId, area, itemId, action] = route;
     if (!area && method === 'GET') return { status: 200, body: await teams.detail(actor, teamId) };
@@ -150,6 +155,7 @@ export function createTeamsApi({ getTeams, account, getState, setState, persist,
     }
     if (!area && method === 'PUT') return { status: 200, body: await teams.update(actor, teamId, { name: body.name, playbook: body.playbook }) };
     if (area === 'invites' && !itemId && !action && method === 'POST') return { status: 201, body: await teams.invite(actor, teamId) };
+    if (area === 'class-code' && !itemId && !action && method === 'POST') return { status: 201, body: await teams.classCode(actor, teamId) };
     if (area === 'members' && itemId && !action && method === 'PUT') return { status: 200, body: await teams.member(actor, teamId, itemId, { status: body.status, role: body.role }) };
     if (area === 'assignments' && !itemId && !action && method === 'POST') return { status: 201, body: await teams.saveAssignment(actor, teamId, body) };
     if (area === 'assignments' && itemId && !action && method === 'DELETE') return { status: 200, body: await teams.archiveAssignment(actor, teamId, itemId) };

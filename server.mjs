@@ -445,6 +445,13 @@ export async function createAppServer({
   }
 
   const currentStudentAccess = () => studentAccess({ hosted, demoMode, isOwner: accountAccess?.isOwner === true, account, accountPolicy, experience: validExperience(state.experience) });
+  // Membership of a class also gives student access, unless the owner switched it off for this account.
+  async function studentAccessNow() {
+    const base = currentStudentAccess();
+    if (base.enabled || base.source === 'switch' || !hosted || !account) return base;
+    try { if ((await teamsApi.capabilities()).classMember) return { enabled: true, source: 'class' }; } catch { /* teams unavailable: keep the base answer */ }
+    return base;
+  }
   function createSession(body, override = {}) {
     const mode = body.mode ?? 'live';
     if (!['live', 'walkthrough'].includes(mode)) throw new HttpError(400, 'INVALID_MODE', 'Choose live practice or the example walkthrough.');
@@ -455,7 +462,7 @@ export async function createAppServer({
     if (body.callType !== undefined && !tracks.ALL_CALL_TYPES.includes(body.callType)) throw new HttpError(400, 'INVALID_CALL_TYPE', 'Choose one of the listed conversation types.');
     const market = tracks.resolveMarket(body.market, body.callType, state.academyLearning.onboarding.market ?? null);
     const callType = body.callType ?? tracks.defaultCallType(market);
-    if (tracks.isStudentTrack(market) && !currentStudentAccess().enabled) throw new HttpError(403, 'STUDENT_ACCESS_REQUIRED', 'Interview and presentation practice is part of the student experience. Choose it in Preferences, or ask the Academy owner to turn it on for your account.');
+    if (tracks.isStudentTrack(market) && !override.teamAuthorized && !override.studentChecked && !currentStudentAccess().enabled) throw new HttpError(403, 'STUDENT_ACCESS_REQUIRED', 'Interview and presentation practice is part of the student experience. Choose it in Preferences, or ask the Academy owner to turn it on for your account.');
     if (!tracks.callTypeFits(market, callType)) throw new HttpError(400, 'INVALID_CALL_TYPE', tracks.isRetail(market) ? 'Choose the sales floor, the checkout, or the service desk for retail practice.' : market === 'interview' ? 'Choose a job, internship or program interview.' : market === 'presentation' ? 'Presentation practice uses the Q&A setting.' : 'Choose a cold call or a scheduled discovery meeting.');
     let buyerSettings = buyerSettingsInput(body.buyerSettings);
     const assignment = body.assignmentId ? state.workspace.assignments.find((item) => item.id === body.assignmentId) : null;
@@ -587,13 +594,13 @@ export async function createAppServer({
           const experience = validExperience(body?.experience);
           if (!experience) throw new HttpError(400, 'INVALID_EXPERIENCE', 'Choose sales, student, or both.');
           state = { ...state, experience }; await persist();
-          return json(200, { experience, studentAccess: currentStudentAccess() });
+          return json(200, { experience, studentAccess: await studentAccessNow() });
         }
         if (pathname === '/api/bootstrap' && req.method === 'GET') return json(200, {
           csrfToken, hosted, ...(demoMode ? { demoMode: true } : {}), ...(hosted && account ? { account: { id: account.id, name: account.name, email: account.email, emailVerified: account.emailVerified === true }, accountAccess } : {}), settings: { ...settings(), readOnly: hosted }, skills: learning.SKILLS, scenarios: learning.SCENARIOS, lessons: [], workspaceAccess: await teamsApi.capabilities(),
           profile: state.profile, sessions: state.sessions.map(sessionSummary).reverse(), nextExercise: nextExercise(),
           academy: academyApi.snapshot(),
-          experience: validExperience(state.experience), studentAccess: currentStudentAccess(),
+          experience: validExperience(state.experience), studentAccess: await studentAccessNow(),
           workspace: state.workspace, voice: VOICE_CONFIG, callImport: CALL_IMPORT_CONFIG, live: liveConfig,
           usage: { requestsToday: state.usage?.date === day() ? state.usage.requests : 0, dailyLimit: dailyRequestLimit },
         });
@@ -623,7 +630,7 @@ export async function createAppServer({
         if (rehearsalRoute) {
           // Presentation rehearsal: student access and authoring rights are required for every action.
           await teamsApi.authorizeAuthoring();
-          if (!currentStudentAccess().enabled) throw new HttpError(403, 'STUDENT_ACCESS_REQUIRED', 'Presentation rehearsal is part of the student experience.');
+          if (!(await studentAccessNow()).enabled) throw new HttpError(403, 'STUDENT_ACCESS_REQUIRED', 'Presentation rehearsal is part of the student experience.');
           const [, id, action] = rehearsalRoute;
           const all = rehearsal.rehearsalsOf(state);
           const save = async (record) => { state = { ...state, rehearsals: [record, ...rehearsal.rehearsalsOf(state).filter((r) => r.id !== record.id)].slice(0, rehearsal.REHEARSAL_LIMITS.stored) }; await persist(); return record; };
@@ -657,7 +664,7 @@ export async function createAppServer({
             const existing = state.sessions.find((item) => item.creationRequestId === qa.requestId);
             if (existing) return json(200, { session: publicSession(existing), profile: state.profile, nextExercise: nextExercise(existing) });
             if (state.sessions.length >= 200) throw new HttpError(409, 'HISTORY_LIMIT', 'This prototype holds 200 practices. Clear saved learning data in Settings to start over.');
-            const session = createSession(qa);
+            const session = createSession(qa, { studentChecked: true });
             session.creationRequestId = qa.requestId; session.rehearsalId = found.id;
             state.sessions.push(session);
             await save({ ...found, qaSessionIds: [...(found.qaSessionIds || []), session.id].slice(-10), updatedAt: now() });
@@ -845,7 +852,8 @@ export async function createAppServer({
             const existing = state.sessions.find((item) => item.creationRequestId === body.requestId);
             if (existing) return json(200, { session: publicSession(existing), profile: state.profile, nextExercise: nextExercise(existing) });
           }
-          const session = createSession(body);
+          const studentChecked = tracks.isStudentTrack(tracks.resolveMarket(body.market, body.callType, null)) && (await studentAccessNow()).enabled;
+          const session = createSession(body, { studentChecked });
           session.creationRequestId = body.requestId;
           state.sessions.push(session);
           await persist();

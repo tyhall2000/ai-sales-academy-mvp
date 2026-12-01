@@ -840,3 +840,24 @@ Move 1 from the competitor review: practice against the objections from your own
 - Real Gemini reviews of real calls: how well a real model rates them and how often its quotes fail the exact-match checks.
 - Real recordings whose speaker labels drift between parts.
 - A visible "Improving" or "Slipping" trend in the browser (the canned AI always returns the same levels; the unit test covers both).
+
+## Sales classroom (1 December 2026, branch `sales-classroom`)
+
+Move 2 from the competitor review: classes for sales instructors, built on the existing teams.
+
+**What changed**
+- **Create a class** (Team page): class name, term and section. A class is a team whose settings are kept in the `classroom` key of the existing `training_library` JSON column, so no new database column or table is needed. Saving the shared library keeps those settings.
+- **Class code.** The instructor creates one 12-character code (`XXXX-XXXX-XXXX`, no look-alike characters, about 60 bits), valid for 180 days and shown once. Only its SHA-256 hash is stored. A new code turns the old one off. `POST /api/teams/:id/class-code`; students join with `POST /api/teams/join {code}`. Verified accounts join straight away; unverified accounts wait for the instructor's approval.
+- **Limits.** Classes allow 150 active members and 150 pending requests (company teams stay at 25). Owners can now have six teams and classes in total (was three teams).
+- **Assignments** gain optional classwork on any team: a due date, instructions (2,000 characters) and the instructor's guidelines or rubric (3,000). Classes can also assign interview (job, internship, program) and presentation Q&A practice. The guidelines go into the session's `rubricGuidance`, so the AI buyer and the feedback see them as reference data; levels still come from the fixed four-skill rubric and validation.
+- **Student access.** Membership of a class gives student access (`source: 'class'`) unless the owner switched it off for that account. A class assignment for interview or presentation practice is allowed because the assignment itself was authorized.
+- **Students keep their own workspace.** Class membership does not count toward "learner-only" status, so a student can still build their own interview and presentation practice. Company-team learners are unchanged.
+- **Completion** (Analytics tab): each student's first shared result per assignment against the due date (on time, late, missing, not yet), and a CSV download. Cells are quoted, and any value starting with `=`, `+`, `-`, `@`, tab or carriage return gets a leading apostrophe so a spreadsheet can't run it as a formula. It records practice done, never a grade, and still counts only results students chose to share.
+
+**Tested**
+- `npm test`: 410 total, 405 passed, 0 failed, 5 database checks skipped. New tests cover class creation and settings, a code stored only as a hash, verified versus unverified joining, a rotated or expired code, company teams refusing codes, the 150 limit, library saves keeping class settings, classwork validation, a class student keeping authoring rights, completion statuses and CSV formula safety.
+- In the in-app browser, with two local servers sharing an in-memory class service: the instructor created a class, created a code and an interview assignment with a due date and guidelines; the student joined with the code typed in lowercase with spaces, opened the assignment in the call studio, and the guidelines were on the session; the instructor saw the completion table.
+
+**Not verified**
+- The real Supabase database. The new class-code lookup is a JSON-path query on `academy_teams` with no index, which is fine at this size.
+- Student-paid semester access. Billing doesn't exist yet, so classes are free like teams.

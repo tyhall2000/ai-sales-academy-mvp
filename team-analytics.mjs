@@ -48,7 +48,8 @@ export function teamAnalytics(detail, now = new Date().toISOString()) {
     return {
       id: item.id, title: item.title, focusSkill: item.focusSkill ?? null, callType: item.callType ?? null, archived: item.archived === true,
       assignedTo: item.assigneeId ? assignee?.name || 'One member' : 'Everyone', eligibleMembers: item.assigneeId ? (assignee ? 1 : 0) : members.length,
-      membersShared: new Set(own.map(result => result.userId)).size, sharedResults: own.length,
+      membersShared: new Set(own.map(result => result.userId)).size, sharedResults: own.length, dueAt: item.classwork?.dueAt ?? null,
+      onTime: item.classwork?.dueAt ? new Set(own.filter(result => (time(result.createdAt) ?? Infinity) <= time(item.classwork.dueAt)).map(result => result.userId)).size : null,
       lastSharedAt: own.reduce((best, result) => best ? later(result.createdAt, best) : result.createdAt, null),
     };
   }).sort((a, b) => Number(a.archived) - Number(b.archived) || a.title.localeCompare(b.title));
@@ -60,6 +61,12 @@ export function teamAnalytics(detail, now = new Date().toISOString()) {
   });
 
   const active = assignmentRows.filter(item => !item.archived);
+  // Completion per learner and assignment: when each learner first shared a result, compared with the due date. It records practice done, never a grade.
+  const completion = memberRows.filter(member => member.role === 'learner').map(member => ({ userId: member.userId, name: member.name, byAssignment: Object.fromEntries(assignments.filter(item => !item.archived && (!item.assigneeId || item.assigneeId === member.userId)).map(item => {
+    const first = shared.filter(result => result.userId === member.userId && result.assignmentId === item.id).map(result => time(result.createdAt)).filter(at => at !== null).sort((a, b) => a - b)[0];
+    const due = time(item.classwork?.dueAt);
+    return [item.id, first === undefined ? (due !== null && due < (time(now) ?? Date.now()) ? 'missing' : 'not_yet') : due === null ? 'shared' : first <= due ? 'on_time' : 'late'];
+  })) }));
   return {
     generatedAt: new Date(time(now) ?? Date.now()).toISOString(),
     basis: 'Counts only assigned practice results that learners chose to share and have not withdrawn. Personal practice is not included, and a skill status is a practice observation, not an employment assessment.',
@@ -70,6 +77,7 @@ export function teamAnalytics(detail, now = new Date().toISOString()) {
       sharedWithTranscript: shared.filter(result => result.shareTranscript === true).length,
       lastSharedAt: shared.reduce((best, result) => best ? later(result.createdAt, best) : result.createdAt, null),
     },
-    skills, members: memberRows, assignments: assignmentRows, weekly,
+    classroom: detail?.team?.classroom ? { term: detail.team.classroom.term || '', section: detail.team.classroom.section || '' } : null,
+    skills, members: memberRows, assignments: assignmentRows, completion, weekly,
   };
 }

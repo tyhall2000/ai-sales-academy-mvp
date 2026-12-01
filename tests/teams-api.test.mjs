@@ -456,3 +456,13 @@ test('team owners and managers can turn off outside-AI prompts for company libra
   assert.equal((await f.route('/policy', { externalPrompts: true }, 'PUT')).body.library.policy.externalPrompts, true);
   assert.equal(f.providerCalls, 0);
 });
+
+test('a student in a class keeps their own practice workspace, while a company learner does not', async () => {
+  let teams = [{ id: 'class-a', name: 'Sales 3310', role: 'learner', status: 'active', kind: 'class', term: 'Spring 2027' }];
+  const api = createTeamsApi({ getTeams: () => ({ list: async () => ({ teams }) }), account: USER_A, getState: () => ({ sessions: [] }), setState: () => {}, persist: async () => {}, createSession: () => null, publicSession: value => value, nextExercise: () => null, academySnapshot: () => ({}), locked: async (_n, _k, run) => run() });
+  let access = await api.capabilities();
+  assert.equal(access.mode, 'solo'); assert.equal(access.canAuthor, true); assert.equal(access.classMember, true);
+  teams = [...teams, { id: 'company-a', name: 'Company', role: 'learner', status: 'active', kind: 'team' }];
+  access = await api.capabilities();
+  assert.equal(access.mode, 'team_learner'); assert.equal(access.canAuthor, false); assert.equal(access.classMember, true);
+});

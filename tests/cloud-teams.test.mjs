@@ -51,6 +51,7 @@ function memoryPool() {
       case 'expire-invites': for (const [inviteId, invite] of data.invites) if (invite.team_id === a && Date.parse(invite.expires_at) <= Date.now()) data.invites.delete(inviteId); return rows([]);
       case 'invite-count': return row({ count: [...data.invites.values()].filter(x => x.team_id === a && !x.used_at && Date.parse(x.expires_at) > Date.now()).length });
       case 'invite': { const item = { id: a, team_id: b, token_hash: c, created_by: d, expires_at: new Date(Date.now() + 7 * 86400000).toISOString(), used_at: null, used_by: null }; data.invites.set(a, item); return row(item); }
+      case 'class-code-discover': return row([...data.teams.values()].find(t => t.training_library?.classroom?.joinCodeHash === a) ? { id: [...data.teams.values()].find(t => t.training_library?.classroom?.joinCodeHash === a).id } : null);
       case 'invite-discover': { const item = [...data.invites.values()].find(x => x.token_hash === a); return row(item ? { team_id: item.team_id } : null); }
       case 'invite-lock': return row([...data.invites.values()].find(x => x.token_hash === a && x.team_id === b && !x.used_at && Date.parse(x.expires_at) > Date.now()));
       case 'pending-count': return row({ count: [...data.members.values()].filter(x => x.team_id === a && x.status === 'pending').length });
@@ -116,8 +117,9 @@ test('team ownership comes from owner_id rather than caller/body role claims, wi
   const forged = { ...OUTSIDE, role: 'owner', isOwner: true };
   await rejects(() => teams.detail(forged, created.team.id), 404);
   assert.equal((await teams.list(forged)).teams.length, 0);
-  await teams.create(OWNER, { name: 'Second' }); await teams.create(OWNER, { name: 'Third' });
-  await rejects(() => teams.create(OWNER, { name: 'Fourth' }), 409, 'TEAM_LIMIT');
+  for (const name of ['Second', 'Third', 'Fourth', 'Fifth']) await teams.create(OWNER, { name });
+  await teams.create(OWNER, { name: 'A class counts too', kind: 'class', term: 'Spring 2027' });
+  await rejects(() => teams.create(OWNER, { name: 'Seventh' }), 409, 'TEAM_LIMIT');
   assert(pool.calls.filter(call => call.sql.includes('teams:creator-lock')).every(call => call.sql.includes('FOR UPDATE')));
 });
 
@@ -379,4 +381,49 @@ test('published response approaches are bounded, visible in the approved drill, 
   await rejects(() => teams.submit(LEARNER, 'team-a', saved.id, { session: { ...session, responseApproach: { ...session.responseApproach, text: 'A forged unapproved response' } }, shareTranscript: false }), 409, 'TEAM_ASSIGNMENT_CHANGED');
   for (const responseApproach of [{ label: 'x'.repeat(81), text: 'Bounded text' }, { label: 'Bounded label', text: 'x'.repeat(1501) }]) await rejects(() => teams.saveAssignment(OWNER, 'team-a', { ...input, responseApproach }), 400);
   await rejects(() => teams.saveAssignment(LEARNER, 'team-a', input), 403);
+});
+
+test('a class keeps its settings, shows a join code once, stores only its hash, and lets verified students join straight away', async () => {
+  const pool = memoryPool(), teams = createAcademyTeams({ pool, env: {} });
+  const created = await teams.create(OWNER, { name: 'Sales 3310', kind: 'class', term: 'Spring 2027', section: '02' });
+  assert.deepEqual(created.team.classroom, { kind: 'class', term: 'Spring 2027', section: '02', joinCodeActive: false, joinCodeExpiresAt: null });
+  const teamId = created.team.id;
+  const issued = await teams.classCode(OWNER, teamId);
+  assert.match(issued.code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  const stored = JSON.stringify(pool.data.teams.get(teamId).training_library);
+  assert(!stored.includes(issued.code.replaceAll('-', '')) && !stored.includes(issued.code), 'Only the hash of the class code is stored.');
+  assert.equal((await teams.detail(OWNER, teamId)).team.classroom.joinCodeActive, true);
+  const verified = { ...LEARNER, emailVerified: true };
+  const joined = await teams.joinClass(verified, { code: issued.code.toLowerCase() });
+  assert.deepEqual(joined.membership, { role: 'learner', status: 'active' });
+  assert.equal(joined.team.classroom.term, 'Spring 2027'); assert.equal(joined.team.classroom.joinCodeActive, undefined, 'Students do not see code details.');
+  await rejects(() => teams.joinClass(verified, { code: issued.code }), 409, 'TEAM_ALREADY_MEMBER');
+  const pending = await teams.joinClass({ ...OTHER, emailVerified: false }, { code: issued.code });
+  assert.equal(pending.membership.status, 'pending', 'An unverified account waits for the instructor.');
+  const rotated = await teams.classCode(OWNER, teamId);
+  await rejects(() => teams.joinClass({ ...OUTSIDE, emailVerified: true }, { code: issued.code }), 404, 'TEAM_CLASS_CODE_NOT_FOUND');
+  await rejects(() => teams.joinClass({ ...OUTSIDE, emailVerified: true }, { code: 'not-a-code' }), 400, 'TEAM_INVALID_CLASS_CODE');
+  pool.data.teams.get(teamId).training_library.classroom.joinCodeExpiresAt = new Date(Date.now() - 1000).toISOString();
+  await rejects(() => teams.joinClass({ ...OUTSIDE, emailVerified: true }, { code: rotated.code }), 404, 'TEAM_CLASS_CODE_NOT_FOUND');
+  const list = await teams.list(verified);
+  assert.equal(list.teams[0].kind, 'class'); assert.equal(list.teams[0].term, 'Spring 2027');
+  const company = await teams.create(OWNER, { name: 'A company team' });
+  await rejects(() => teams.classCode(OWNER, company.team.id), 400, 'TEAM_NOT_A_CLASS');
+  await rejects(() => teams.classCode(verified, teamId), 403);
+});
+
+test('classes allow more students than company teams, keep classroom settings when the library changes, and carry classwork', async () => {
+  const pool = memoryPool(), teams = createAcademyTeams({ pool, env: {} });
+  const created = await teams.create(OWNER, { name: 'Sales 3310', kind: 'class', term: 'Fall 2027' }), teamId = created.team.id;
+  for (let index = 0; index < 30; index++) pool.seedMember(teamId, `student-${index}`, 'learner', 'active');
+  pool.seedMember(teamId, LEARNER.id, 'learner', 'pending');
+  assert.equal((await teams.member(OWNER, teamId, LEARNER.id, { status: 'active' })).membership.role, 'owner', 'A 32nd class member can be approved.');
+  const library = await teams.library(OWNER, teamId);
+  await teams.replaceLibrary(OWNER, teamId, { library: library.library, operations: [], revision: library.revision });
+  assert.equal(pool.data.teams.get(teamId).training_library.classroom.term, 'Fall 2027', 'Saving the shared library keeps the class settings.');
+  const saved = await teams.saveAssignment(OWNER, teamId, assignmentInput({ classwork: { dueAt: '2027-10-01T23:59:00Z', instructions: 'Practice twice before class.', guidelines: 'Ask two open questions before pitching.' } }));
+  assert.deepEqual(saved.assignment.classwork, { dueAt: '2027-10-01T23:59:00.000Z', instructions: 'Practice twice before class.', guidelines: 'Ask two open questions before pitching.' });
+  await rejects(() => teams.saveAssignment(OWNER, teamId, assignmentInput({ classwork: { dueAt: 'next tuesday' } })), 400, 'TEAM_INVALID_ASSIGNMENT');
+  const practice = await teams.assignmentForPractice(OWNER, teamId, saved.assignment.id);
+  assert.equal(practice.assignment.classwork.guidelines, 'Ask two open questions before pitching.');
 });

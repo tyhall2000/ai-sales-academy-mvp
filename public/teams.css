@@ -42,3 +42,10 @@
 .teams-transcript p { color:var(--ink-body); font-size:12px; line-height:1.9; margin-top:7px; }
 @media(max-width:1100px) { .teams-layout { grid-template-columns:1fr; } .teams-sidebar { display:block; } }
 @media(max-width:760px) { .teams-card { padding:22px 19px; } .teams-form-row,.teams-member-form { grid-template-columns:1fr; gap:0; } .teams-shared-skills { grid-template-columns:1fr; } .teams-tabs { gap:0 15px; } .teams-tabs button { font-size:12px; }.teams-scope { font-size:11px; } }
+
+/* Classes */
+.teams-classwork { border:1px solid var(--line); border-radius:8px; padding:14px 16px 4px; margin:16px 0; }
+.teams-classwork legend { font-size:13px; font-weight:600; padding:0 6px; color:var(--ink); }
+.teams-due { font-size:13px; font-weight:600; color:var(--ink); margin:6px 0; }
+.teams-due.past { color:var(--ink-muted); }
+.teams-class-code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:20px; letter-spacing:.08em; }

@@ -122,3 +122,22 @@ test('the analytics page renderer shows the server report and escapes member and
   await window.AcademyTeamAnalytics.load('team/../x');
   assert.deepEqual(requests, ['/api/teams/team%2F..%2Fx/analytics']);
 });
+
+test('class completion compares each learner\'s first shared result with the due date, and the CSV is safe to open in a spreadsheet', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const vm = await import('node:vm');
+  const report = detail();
+  report.team = { classroom: { kind: 'class', term: 'Spring 2027' } };
+  report.assignments[0].classwork = { dueAt: '2026-01-01T00:00:00.000Z' };
+  report.members[1].name = '=HYPERLINK(\"http://bad\")';
+  const analytics = teamAnalytics(report, NOW);
+  assert.equal(analytics.classroom.term, 'Spring 2027');
+  assert.ok(analytics.completion.length >= 1);
+  for (const row of analytics.completion) for (const value of Object.values(row.byAssignment)) assert.ok(['on_time', 'late', 'shared', 'missing', 'not_yet'].includes(value));
+  const source = await readFile(new URL('../public/team-analytics.js', import.meta.url), 'utf8');
+  const window = { AcademyCore: { escapeHTML: value => String(value).replace(/[&<>\"']/g, c => '&#' + c.charCodeAt(0) + ';'), api: async () => ({}) } };
+  vm.runInNewContext(source, { window });
+  const csv = window.AcademyTeamAnalytics.completionCSV(analytics);
+  assert.doesNotMatch(csv, /(^|,)\"=/m, 'A cell never starts with a formula character.');
+  assert.match(csv, /\"'=HYPERLINK/);
+});

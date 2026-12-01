@@ -14,7 +14,11 @@ const SKILLS = ['opening', 'discovery', 'objections', 'next_step'];
 const STATUSES = ['not_observed', 'needs_practice', 'developing', 'demonstrated'];
 const TABLES = ['academy_teams', 'academy_team_members', 'academy_team_invites', 'academy_team_assignments', 'academy_team_submissions'];
 const CLIENT_ROLES = ['anon', 'authenticated', 'service_role'];
-const LIMITS = Object.freeze({ ownedTeams: 3, members: 25, assignments: 50 });
+const LIMITS = Object.freeze({ ownedTeams: 6, members: 25, assignments: 50 });
+// A class is a team with classroom settings: more students, a reusable class code, and student practice for its members.
+const CLASS_LIMITS = Object.freeze({ members: 150, pending: 150 });
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CODE_DAYS = 180;
 const quote = value => '"' + value.replaceAll('"', '""') + '"';
 const clone = value => structuredClone(value);
 function canonicalJSON(value) {
@@ -61,12 +65,40 @@ function snapshot(input, previous = {}) {
     },
     ...(exercise === 'objection' ? { exercise, objectionText: text(input.objectionText, 'Saved buyer objection', 1000, previous.objectionText, true) } : {}),
     ...(buyerProfile ? { buyerProfile: { name: text(buyerProfile.name, 'Fictional buyer name', 120, '', true), role: text(buyerProfile.role, 'Fictional buyer role', 120), companyName: text(buyerProfile.companyName, 'Fictional company name', 120), fictional: true } } : {}),
+    ...(() => { const work = classwork(input.classwork, previous.classwork); return work ? { classwork: work } : {}; })(),
     ...(responseApproach ? { responseApproach: { label: text(responseApproach.label, 'Response approach label', 80, '', true), text: text(responseApproach.text, 'Published response approach', 1500, '', true) } } : {}),
   };
 }
+const isPlain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const short = (value, max) => typeof value === 'string' && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value) ? value.trim().slice(0, max) : '';
+/** Classroom settings live with the team's JSON library column, so no new column is needed. */
+function classroomOf(team) {
+  const value = team?.training_library?.classroom;
+  if (!isPlain(value) || value.kind !== 'class') return null;
+  return { kind: 'class', term: short(value.term, 60), section: short(value.section, 60), joinCodeHash: /^[0-9a-f]{64}$/.test(value.joinCodeHash || '') ? value.joinCodeHash : null, joinCodeExpiresAt: iso(value.joinCodeExpiresAt) };
+}
+const publicClassroom = classroom => classroom ? { kind: 'class', term: classroom.term, section: classroom.section, joinCodeActive: Boolean(classroom.joinCodeHash && classroom.joinCodeExpiresAt && Date.parse(classroom.joinCodeExpiresAt) > Date.now()), joinCodeExpiresAt: classroom.joinCodeExpiresAt } : null;
+const memberLimit = team => classroomOf(team) ? CLASS_LIMITS.members : LIMITS.members;
+/** A class code: 12 characters from an unambiguous alphabet (about 60 bits), shown as XXXX-XXXX-XXXX. */
+function newClassCode() { const bytes = randomBytes(12); return Array.from(bytes, byte => CODE_ALPHABET[byte % 32]).join('').replace(/(.{4})(?=.)/g, '$1-'); }
+function classCodeHash(code) {
+  const clean = typeof code === 'string' ? code.toUpperCase().replace(/[\s-]/g, '') : '';
+  if (!/^[A-HJ-NP-Z2-9]{12}$/.test(clean)) fail(400, 'TEAM_INVALID_CLASS_CODE', 'Enter the 12-character class code from your instructor.');
+  return createHash('sha256').update(`class:${clean}`).digest('hex');
+}
+/** Optional classwork on any assignment: a due date, instructions, and the instructor's guidelines or rubric. */
+function classwork(input, previous) {
+  const value = input === undefined ? previous : input;
+  if (value === undefined || value === null) return undefined;
+  object(value);
+  const dueAt = value.dueAt === undefined || value.dueAt === null || value.dueAt === '' ? null : iso(value.dueAt);
+  if (value.dueAt && !dueAt) fail(400, 'TEAM_INVALID_ASSIGNMENT', 'Use a valid due date.');
+  const result = { dueAt, instructions: text(value.instructions, 'Assignment instructions', 2000, ''), guidelines: text(value.guidelines, 'Instructor guidelines or rubric', 3000, '') };
+  return result.dueAt || result.instructions || result.guidelines ? result : undefined;
+}
 function assignmentView(row) {
   return { id: row.id, teamId: row.team_id, title: row.snapshot.title, assigneeId: row.assignee_id || null, version: Number(row.version), archived: row.archived === true,
-    focusSkill: row.snapshot.focusSkill, market: row.snapshot.market, callType: row.snapshot.callType, scenarioContext: clone(row.snapshot.context), buyerSettings: clone(row.snapshot.buyerSettings), ...(row.snapshot.exercise ? { exercise: row.snapshot.exercise, objectionText: row.snapshot.objectionText } : {}), ...(row.snapshot.buyerProfile ? { buyerProfile: clone(row.snapshot.buyerProfile) } : {}), ...(row.snapshot.responseApproach ? { responseApproach: clone(row.snapshot.responseApproach) } : {}), createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) };
+    focusSkill: row.snapshot.focusSkill, market: row.snapshot.market, callType: row.snapshot.callType, scenarioContext: clone(row.snapshot.context), buyerSettings: clone(row.snapshot.buyerSettings), ...(row.snapshot.exercise ? { exercise: row.snapshot.exercise, objectionText: row.snapshot.objectionText } : {}), ...(row.snapshot.buyerProfile ? { buyerProfile: clone(row.snapshot.buyerProfile) } : {}), ...(row.snapshot.responseApproach ? { responseApproach: clone(row.snapshot.responseApproach) } : {}), ...(row.snapshot.classwork ? { classwork: clone(row.snapshot.classwork) } : {}), createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) };
 }
 function submissionView(row) {
   return { id: row.id, teamId: row.team_id, assignmentId: row.assignment_id, userId: row.user_id, userName: row.user_name || 'Team member', sessionId: row.session_id, assignmentVersion: Number(row.assignment_version), shareTranscript: row.share_transcript === true, payload: clone(row.payload), createdAt: iso(row.created_at), updatedAt: iso(row.updated_at), revokedAt: iso(row.revoked_at) };
@@ -217,7 +249,8 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
   async function detailIn(connection, actor, context) {
     const { team, role, status } = context;
     const membership = { role, status };
-    if (status !== 'active') return { team: { id: team.id, name: team.name }, membership, members: [], assignments: [], submissions: [] };
+    const classroom = publicClassroom(classroomOf(team));
+    if (status !== 'active') return { team: { id: team.id, name: team.name, ...(classroom ? { classroom: { kind: 'class', term: classroom.term, section: classroom.section } } : {}) }, membership, members: [], assignments: [], submissions: [] };
     const privileged = ['owner', 'manager'].includes(role);
     let members = [];
     if (privileged) {
@@ -229,29 +262,35 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
       AND ($2::boolean OR assignee_id IS NULL OR assignee_id=$3) ORDER BY archived,updated_at DESC,id LIMIT 200`, [team.id, privileged, actor.id]);
     const submissions = await connection.query(`/* teams:submissions */ SELECT s.*,u.name AS user_name FROM public.academy_team_submissions s
       JOIN public.academy_auth_user u ON u.id=s.user_id WHERE s.team_id=$1 AND (($2::boolean AND s.revoked_at IS NULL) OR (NOT $2::boolean AND s.user_id=$3)) ORDER BY s.created_at DESC,s.id LIMIT 200`, [team.id, privileged, actor.id]);
-    return { team: { id: team.id, name: team.name, ownerId: team.owner_id, playbook: team.playbook, createdAt: iso(team.created_at), updatedAt: iso(team.updated_at) }, membership, members, assignments: assignments.rows.map(assignmentView), submissions: submissions.rows.map(submissionView) };
+    return { team: { id: team.id, name: team.name, ownerId: team.owner_id, playbook: team.playbook, ...(classroom ? { classroom: privileged ? classroom : { kind: 'class', term: classroom.term, section: classroom.section } } : {}), createdAt: iso(team.created_at), updatedAt: iso(team.updated_at) }, membership, members, assignments: assignments.rows.map(assignmentView), submissions: submissions.rows.map(submissionView) };
   }
 
   async function list(verifiedUser) {
     const actor = user(verifiedUser);
     return protect(async () => {
       await initialize();
-      const result = await getPool().query(`/* teams:list */ SELECT t.id,t.name,t.created_at,t.updated_at,
+      const result = await getPool().query(`/* teams:list */ SELECT t.id,t.name,t.created_at,t.updated_at,t.training_library->'classroom'->>'kind' AS kind,t.training_library->'classroom'->>'term' AS term,
         CASE WHEN t.owner_id=$1 THEN 'owner' ELSE m.role END AS role, CASE WHEN t.owner_id=$1 THEN 'active' ELSE m.status END AS status
         FROM public.academy_teams t LEFT JOIN public.academy_team_members m ON m.team_id=t.id AND m.user_id=$1
         WHERE t.owner_id=$1 OR m.status IN ('active','pending') ORDER BY t.updated_at DESC,t.id LIMIT 100`, [actor.id]);
-      return { teams: result.rows.map(row => ({ id: row.id, name: row.name, role: row.role, status: row.status, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) })), limits: { ...LIMITS } };
+      return { teams: result.rows.map(row => ({ id: row.id, name: row.name, role: row.role, status: row.status, kind: (row.kind ?? row.training_library?.classroom?.kind) === 'class' ? 'class' : 'team', ...((row.kind ?? row.training_library?.classroom?.kind) === 'class' ? { term: short(row.term ?? row.training_library?.classroom?.term, 60) } : {}), createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) })), limits: { ...LIMITS } };
     });
   }
   async function create(verifiedUser, input) {
-    const actor = user(verifiedUser); object(input); const name = text(input.name, 'Team name', 120, '', true);
+    const actor = user(verifiedUser); object(input); const name = text(input.name, input.kind === 'class' ? 'Class name' : 'Team name', 120, '', true);
+    const kind = option(input.kind, ['team', 'class'], 'team'), term = kind === 'class' ? text(input.term, 'Term', 60, '') : '', section = kind === 'class' ? text(input.section, 'Section', 60, '') : '';
     return transaction(async connection => {
       const auth = await connection.query('/* teams:creator-lock */ SELECT id FROM public.academy_auth_user WHERE id=$1 FOR UPDATE', [actor.id]);
       if (!auth.rows.length) fail(401, 'TEAM_AUTH_REQUIRED', 'Sign in to create a team.');
       const owned = await connection.query('/* teams:owned-count */ SELECT count(*)::int AS count FROM public.academy_teams WHERE owner_id=$1', [actor.id]);
-      if (owned.rows[0].count >= LIMITS.ownedTeams) fail(409, 'TEAM_LIMIT', 'This prototype supports up to three owned teams per account.');
+      if (owned.rows[0].count >= LIMITS.ownedTeams) fail(409, 'TEAM_LIMIT', 'This prototype supports up to six owned teams and classes per account.');
       const found = await connection.query('/* teams:create */ INSERT INTO public.academy_teams(id,owner_id,name) VALUES($1,$2,$3) RETURNING *', [randomUUID(), actor.id, name]);
-      const team = found.rows[0];
+      let team = found.rows[0];
+      if (kind === 'class') {
+        const settings = { library: {}, operations: [], classroom: { kind: 'class', term, section } };
+        await connection.query('/* teams:replace-library */ UPDATE public.academy_teams SET training_library=$2::jsonb,library_revision=library_revision+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING library_revision', [team.id, JSON.stringify(settings)]);
+        team = { ...team, training_library: settings };
+      }
       await connection.query(`/* teams:create-owner */ INSERT INTO public.academy_team_members(team_id,user_id,role,status,approved_at) VALUES($1,$2,'manager','active',clock_timestamp())`, [team.id, actor.id]);
       return detailIn(connection, actor, { team, role: 'owner', status: 'active' });
     });
@@ -275,7 +314,8 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
     return transaction(async connection => {
       const { team } = await access(connection, actor, teamId, { manager: true });
       if ((Number(team.library_revision) || 0) !== input.revision) fail(409, 'TEAM_LIBRARY_CHANGED', 'Another team admin changed the library. Refresh before saving your changes.');
-      const saved = await connection.query('/* teams:replace-library */ UPDATE public.academy_teams SET training_library=$2::jsonb,library_revision=library_revision+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING library_revision', [team.id, serialized]);
+      const classroom = team.training_library?.classroom;
+      const saved = await connection.query('/* teams:replace-library */ UPDATE public.academy_teams SET training_library=$2::jsonb,library_revision=library_revision+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING library_revision', [team.id, classroom ? JSON.stringify({ library: selected, operations, classroom }) : serialized]);
       return { library: clone(selected), revision: Number(saved.rows[0].library_revision) };
     });
   }
@@ -319,11 +359,47 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
       const existing = await connection.query('/* teams:actor */ SELECT * FROM public.academy_team_members WHERE team_id=$1 AND user_id=$2 FOR UPDATE', [team.id, actor.id]);
       if (team.owner_id === actor.id || ['active', 'pending'].includes(existing.rows[0]?.status)) fail(409, 'TEAM_ALREADY_MEMBER', 'Your account already has a membership request or access to this team.');
       const pending = await connection.query(`/* teams:pending-count */ SELECT count(*)::int AS count FROM public.academy_team_members WHERE team_id=$1 AND status='pending'`, [team.id]);
-      if (pending.rows[0].count >= 25) fail(409, 'TEAM_PENDING_LIMIT', 'The owner needs to review existing requests before accepting more.');
+      if (pending.rows[0].count >= (classroomOf(team) ? CLASS_LIMITS.pending : 25)) fail(409, 'TEAM_PENDING_LIMIT', 'The owner needs to review existing requests before accepting more.');
       await connection.query(`/* teams:join */ INSERT INTO public.academy_team_members(team_id,user_id,role,status) VALUES($1,$2,'learner','pending')
         ON CONFLICT(team_id,user_id) DO UPDATE SET role='learner',status='pending',joined_at=clock_timestamp(),approved_at=NULL`, [team.id, actor.id]);
       await connection.query('/* teams:consume-invite */ UPDATE public.academy_team_invites SET used_at=clock_timestamp(),used_by=$2 WHERE id=$1', [invitation.rows[0].id, actor.id]);
       return detailIn(connection, actor, { team, role: 'learner', status: 'pending' });
+    });
+  }
+  /** Creates or replaces a class's join code. Only its hash is stored; the code is shown once to the instructor. */
+  async function classCode(verifiedUser, teamId) {
+    const actor = user(verifiedUser);
+    return transaction(async connection => {
+      const { team } = await access(connection, actor, teamId, { manager: true });
+      const classroom = classroomOf(team);
+      if (!classroom) fail(400, 'TEAM_NOT_A_CLASS', 'Class codes are for classes. Use an invitation link for a company team.');
+      const code = newClassCode(), expiresAt = new Date(Date.now() + CODE_DAYS * 86400000).toISOString();
+      const stored = isPlain(team.training_library) ? team.training_library : {};
+      const settings = { ...stored, classroom: { ...stored.classroom, joinCodeHash: classCodeHash(code), joinCodeExpiresAt: expiresAt } };
+      await connection.query('/* teams:replace-library */ UPDATE public.academy_teams SET training_library=$2::jsonb,library_revision=library_revision+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING library_revision', [team.id, JSON.stringify(settings)]);
+      return { teamId: team.id, code, expiresAt };
+    });
+  }
+  /** Joins a class by code. A verified account joins straight away; an unverified one waits for the instructor's approval. */
+  async function joinClass(verifiedUser, input) {
+    const actor = user(verifiedUser); object(input);
+    const hash = classCodeHash(input.code), verified = verifiedUser.emailVerified === true;
+    return transaction(async connection => {
+      const discovered = await connection.query("/* teams:class-code-discover */ SELECT id FROM public.academy_teams WHERE training_library->'classroom'->>'joinCodeHash'=$1 LIMIT 1", [hash]);
+      if (!discovered.rows[0]) fail(404, 'TEAM_CLASS_CODE_NOT_FOUND', 'This class code is not valid. Check it with your instructor.');
+      const found = await connection.query('/* teams:team */ SELECT * FROM public.academy_teams WHERE id=$1 FOR UPDATE', [discovered.rows[0].id]);
+      const team = found.rows[0], classroom = classroomOf(team);
+      if (!classroom || classroom.joinCodeHash !== hash || !classroom.joinCodeExpiresAt || Date.parse(classroom.joinCodeExpiresAt) <= Date.now()) fail(404, 'TEAM_CLASS_CODE_NOT_FOUND', 'This class code is not valid or has expired. Ask your instructor for the current code.');
+      const existing = await connection.query('/* teams:actor */ SELECT * FROM public.academy_team_members WHERE team_id=$1 AND user_id=$2 FOR UPDATE', [team.id, actor.id]);
+      if (team.owner_id === actor.id || ['active', 'pending'].includes(existing.rows[0]?.status)) fail(409, 'TEAM_ALREADY_MEMBER', 'You have already joined or asked to join this class.');
+      const counted = verified ? await connection.query('/* teams:active-count */ SELECT count(*)::int AS count FROM public.academy_team_members WHERE team_id=$1 AND status=\'active\'', [team.id])
+        : await connection.query("/* teams:pending-count */ SELECT count(*)::int AS count FROM public.academy_team_members WHERE team_id=$1 AND status='pending'", [team.id]);
+      if (counted.rows[0].count >= (verified ? CLASS_LIMITS.members : CLASS_LIMITS.pending)) fail(409, verified ? 'TEAM_MEMBER_LIMIT' : 'TEAM_PENDING_LIMIT', verified ? 'This class is full. Ask your instructor.' : 'Your instructor needs to review existing requests first.');
+      await connection.query(`/* teams:join */ INSERT INTO public.academy_team_members(team_id,user_id,role,status) VALUES($1,$2,'learner','pending')
+        ON CONFLICT(team_id,user_id) DO UPDATE SET role='learner',status='pending',joined_at=clock_timestamp(),approved_at=NULL`, [team.id, actor.id]);
+      if (verified) await connection.query(`/* teams:change-member */ UPDATE public.academy_team_members SET role=$3,status=$4,
+        approved_at=CASE WHEN $4='active' THEN COALESCE(approved_at,clock_timestamp()) ELSE approved_at END WHERE team_id=$1 AND user_id=$2`, [team.id, actor.id, 'learner', 'active']);
+      return detailIn(connection, actor, { team, role: 'learner', status: verified ? 'active' : 'pending' });
     });
   }
   async function member(verifiedUser, teamId, memberId, input) {
@@ -337,7 +413,7 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
       const status = option(input.status, ['active', 'removed'], target.status);
       if (status === 'active' && target.status !== 'active') {
         const active = await connection.query('/* teams:active-count */ SELECT count(*)::int AS count FROM public.academy_team_members WHERE team_id=$1 AND status=\'active\'', [context.team.id]);
-        if (active.rows[0].count >= LIMITS.members) fail(409, 'TEAM_MEMBER_LIMIT', 'This prototype supports up to 25 active team members including the owner.');
+        if (active.rows[0].count >= memberLimit(context.team)) fail(409, 'TEAM_MEMBER_LIMIT', classroomOf(context.team) ? 'This class has reached 150 active members, including the instructor.' : 'This prototype supports up to 25 active team members including the owner.');
       }
       await connection.query(`/* teams:change-member */ UPDATE public.academy_team_members SET role=$3,status=$4,
         approved_at=CASE WHEN $4='active' THEN COALESCE(approved_at,clock_timestamp()) ELSE approved_at END WHERE team_id=$1 AND user_id=$2`, [context.team.id, memberId, role, status]);
@@ -458,5 +534,5 @@ export function createAcademyTeams({ env = process.env, pool: suppliedPool, sql,
     if (!closing) { closed = true; closing = (async () => { if (initialized) await initialized.catch(() => {}); if (!externalPool && pool) await pool.end(); })(); }
     return closing;
   }
-  return { initialize, list, create, detail, library, replaceLibrary, update, invite, join, member, saveAssignment, archiveAssignment, assignmentForPractice, submit, revokeSubmission, close };
+  return { initialize, list, create, detail, library, replaceLibrary, update, invite, join, classCode, joinClass, member, saveAssignment, archiveAssignment, assignmentForPractice, submit, revokeSubmission, close };
 }
