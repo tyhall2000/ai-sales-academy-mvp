@@ -186,6 +186,36 @@
     });
   }
 
+  // Depth: on a device with a mouse, the example call card tilts a few
+  // degrees toward the pointer while it moves over the hero.
+  const tiltCard = document.getElementById('tryit');
+  const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+  if (tiltCard && finePointer.matches && !reduceMotion.matches) {
+    const hero = tiltCard.closest('.hero') || tiltCard;
+    let frame = 0;
+    let pointer = null;
+    const clamp = value => Math.max(-1, Math.min(1, value));
+    hero.addEventListener('pointermove', event => {
+      pointer = event;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const box = tiltCard.getBoundingClientRect();
+        const x = clamp((pointer.clientX - (box.left + box.width / 2)) / box.width);
+        const y = clamp((pointer.clientY - (box.top + box.height / 2)) / box.height);
+        tiltCard.classList.add('is-tilting');
+        tiltCard.style.setProperty('--ry', `${(x * 5).toFixed(2)}deg`);
+        tiltCard.style.setProperty('--rx', `${(-y * 4).toFixed(2)}deg`);
+      });
+    });
+    hero.addEventListener('pointerleave', () => {
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
+      tiltCard.classList.remove('is-tilting');
+      tiltCard.style.setProperty('--rx', '0deg');
+      tiltCard.style.setProperty('--ry', '0deg');
+    });
+  }
+
   // Sample review: a coaching note points at its line in the transcript.
   const turnLinks = [...document.querySelectorAll('[data-turn]')];
   for (const link of turnLinks) {

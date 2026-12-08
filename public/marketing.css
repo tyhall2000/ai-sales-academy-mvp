@@ -109,7 +109,7 @@ h2 { font-size: clamp(26px, 3vw, 36px); line-height: 1.15; letter-spacing: -0.02
 .coach blockquote { margin-block: 10px 6px; font-size: 14.5px; line-height: 1.5; color: var(--ink); }
 .coach mark { --mark: var(--a-20); padding: 1px 3px; border-radius: 3px; background: linear-gradient(var(--mark), var(--mark)) no-repeat 0 0 / 100% 100%; color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; animation: mark-sweep .7s .3s ease-out backwards; }
 .coach[data-status=demonstrated] mark { --mark: var(--positive-soft); box-shadow: inset 0 -1px 0 var(--positive-line); }
-@keyframes coach-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes coach-in { from { opacity: 0; transform: translateZ(0) translateY(12px); } }
 @keyframes mark-sweep { from { background-size: 0% 100%; } }
 .coach p { font-size: 14px; line-height: 1.55; color: var(--ink-muted); }
 .tryit-after { margin-top: 4px; }
@@ -203,6 +203,31 @@ h2 { font-size: clamp(26px, 3vw, 36px); line-height: 1.15; letter-spacing: -0.02
 .footer-links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-left: auto; }
 .footer-links a:hover { color: var(--ink); }
 .footer-bottom { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 24px; flex-basis: 100%; font-size: 13px; color: var(--ink-faint); }
+
+
+/* Depth: flat page elements moved in 3D space with CSS only, no 3D library.
+   The example call card tilts toward a mouse pointer (set in marketing.js),
+   the coaching note sits in front of the conversation, the steps of
+   "How practice works" deal out from a stack as they scroll into view, and
+   product panels turn in. Reduced motion turns all of it off (rule at the end). */
+.tryit { --rx: 0deg; --ry: 0deg; transform: perspective(1400px) rotateX(var(--rx)) rotateY(var(--ry)); transform-style: preserve-3d; transition: transform .6s cubic-bezier(.2, .7, .2, 1); }
+.tryit.is-tilting { transition-duration: .15s; }
+.tryit-thread { transform-style: preserve-3d; }
+.coach { transform: translateZ(28px); box-shadow: var(--shadow-lg); }
+.progression-steps li { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: var(--shadow); }
+.product-panels { perspective: 1600px; }
+.product-panel { transform-origin: left center; animation: panel-turn .4s cubic-bezier(.2, .7, .2, 1); }
+@keyframes panel-turn { from { opacity: 0; transform: rotateY(-10deg) translateZ(-40px); } }
+@media (min-width: 901px) {
+  @supports (animation-timeline: view()) {
+    .progression-steps { perspective: 1600px; perspective-origin: 15% 50%; transform-style: preserve-3d; }
+    .progression-steps li { transform-origin: left center; animation: deal-out linear both; animation-timeline: view(); animation-range: entry 0% cover 45%; }
+    .progression-steps li:nth-child(2) { --i: 1; }
+    .progression-steps li:nth-child(3) { --i: 2; }
+    .progression-steps li:nth-child(4) { --i: 3; }
+  }
+}
+@keyframes deal-out { from { transform: translateX(calc(var(--i, 0) * (-100% - 32px))) translateZ(calc(var(--i, 0) * -70px)) rotateY(calc(var(--i, 0) * 5deg)) rotateX(10deg); } }
 
 @media (max-width: 900px) {
   .header-actions { display: none; }

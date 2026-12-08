@@ -52,6 +52,31 @@ unchanged, but needs a person to test), real AI providers, hosted accounts,
 team learner-only accounts, and interview or presentation calls in the new
 Your calls rows.
 
+## Home page: depth effects · 8 December 2026
+
+Flat page elements now move in 3D space, using CSS and a few lines of
+JavaScript, with no 3D library:
+- The example call card tilts up to about 5 degrees toward a mouse pointer
+  over the hero. Touch screens don't tilt.
+- The coaching note sits slightly in front of the conversation, with a
+  deeper shadow.
+- The four "How practice works" steps are now cards. On wide screens they
+  start as a stack and deal out into a row as the section scrolls into
+  view. This uses scroll-driven animation, which browsers without it
+  (currently Firefox) skip, showing the row as before.
+- A product panel turns in when its tab is chosen.
+
+Reduced motion turns off every movement through the page's existing rule,
+and the tilt script doesn't start. Files: `public/marketing.css`,
+`public/marketing.js`.
+
+Tested on the local app (port 4318) in the built-in browser at 1280 px and
+375 px: tilt values and how the tilted card renders, the steps dealing out
+at three scroll positions, a panel mid-turn, and no sideways scrolling on
+mobile. `npm test`: 416 total, 411 passed, 0 failed, 5 skipped. Not tested:
+Safari, Firefox, a real mouse (the tilt was driven by synthetic pointer
+events), and reduced motion on a real device.
+
 ## Home page: the example call plays like a call · 8 December 2026
 
 The example exchange at the top of the public home page now plays in order,
