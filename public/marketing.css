@@ -79,12 +79,38 @@ h2 { font-size: clamp(26px, 3vw, 36px); line-height: 1.15; letter-spacing: -0.02
 .tryit-prompt { font-size: 14px; font-weight: 650; color: var(--ink); }
 .choice { display: block; width: 100%; margin-top: 8px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); text-align: left; font-size: 14.5px; line-height: 1.45; color: var(--ink); transition: border-color .12s, background .12s; }
 .choice:hover { border-color: var(--a-50); background: var(--a-05); }
-.coach { padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--a-50); border-radius: var(--radius); background: var(--surface-raised); animation: line-in .22s ease-out; }
+.tryit-choices.is-entering .choice { animation: line-in .24s ease-out backwards; }
+.tryit-choices.is-entering .choice:nth-of-type(2) { animation-delay: .07s; }
+.tryit-choices.is-entering .choice:nth-of-type(3) { animation-delay: .14s; }
+/* The hero call strip: who is talking, a small level meter and the call clock. */
+.tryit-call { display: flex; align-items: center; gap: 10px; margin-top: 18px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-raised); font-size: 13px; color: var(--ink-muted); }
+.tryit-call[hidden] { display: none; }
+.call-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--a-50); }
+.call-state { margin-right: auto; font-weight: 600; color: var(--ink); }
+.call-wave { display: flex; align-items: center; gap: 3px; height: 16px; }
+.call-wave i { width: 3px; height: 100%; border-radius: 2px; background: var(--a-40); transform: scaleY(.25); transition: transform .2s ease-out; }
+.tryit-call:is([data-state=speaking], [data-state=you]) .call-dot { animation: call-pulse 1.4s ease-in-out infinite; }
+.tryit-call:is([data-state=speaking], [data-state=you]) .call-wave i { animation: call-wave .8s ease-in-out infinite alternate; }
+.tryit-call[data-state=you] .call-wave i { background: var(--a-60); }
+.call-wave i:nth-child(2) { animation-delay: -.5s; }
+.call-wave i:nth-child(3) { animation-delay: -.2s; }
+.call-wave i:nth-child(4) { animation-delay: -.65s; }
+.call-wave i:nth-child(5) { animation-delay: -.35s; }
+.call-time { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+.line-typing { display: flex; gap: 5px; padding: 14px 16px; }
+.line-typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-faint); animation: call-pulse 1s ease-in-out infinite; }
+.line-typing span:nth-child(2) { animation-delay: .15s; }
+.line-typing span:nth-child(3) { animation-delay: .3s; }
+@keyframes call-wave { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+@keyframes call-pulse { 50% { opacity: .3; } }
+.coach { padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--a-50); border-radius: var(--radius); background: var(--surface-raised); animation: coach-in .34s cubic-bezier(.2, .7, .2, 1); }
 .coach[data-status=demonstrated] { border-left-color: var(--positive); }
 .coach-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 650; color: var(--ink); }
 .coach blockquote { margin-block: 10px 6px; font-size: 14.5px; line-height: 1.5; color: var(--ink); }
-.coach mark { padding: 1px 3px; border-radius: 3px; background: var(--a-20); color: inherit; }
-.coach[data-status=demonstrated] mark { background: var(--positive-soft); box-shadow: inset 0 -1px 0 var(--positive-line); }
+.coach mark { --mark: var(--a-20); padding: 1px 3px; border-radius: 3px; background: linear-gradient(var(--mark), var(--mark)) no-repeat 0 0 / 100% 100%; color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; animation: mark-sweep .7s .3s ease-out backwards; }
+.coach[data-status=demonstrated] mark { --mark: var(--positive-soft); box-shadow: inset 0 -1px 0 var(--positive-line); }
+@keyframes coach-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes mark-sweep { from { background-size: 0% 100%; } }
 .coach p { font-size: 14px; line-height: 1.55; color: var(--ink-muted); }
 .tryit-after { margin-top: 4px; }
 .tryit-after .text-link { font-size: 14px; }

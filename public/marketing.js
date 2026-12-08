@@ -91,19 +91,97 @@
     card.append(head, quote, element('p', '', reply.note));
     return card;
   }
+  // The exchange plays like a short call: the buyer "speaks" (typing dots),
+  // then the line lands, and the coaching note follows the buyer's reply.
+  // With reduced motion every step appears at once, with no waiting.
+  const call = document.getElementById('tryit-call');
+  const callState = call?.querySelector('[data-call-state]');
+  const callTime = call?.querySelector('[data-call-time]');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let run = 0;
+  let timers = [];
+  function cancelRun() { run += 1; timers.forEach(clearTimeout); timers = []; }
+  // Resolves true after the wait, or false if a reset started a new run meanwhile.
+  function later(ms) {
+    const id = run;
+    if (reduceMotion.matches) return Promise.resolve(true);
+    return new Promise(resolve => { timers.push(setTimeout(() => resolve(id === run), ms)); });
+  }
+  function setCall(state, label) {
+    if (!call) return;
+    call.dataset.state = state;
+    callState.textContent = label;
+  }
+  function typing() {
+    const node = element('p', 'line line-buyer line-typing');
+    node.dataset.added = '';
+    node.setAttribute('aria-hidden', 'true');
+    node.append(element('span'), element('span'), element('span'));
+    return node;
+  }
+  function showChoices() {
+    choices.classList.toggle('is-entering', !reduceMotion.matches);
+    choices.hidden = false;
+  }
   if (thread && choices && after && reset) {
-    choices.addEventListener('click', event => {
+    if (call) {
+      call.hidden = false;
+      let seconds = 0;
+      let clock = 0;
+      const tick = () => { seconds += 1; callTime.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; };
+      // The clock only runs while the demo is on screen.
+      new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting && !clock) clock = setInterval(tick, 1000);
+        if (!entry.isIntersecting && clock) { clearInterval(clock); clock = 0; }
+      }).observe(call);
+    }
+    const opening = thread.querySelector('.line-buyer');
+    if (opening && !reduceMotion.matches && 'IntersectionObserver' in window) {
+      opening.hidden = true;
+      choices.hidden = true;
+      const dots = typing();
+      thread.append(dots);
+      setCall('speaking', 'Casey is speaking');
+      const seen = new IntersectionObserver(async ([entry]) => {
+        if (!entry.isIntersecting) return;
+        seen.disconnect();
+        if (!await later(1100)) return;
+        dots.remove();
+        opening.hidden = false;
+        if (!await later(450)) return;
+        setCall('listening', 'Your turn');
+        showChoices();
+      }, { threshold: 0.4 });
+      seen.observe(thread);
+    }
+    choices.addEventListener('click', async event => {
       const reply = replies[event.target.closest('[data-reply]')?.dataset.reply];
       if (!reply) return;
+      cancelRun();
       choices.hidden = true;
-      thread.append(line('you', 'You', reply.you), line('buyer', 'Casey', reply.buyer), coaching(reply));
       after.hidden = false;
       reset.focus({ preventScroll: true });
+      thread.append(line('you', 'You', reply.you));
+      setCall('you', 'You’re speaking');
+      if (!await later(700)) return;
+      const dots = typing();
+      thread.append(dots);
+      setCall('speaking', 'Casey is speaking');
+      if (!await later(1000)) return;
+      dots.remove();
+      thread.append(line('buyer', 'Casey', reply.buyer));
+      setCall('review', 'Reviewing your reply');
+      if (!await later(800)) return;
+      thread.append(coaching(reply));
+      setCall('done', 'Coaching ready');
     });
     reset.addEventListener('click', () => {
+      cancelRun();
       for (const node of thread.querySelectorAll('[data-added]')) node.remove();
+      thread.querySelector('.line-buyer').hidden = false;
       after.hidden = true;
-      choices.hidden = false;
+      setCall('listening', 'Your turn');
+      showChoices();
       choices.querySelector('.choice').focus({ preventScroll: true });
     });
   }

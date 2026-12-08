@@ -52,6 +52,27 @@ unchanged, but needs a person to test), real AI providers, hosted accounts,
 team learner-only accounts, and interview or presentation calls in the new
 Your calls rows.
 
+## Home page: the example call plays like a call · 8 December 2026
+
+The example exchange at the top of the public home page now plays in order,
+like a short call. A call strip shows who is talking ("Casey is speaking",
+"Your turn", "Reviewing your reply"), a small level meter and a call clock.
+The buyer's lines arrive after typing dots, the reply choices step in one
+after another, and the coaching note slides in with the quoted words
+highlighted from left to right. "Try a different reply" cancels a sequence
+part way through. The opening only plays once the demo is on screen, and the
+clock pauses while it is scrolled out of view. With reduced motion turned
+on, every step appears at once. No new libraries: plain CSS and JavaScript
+in `public/index.html`, `public/marketing.css` and `public/marketing.js`.
+The replies are still fixed, scripted text and make no AI requests.
+
+Tested on the local app (port 4318) in the built-in browser: the opening,
+the full sequence for a reply, a reset part way through, and the mobile
+layout (375 px wide, no sideways scrolling). `npm test`: 416 total, 411
+passed, 0 failed, 5 skipped. Not tested: a real device with reduced motion
+turned on (the code path skips every wait, and the page's existing rule
+turns off all animation), and Safari or Firefox.
+
 ## Account and team AI policies · 29 November 2026
 
 The verified platform owner can open an account or team from the Owner
