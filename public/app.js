@@ -644,10 +644,16 @@ function skillCards(assessment) {
   }).join('');
 }
 
+// The review address carries no call ID (IDs stay out of URLs), so this tab remembers
+// which call it last reviewed. A refresh or the back button can then reopen it.
+const REVIEW_CALL_KEY = 'academy.reviewCall';
+function rememberReviewedCall(id) { try { window.sessionStorage?.setItem(REVIEW_CALL_KEY, id); } catch { /* Storage can be unavailable; the review still shows. */ } }
+
 function renderFeedback() {
   const session = state.session;
   const assessment = session?.assessment;
   if (!assessment) return;
+  if (typeof session.id === 'string') rememberReviewedCall(session.id);
   if (window.AcademyReview?.render?.()) return;
   const focus = state.nextExercise?.focusSkillId || session.focusSkill || assessment.prioritySkillId;
   const isSample = session.mode === 'walkthrough';
@@ -681,7 +687,8 @@ function renderPlan() {
     $('#plan-content').innerHTML = '<div class="panel empty-state"><h2>Start with a saved scenario.</h2><p>After your call, this space connects your feedback to the next attempt.</p><button class="button button-primary" data-action="new-practice">Open scenario library</button></div>';
     return;
   }
-  const focus = state.nextExercise?.focusSkillId || assessment.prioritySkillId || session.focusSkill;
+  // Same recommendation as Home and the call's feedback (public/next-up.js).
+  const focus = window.AcademyNextUp?.pick(session).skillId || state.nextExercise?.focusSkillId || assessment.prioritySkillId || session.focusSkill;
   const observation = (assessment.skills || []).find(item => item.skillId === focus);
   const strength = (assessment.skills || []).find(item => item.skillId !== focus && item.status === 'demonstrated');
   const uncertain = assessment.transcriptionConcern === true;
@@ -717,14 +724,18 @@ function renderHistory() {
     return;
   }
   const stageNames = { baseline: 'Baseline', practice: 'Targeted practice', reassessment: 'Reassessment', review: 'Mixed review' };
+  const levelRow = session => {
+    if (session.assessment?.transcriptionConcern) return '<p class="history-check">Check the words first · this call did not change your profile</p>';
+    const skills = Array.isArray(session.assessment?.skills) ? session.assessment.skills : [];
+    if (!skills.length) return '';
+    return `<ul class="history-levels" aria-label="Skill levels on this call">${['opening', 'discovery', 'objections', 'next_step'].map(id => { const status = skills.find(item => item?.skillId === id)?.status || 'not_observed'; return `<li data-status="${escapeHTML(status)}"><span>${escapeHTML(skillName(id, session.market))}:</span> ${escapeHTML(statusLabels[status] || 'Not observed')}</li>`; }).join('')}</ul>`;
+  };
   $('#history-content').innerHTML = `${profile}<div class="history-list">${state.sessions.map((session, index) => {
     const sample = session.mode === 'walkthrough';
-    const scenario = state.scenarios.find(item => item.id === session.scenarioId);
-    const buyerName = session.persona?.name || session.buyerName || scenario?.buyerName || 'AI buyer';
-    const title = `${stageNames[session.stage] || 'Practice'} · ${buyerName}`;
+    const title = window.AcademyNextUp?.callTitle(session) || session.scenarioTitle || session.buyerName || 'Practice call';
     const date = new Date(session.createdAt || session.updatedAt);
     const dateLabel = Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    return `<article class="panel history-row"><span class="history-index" aria-hidden="true">${String(state.sessions.length - index).padStart(2, '0')}</span><div class="history-text"><h3>${sample ? 'Sample walkthrough' : escapeHTML(title)}</h3><div class="history-meta"><span>${escapeHTML(stageNames[session.stage] || 'Practice')}</span><span>${sample ? 'Fixed illustration · excluded from your profile' : session.assessment ? 'Feedback saved' : 'Call in progress'}</span><span>${escapeHTML(dateLabel)}</span></div></div><button class="button button-secondary" data-session="${escapeHTML(session.id)}">${session.assessment ? 'Review call' : 'Resume call'} <span aria-hidden="true">↗</span></button></article>`;
+    return `<article class="panel history-row"><span class="history-index" aria-hidden="true">${String(state.sessions.length - index).padStart(2, '0')}</span><div class="history-text"><h3>${sample ? 'Sample walkthrough' : escapeHTML(title)}</h3><div class="history-meta"><span>${escapeHTML(dateLabel)}</span><span>${escapeHTML(stageNames[session.stage] || 'Practice')}</span><span>${sample ? 'Fixed illustration · excluded from your profile' : session.assessment ? 'Feedback ready' : 'No feedback yet'}</span></div>${sample ? '' : levelRow(session)}</div><button class="button button-secondary" data-session="${escapeHTML(session.id)}">${session.assessment ? 'Open feedback' : 'Resume call'} <span aria-hidden="true">→</span></button></article>`;
   }).join('')}</div><div class="history-footer"><button class="text-button danger" data-action="reset-history">${state.hosted ? 'Clear my practice history' : 'Clear local practice history'}</button></div>`;
 }
 
@@ -960,7 +971,7 @@ window.AcademyCore = Object.freeze({
   getState: () => state, api, showView, notice, fieldError, busy, updateEnvelope,
   renderSession, renderFeedback, renderCallState, renderHistory, rememberDraft,
   openSettings, requestId, escapeHTML, skillName, stopListening, assessSession, buyerSettingsFromForm,
-  openPlan, renderPlan, openSession, trackWords,
+  openPlan, renderPlan, openSession, retrySession, trackWords,
   addViews: names => Object.assign(viewNames, names),
 });
 $('#account-toggle').addEventListener('click', () => {

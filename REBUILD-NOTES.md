@@ -1,5 +1,57 @@
 # AI Sales Academy changes
 
+## Finding call feedback and what to practise next · 8 December 2026
+
+Ty could not find the feedback from his practice calls. The review opened
+right after a call, but the page had no lasting address. Past calls sat
+under a sidebar item called "Review", in rows titled like "Baseline · Buyer".
+Home's "Next step" was plain text, sometimes listing leftover course items.
+The Practice focus page and Home could also name different skills.
+
+- The sidebar group is now **Feedback & progress**. Its first page is
+  **Your calls**. Each row shows the scenario and buyer, the date, the four
+  skill levels in words, and an **Open feedback** button. Its tabs are now
+  Your calls, Progress, Practice focus, Saved moments, AI usage and
+  Preferences.
+- The review address (`#/review/call`) reopens the call this browser tab
+  last reviewed, after a refresh or the back button. Call IDs stay out of
+  URLs, as the existing navigation tests require. The ID is kept in
+  `sessionStorage`, and it only reopens a call in the current workspace.
+- **Next up** (`public/next-up.js`) is one recommendation shared by Home,
+  every call's feedback and the Practice focus page. Its skill and reason
+  come from the learning dashboard (`nextActions` review items, then
+  `recommendations.focusSkill`). When the dashboard has none yet, it falls
+  back to the viewed call's priority skill. Its one button, **Practice this
+  scenario again**, uses the existing retry action, so a new practice starts
+  only on that click. Sample walkthroughs and calls with unclear transcripts
+  get their own wording. Older knowledge-check and lesson suggestions are no
+  longer shown on Home.
+- Each call's feedback starts with the call's name, date and summary, beside
+  Next up. Below that, **How your skills are moving** shows each skill's
+  latest level in words, its trend, and the existing history dots. Nothing
+  new is scored.
+- Every buyer and learner line in the review transcript has a **Save
+  moment** button. It takes an optional note and uses the existing bookmarks
+  API. The review shows how many moments are saved from that call and links
+  to Saved moments.
+- On phones, Home shows Next up (or the call in progress) and Recent calls
+  first.
+
+Tested: `npm test` (424 total, 419 passed, 0 failed, 5 optional database
+checks skipped), including new tests in `tests/next-up.test.mjs` and two in
+`tests/navigation.test.mjs`. In a local browser on port 4318, with a fake AI
+provider and fictional data, at desktop and 375 px phone width: finished a
+text practice call, landed on its feedback, saved a moment with a note,
+refreshed and got the same call back, found it under Your calls and Home →
+Recent calls, and checked that Home, the feedback and Practice focus named
+the same skill. Practice this scenario again started one linked practice
+call. Visiting Home, Practice and Your calls created no calls.
+
+Not verified: the voice and microphone path (the hang-up review is
+unchanged, but needs a person to test), real AI providers, hosted accounts,
+team learner-only accounts, and interview or presentation calls in the new
+Your calls rows.
+
 ## Account and team AI policies · 29 November 2026
 
 The verified platform owner can open an account or team from the Owner

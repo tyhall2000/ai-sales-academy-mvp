@@ -10,7 +10,7 @@
     { id: 'objections', label: 'Objections', path: '/practice/objections/coach', icon: 'M4 4h16v12H9l-5 4V4Zm4 4h8m-8 4h5' },
     { id: 'offers', label: 'Offers & scripts', path: '/offers', icon: 'M3 8V3h5l13 13-5 5L3 8Zm4-2h.1M13 10l4 4' },
     { id: 'library', label: 'Library', path: '/library/buyers', icon: 'M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3V4Zm9 2v15' },
-    { id: 'review', label: 'Review', path: '/review/history', icon: 'M5 3h14v18H5V3Zm4 5h6m-6 4h6m-6 4h3' },
+    { id: 'review', label: 'Feedback & progress', path: '/review/history', icon: 'M5 3h14v18H5V3Zm4 5h6m-6 4h6m-6 4h3' },
     { id: 'teams', label: 'Team', path: '/teams', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 22v-3a7 7 0 0 1 14 0v3m1-18a3 3 0 0 1 0 6m2 5a5 5 0 0 1 3 4v3' },
   ];
   const destinations = [
@@ -33,11 +33,11 @@
     { path: '/library/calls', group: 'library', title: 'Call sources', view: 'learning', section: 'calls', authorOnly: true },
     { path: '/workspace/references', group: 'library', title: 'Reference notes', view: 'learning', section: 'library', authorOnly: true },
     { path: '/workspace/playbook', group: 'library', title: 'Playbook', view: 'manager', authorOnly: true },
-    { path: '/review/history', group: 'review', title: 'Call history', view: 'history' },
-    { path: '/review/bookmarks', group: 'review', title: 'Saved moments', view: 'learning', section: 'feedback' },
+    { path: '/review/history', group: 'review', title: 'Your calls', view: 'history' },
     { path: '/review/progress', group: 'review', title: 'Progress', view: 'learning', section: 'progress' },
-    { path: '/review/usage', group: 'review', title: 'AI usage', view: 'usage' },
     { path: '/learn/plan', group: 'review', title: 'Practice focus', view: 'plan' },
+    { path: '/review/bookmarks', group: 'review', title: 'Saved moments', view: 'learning', section: 'feedback' },
+    { path: '/review/usage', group: 'review', title: 'AI usage', view: 'usage' },
     { path: '/learn/profile', group: 'review', title: 'Preferences', view: 'learning', section: 'profile' },
     { path: '/review/call', group: 'review', title: 'Call review', view: 'feedback', contextual: true },
     { path: '/teams', group: 'teams', title: 'Team management', view: 'teams' },
@@ -55,6 +55,7 @@
     if (['/workspace/toolkit', '/offers/coach'].includes(path)) path = '/workspace/sop';
     return routes.has(path) ? path : false;
   }
+  function rememberedReviewCall() { try { return window.sessionStorage?.getItem('academy.reviewCall') || ''; } catch { return ''; } }
   function isBusy() { return core.getState().sending || document.body.getAttribute('aria-busy') === 'true'; }
   function setHash(path, replace = false) {
     const hash = `#${path}`;
@@ -145,6 +146,11 @@
         if (core.getState().session?.id === session.id) { core.renderSession(); core.showView('session'); }
         else await core.openSession(session.id);
       } else if (route.view === 'feedback') {
+        // After a refresh, reopen the call this tab last reviewed (its ID is kept out of the URL).
+        if (!core.getState().session?.assessment) {
+          const id = rememberedReviewCall();
+          if (id && core.getState().sessions?.some(item => item.id === id && item.assessment)) await core.openSession(id);
+        }
         if (!core.getState().session?.assessment) { await applyFallback('/review/history'); return; }
         core.renderFeedback(); core.showView('feedback');
       } else if (route.view === 'today') { renderToday(); core.showView('today'); }

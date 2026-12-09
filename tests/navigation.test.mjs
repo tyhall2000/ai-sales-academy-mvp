@@ -94,3 +94,24 @@ test('interview and presentation practice open their own setup page under one gr
   assert.match(page.element('context-navigation').innerHTML, /Interview practice/); assert.match(page.element('context-navigation').innerHTML, /Presentation rehearsal/);
   await page.route('/prep/interview'); assert.deepEqual(opened, ['presentation', 'interview']); assert.equal(page.window.location.hash, '#/prep/interview');
 });
+
+test('a refreshed call review reopens the call this tab last reviewed, without its ID in the URL', async () => {
+  const page = harness({ hash: '#/review/call', state: { sessions: [{ id: 'private-call-id', mode: 'live', assessment: { skills: [] } }] } });
+  page.window.sessionStorage = { getItem: key => key === 'academy.reviewCall' ? 'private-call-id' : null };
+  await page.ready();
+  assert.equal(page.calls.some(c => c[0] === 'openSession' && c[1] === 'private-call-id'), true);
+  assert.equal(page.state.view, 'feedback'); assert.equal(page.window.location.hash, '#/review/call');
+  assert.equal(page.element('navigation-group-label').textContent, 'Feedback & progress');
+  assert.equal(page.changes.some(c => c.url.includes('private-call-id')), false);
+  const other = harness({ hash: '#/review/call' });
+  other.window.sessionStorage = { getItem: () => 'call-from-another-account' };
+  await other.ready();
+  assert.equal(other.calls.some(c => c[0] === 'openSession'), false, 'Only a call in this workspace can be reopened.');
+  assert.equal(other.window.location.hash, '#/review/history');
+});
+
+test('Your calls leads the Feedback & progress pages', async () => {
+  const page = harness({ hash: '#/review/history' }); await page.ready();
+  const links = [...page.element('context-navigation').innerHTML.matchAll(/data-route="[^"]+"[^>]*>([^<]+)</g)].map(m => m[1]);
+  assert.deepEqual(links.slice(0, 3), ['Your calls', 'Progress', 'Practice focus']);
+});

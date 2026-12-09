@@ -544,3 +544,56 @@ body[data-demo-mode] .topbar-tools {
 /* Four Quick practice presets (Agency, SaaS, Consumer, Retail): one row on wide screens, two on phones. */
 .preset-group { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 560px) { .preset-group { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Finding feedback: the shared Next up card, the skills strip, Your calls rows and saved moments. */
+.next-up { padding: var(--space-6); border-color: var(--line-accent); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.next-up-bare { padding: 0; border: 0; background: none; }
+.next-up-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; }
+.next-up-kicker { margin: 0; font-size: var(--text-eyebrow); font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--ink-accent); }
+.next-up-due { font-size: var(--text-tiny); color: var(--ink-muted); border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 2px 10px; }
+.next-up .next-up-title { margin: 0; font-size: var(--text-h2); line-height: 1.35; letter-spacing: -.2px; color: var(--ink); }
+.next-up-reason, .next-up-where { margin: 0; font-size: var(--text-small); line-height: 1.7; color: var(--ink-body); }
+.next-up-where { color: var(--ink-muted); }
+.next-up-tip { margin: var(--space-1) 0 0; font-size: var(--text-small); line-height: 1.7; color: var(--ink-body); border-left: 2px solid var(--line-accent); padding-left: var(--space-3); }
+.next-up-tip span { display: block; font-size: var(--text-tiny); color: var(--ink-muted); }
+.next-up-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
+.review-next .next-up-bare { width: 100%; }
+.skill-moves { padding: var(--space-5) var(--space-6); margin: 0 0 24px; }
+.skill-moves-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.skill-moves-head h2 { margin: 0; font-size: var(--text-h3); color: var(--ink); }
+.skill-moves-list { list-style: none; margin: var(--space-4) 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+.skill-moves-list li { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--canvas); min-width: 0; }
+.skill-moves-list strong { font-size: var(--text-small); color: var(--ink); }
+.skill-moves-level { font-size: var(--text-small); color: var(--ink-body); }
+.skill-moves-list li[data-status="demonstrated"] .skill-moves-level { color: var(--positive-ink); }
+.skill-moves-trend { font-size: var(--text-tiny); color: var(--ink-muted); }
+.skill-moves-note { margin: var(--space-3) 0 0; font-size: var(--text-tiny); color: var(--ink-muted); line-height: 1.6; }
+.history-levels { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.history-levels li { font-size: var(--text-tiny); color: var(--ink-body); border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 2px 10px; background: var(--canvas); }
+.history-levels li span { color: var(--ink-muted); }
+.history-levels li[data-status="demonstrated"] { border-color: var(--positive-line); background: var(--positive-soft); }
+.history-levels li[data-status="not_observed"] { color: var(--ink-muted); }
+.history-check { margin: var(--space-2) 0 0; font-size: var(--text-tiny); color: var(--ink-muted); }
+.review-save-moment { margin-left: auto; background: none; border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 2px 10px; min-height: 26px; font: 500 var(--text-tiny)/1.4 var(--font-sans); color: var(--ink-accent); }
+.review-save-moment:hover { border-color: var(--line-accent); background: var(--a-10); }
+.review-save-moment:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.review-saved-mark { margin-left: auto; font: 500 var(--text-tiny)/1.4 var(--font-sans); color: var(--positive-ink); }
+.review-save-form { margin-top: var(--space-3); display: grid; gap: var(--space-2); }
+.review-save-form label { font-size: var(--text-tiny); color: var(--ink-muted); }
+.review-save-form textarea { width: 100%; font-size: var(--text-small); min-height: 64px; }
+.review-save-actions { display: flex; align-items: center; gap: var(--space-3); }
+.review-save-actions .button { min-height: 36px; }
+#review-saved-count a { color: var(--ink-accent); }
+@media (max-width: 900px) { .skill-moves-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  /* Phones: Next up and Recent calls come first on Home. */
+  .home-grid { display: flex; flex-direction: column; align-items: stretch; }
+  .home-col { display: contents; }
+  .home-grid > .home-col > .next-up, .home-grid > .home-col > .home-next { order: -2; }
+  .home-grid > .home-col > .home-recent { order: -1; }
+  .next-up:not(.next-up-bare) { padding: var(--space-5); }
+  .next-up-actions .button { width: 100%; justify-content: center; }
+  .review-save-form textarea { font-size: 16px; }
+}
+@media (max-width: 420px) { .skill-moves { padding: var(--space-4); } .skill-moves-list { gap: var(--space-2); } .skill-moves-list li { padding: var(--space-2) var(--space-3); } }
+@media (max-width: 330px) { .skill-moves-list { grid-template-columns: minmax(0, 1fr); } }

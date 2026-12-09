@@ -48,6 +48,13 @@
     return !needle || `${turn.speaker} ${turn.text}`.toLocaleLowerCase().includes(needle);
   }
 
+  function bookmarksOf(state) {
+    const snap = window.AcademyLearning?.getSnapshot?.() || state?.academy || {};
+    return Array.isArray(snap.bookmarks) ? snap.bookmarks : [];
+  }
+  function savedTurnIds(state, sessionId) { return new Set(bookmarksOf(state).filter(item => item?.sessionId === sessionId).map(item => item.turnId)); }
+  function savedCountHTML(count) { return count ? `· <a href="#/review/bookmarks" data-route="/review/bookmarks">${count} saved moment${count === 1 ? '' : 's'} from this call</a>` : '· Save any line as a moment to revisit it later.'; }
+
   function render() {
     const core = window.AcademyCore;
     const state = core?.getState?.();
@@ -60,6 +67,15 @@
     const label = id => core.skillName(id);
     const words = core.trackWords?.(session.market) || { concern: 'AI BUYER’S CONCERN', concerns: 'buyer objections', short: 'buyer' };
     activeReview = { model, selectedIndex: null, selectedQuote: '', activeTab: 'coaching' };
+    const nextUp = window.AcademyNextUp;
+    const when = new Date(session.updatedAt || session.createdAt);
+    const callDate = Number.isNaN(when.getTime()) ? '' : when.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    // Saved moments: any real line of your own practice call can be bookmarked here, with an optional note.
+    const canSave = !sample && session.mode === 'live' && typeof session.id === 'string' && typeof core.api === 'function';
+    const savedTurns = savedTurnIds(state, session.id);
+    const saveControl = turn => !canSave || !turn.id || !['learner', 'buyer'].includes(turn.role) ? ''
+      : savedTurns.has(turn.id) ? '<span class="review-saved-mark">Saved moment</span>'
+      : `<button type="button" class="review-save-moment" data-review-save="${e(turn.id)}" aria-label="Save turn ${turn.index + 1} as a moment">Save moment</button>`;
     const evidenceButton = (link, quote, prefix = 'See transcript') => link
       ? `<button type="button" class="review-evidence-link" data-review-turn="${e(link.turnId)}" data-review-quote="${e(quote)}"><span>${prefix} · Turn ${link.index + 1}</span><span aria-hidden="true">↗</span></button>`
       : '<p class="review-unlinked">This excerpt cannot be linked to a verified transcript turn.</p>';
@@ -75,13 +91,13 @@
     container.innerHTML = `${sample ? '<div class="sample-banner"><strong>SAMPLE WALKTHROUGH</strong> · Fixed illustrative feedback. This is not your performance and does not update your learner profile.</div>' : ''}
       <ol class="learning-loop" aria-label="Your adaptive learning loop">${stages.map(([id, text], index) => `<li class="loop-step ${index === stageIndex ? 'current' : index < stageIndex ? 'complete' : ''}"${index === stageIndex ? ' aria-current="step"' : ''}><span class="loop-index">${String(index + 1).padStart(2, '0')}</span><span>${text}</span></li>`).join('')}</ol>
       ${session.stage === 'reassessment' && !sample && !assessment.transcriptionConcern ? '<div class="result-ribbon"><strong>New-buyer reassessment complete.</strong><span>Review what carried over into this situation.</span></div>' : ''}${comparison}
-      <section class="review-overview"><div class="review-overview-copy"><p class="eyebrow">${focus ? 'Your next practice focus' : 'KEEP BUILDING EVIDENCE'}</p><h2>${e(focus ? label(focus) : 'A more complete conversation')}</h2><p>${e(assessment.summary || 'Review the specific observations in this conversation.')}</p></div><div class="review-next"><span class="review-kicker">YOUR NEXT MOVE</span><p>${e(assessment.nextAction || 'Practice this skill in a fresh situation.')}</p><button type="button" class="button button-primary" data-action="show-plan">Review my practice focus <span aria-hidden="true">↗</span></button></div></section>
+      ${nextUp ? `<section class="review-overview"><div class="review-overview-copy"><p class="eyebrow">This call${callDate ? ` · ${e(callDate)}` : ''}</p><h2>${e(sample ? 'Sample walkthrough' : nextUp.callTitle(session))}</h2><p>${e(assessment.summary || 'Review the specific observations in this conversation.')}</p></div><div class="review-next">${nextUp.card({ session, context: 'feedback', bare: true })}</div></section>${sample ? '' : nextUp.skillStrip({ market: session.market })}` : `<section class="review-overview"><div class="review-overview-copy"><p class="eyebrow">${focus ? 'Your next practice focus' : 'KEEP BUILDING EVIDENCE'}</p><h2>${e(focus ? label(focus) : 'A more complete conversation')}</h2><p>${e(assessment.summary || 'Review the specific observations in this conversation.')}</p></div><div class="review-next"><span class="review-kicker">YOUR NEXT MOVE</span><p>${e(assessment.nextAction || 'Practice this skill in a fresh situation.')}</p><button type="button" class="button button-primary" data-action="show-plan">Review my practice focus <span aria-hidden="true">↗</span></button></div></section>`}
       ${assessment.transcriptionConcern ? '<div class="result-ribbon warning"><strong>Check the words first.</strong><span>Some speech may have been missed. Assessment is deferred; this attempt does not lower your practice profile.</span></div>' : ''}
-      <div class="review-workspace"><section class="panel review-transcript-panel" aria-labelledby="review-transcript-title"><header class="review-panel-header"><div><p class="eyebrow">The conversation</p><h2 id="review-transcript-title">Every word. In context.</h2></div><span class="review-count">${turns.length} turns</span></header><div class="review-search"><label for="review-transcript-search">Search the transcript</label><div><input type="search" id="review-transcript-search" placeholder="Find an objection or a phrase…" autocomplete="off" maxlength="300"><button type="button" id="review-clear-search" class="review-clear" hidden>Clear</button></div></div><p class="review-transcript-status" id="review-transcript-status" role="status" aria-live="polite">Select a coaching excerpt to find its turn.</p><div class="review-timeline" id="review-timeline" tabindex="0" aria-label="Call transcript">${turns.length ? turns.map(turn => `<article class="review-turn ${turn.role === 'learner' ? 'review-turn-learner' : ''}" id="${turn.elementId}" data-turn-index="${turn.index}" tabindex="-1" aria-label="Turn ${turn.index + 1}, ${e(turn.speaker)}"><div class="review-turn-meta"><span class="review-turn-speaker">${e(turn.speaker)}</span><span>Turn ${turn.index + 1}</span><span class="review-selected-indicator" hidden>Selected evidence</span></div><p class="review-turn-words">${e(turn.text)}</p></article>`).join('') : '<p class="review-empty">No transcript was saved for this call.</p>'}<p id="review-no-search-results" class="review-empty" hidden>No turns match that search.</p></div><p class="review-audio-note">Transcript review · Audio recordings are not stored.</p></section>
+      <div class="review-workspace"><section class="panel review-transcript-panel" aria-labelledby="review-transcript-title"><header class="review-panel-header"><div><p class="eyebrow">The conversation</p><h2 id="review-transcript-title">Every word. In context.</h2></div><span class="review-count">${turns.length} turns</span></header><div class="review-search"><label for="review-transcript-search">Search the transcript</label><div><input type="search" id="review-transcript-search" placeholder="Find an objection or a phrase…" autocomplete="off" maxlength="300"><button type="button" id="review-clear-search" class="review-clear" hidden>Clear</button></div></div><p class="review-transcript-status" id="review-transcript-status" role="status" aria-live="polite">Select a coaching excerpt to find its turn.</p><div class="review-timeline" id="review-timeline" tabindex="0" aria-label="Call transcript">${turns.length ? turns.map(turn => `<article class="review-turn ${turn.role === 'learner' ? 'review-turn-learner' : ''}" id="${turn.elementId}" data-turn-index="${turn.index}" tabindex="-1" aria-label="Turn ${turn.index + 1}, ${e(turn.speaker)}"><div class="review-turn-meta"><span class="review-turn-speaker">${e(turn.speaker)}</span><span>Turn ${turn.index + 1}</span><span class="review-selected-indicator" hidden>Selected evidence</span>${saveControl(turn)}</div><p class="review-turn-words">${e(turn.text)}</p></article>`).join('') : '<p class="review-empty">No transcript was saved for this call.</p>'}<p id="review-no-search-results" class="review-empty" hidden>No turns match that search.</p></div><p class="review-audio-note">Transcript review · Audio recordings are not stored.${canSave ? ` <span id="review-saved-count">${savedCountHTML(savedTurns.size)}</span>` : ''}</p></section>
       <section class="panel review-insights" aria-label="Connected call coaching"><div class="review-tablist" role="tablist" aria-label="Review focus"><button type="button" class="review-tab" id="review-tab-coaching" role="tab" aria-selected="true" aria-controls="review-panel-coaching" tabindex="0" data-review-tab="coaching">Coaching <span>${cards.length}</span></button><button type="button" class="review-tab" id="review-tab-objections" role="tab" aria-selected="false" aria-controls="review-panel-objections" tabindex="-1" data-review-tab="objections">Objections <span>${model.objectionsAvailable ? objections.length : '—'}</span></button></div>
       <div id="review-panel-coaching" class="review-tab-panel" role="tabpanel" aria-labelledby="review-tab-coaching"><p class="review-section-intro">Four skills. Evidence from this call. Choose an excerpt to see what led to the feedback.</p><div class="review-skill-list">${cards.map((card, index) => `<article class="review-skill" data-status="${e(card.status)}"><div class="review-skill-heading"><span class="review-skill-index">${String(index + 1).padStart(2, '0')}</span><h3>${e(label(card.skillId))}</h3><span class="review-skill-status">${e(statusLabels[card.status])}</span></div><p class="review-skill-rationale">${e(card.rationale)}</p>${card.evidence.length ? card.evidence.map(item => `<div class="review-evidence"><blockquote>“${e(item.quote)}”</blockquote>${evidenceButton(item.link, item.quote)}</div>`).join('') : '<p class="review-evidence-absent">No rated evidence for this skill in this call.</p>'}</article>`).join('')}</div></div>
       <div id="review-panel-objections" class="review-tab-panel" role="tabpanel" aria-labelledby="review-tab-objections" hidden>${assessment.transcriptionConcern ? '<div class="review-empty-state"><span class="review-empty-icon" aria-hidden="true">○</span><h3>Objection review is deferred.</h3><p>The transcript needs checking before this call can provide reliable objection evidence.</p></div>' : !model.objectionsAvailable ? '<div class="review-empty-state"><span class="review-empty-icon" aria-hidden="true">↗</span><h3>Objection breakdown unavailable for this older call.</h3><p>The transcript and skill coaching are still here. Complete a new call to get concerns, responses, and coaching connected in this view.</p></div>' : !objections.length ? '<div class="review-empty-state"><span class="review-empty-icon" aria-hidden="true">○</span><h3>No ' + e(words.concerns) + ' were identified.</h3>' + (['interview', 'presentation'].includes(session.market) ? '<p>That describes this conversation. Try a harder difficulty or a tougher style for more challenging questions.</p></div>' : '<p>That describes this conversation. Try the Objection Lab to practice handling a specific concern.</p><button type="button" class="button button-secondary" data-review-open-objections>Open Objection Lab <span aria-hidden="true">↗</span></button></div>') : `<p class="review-section-intro">The buyer’s concern, your response, and one useful adjustment. Follow either excerpt to the conversation.</p><div class="review-objection-list">${objections.map((objection, index) => `<article class="review-objection"><div class="review-objection-heading"><span class="review-skill-index">${String(index + 1).padStart(2, '0')}</span><h3>Concern & response</h3></div><div class="review-objection-excerpt"><p class="review-kicker">${e(words.concern)}</p><blockquote>“${e(objection.buyerQuote)}”</blockquote>${evidenceButton(objection.buyerLink, objection.buyerQuote, 'See concern')}</div><div class="review-objection-excerpt review-response"><p class="review-kicker">YOUR RESPONSE</p>${objection.learnerQuote ? `<blockquote>“${e(objection.learnerQuote)}”</blockquote>${evidenceButton(objection.learnerLink, objection.learnerQuote, 'See response')}` : '<p class="review-response-missing">No response was observed before the ${e(words.short)} spoke again or the call ended.</p>'}</div><div class="review-objection-coaching"><p class="review-kicker">COACHING TO TRY NEXT</p><p>${e(objection.coaching || 'No coaching note was saved for this concern.')}</p></div></article>`).join('')}</div>`}</div></section></div>
-      <p class="feedback-footnote review-footnote">Feedback describes this call. Your practice profile keeps earlier strengths. “Not observed” means this conversation did not provide enough evidence; it does not mean you lack the skill. AI feedback can be wrong—use the transcript to check it.</p><div class="feedback-actions review-actions">${!sample && state.workspaceAccess?.canAuthor !== false ? '<button type="button" class="button button-secondary" data-review-call-source>Use this call as a source</button>' : ''}<button type="button" class="text-button" data-action="history">View practice history</button><button type="button" class="button button-secondary" data-action="new-practice">Choose another saved scenario <span aria-hidden="true">→</span></button></div>`;
+      <p class="feedback-footnote review-footnote">Feedback describes this call. Your practice profile keeps earlier strengths. “Not observed” means this conversation did not provide enough evidence; it does not mean you lack the skill. AI feedback can be wrong—use the transcript to check it.</p><div class="feedback-actions review-actions">${!sample && state.workspaceAccess?.canAuthor !== false ? '<button type="button" class="button button-secondary" data-review-call-source>Use this call as a source</button>' : ''}<button type="button" class="text-button" data-action="history">All your calls</button><button type="button" class="button button-secondary" data-action="new-practice">Choose another saved scenario <span aria-hidden="true">→</span></button></div>`;
     bindInteractions(container, model, core);
     window.AcademyFeatures?.onFeedback?.();
     return true;
@@ -143,12 +159,46 @@
     search.addEventListener('input', filter);
     clear.addEventListener('click', () => { search.value = ''; filter(); search.focus(); });
     container.onclick = event => {
+      const save = event.target.closest('[data-review-save]');
+      if (save) { openSaveForm(save); return; }
+      const cancel = event.target.closest('[data-review-save-cancel]');
+      if (cancel) { const turn = cancel.closest('.review-turn'); cancel.closest('form')?.remove(); turn?.querySelector('[data-review-save]')?.focus(); return; }
       const evidence = event.target.closest('[data-review-turn]');
       if (evidence) { jump(evidence.dataset.reviewTurn, evidence.dataset.reviewQuote); return; }
       const tab = event.target.closest('[data-review-tab]');
       if (tab) { switchTab(tab.dataset.reviewTab); return; }
       if (event.target.closest('[data-review-open-objections]')) window.AcademyLearning?.open?.('objections');
       if (event.target.closest('[data-review-call-source]')) window.AcademyLearning?.fromSession?.(model.session);
+    };
+    function openSaveForm(button) {
+      const turnElement = button.closest('.review-turn'), turnId = button.dataset.reviewSave;
+      if (!turnElement || !model.turns.some(turn => turn.id === turnId)) return;
+      const existing = turnElement.querySelector('.review-save-form');
+      if (existing) { existing.querySelector('textarea')?.focus(); return; }
+      const field = `review-save-note-${turnElement.dataset.turnIndex}`;
+      turnElement.insertAdjacentHTML('beforeend', `<form class="review-save-form" data-turn-id="${core.escapeHTML(turnId)}"><label for="${field}">Your note (optional)</label><textarea id="${field}" maxlength="1000" rows="2" placeholder="What do you want to remember about this moment?"></textarea><p class="review-save-error inline-error" role="alert" hidden></p><div class="review-save-actions"><button type="submit" class="button button-primary">Save moment</button><button type="button" class="text-button" data-review-save-cancel>Cancel</button></div></form>`);
+      turnElement.querySelector('textarea')?.focus();
+    }
+    async function saveMoment(form) {
+      const turn = model.turns.find(item => item.id === form.dataset.turnId), submit = form.querySelector('[type="submit"]'), problem = form.querySelector('.review-save-error');
+      if (!turn || submit.disabled) return;
+      submit.disabled = true; problem.hidden = true;
+      try {
+        const result = await core.api('/api/academy/bookmarks', { method: 'POST', body: { sessionId: model.session.id, turnId: turn.id, quote: turn.text.slice(0, 1500), notes: form.querySelector('textarea').value.slice(0, 1000), requestId: core.requestId() } });
+        window.AcademyLearning?.onEnvelope?.(result);
+        const turnElement = form.closest('.review-turn'), button = turnElement?.querySelector('[data-review-save]');
+        form.remove();
+        if (button) button.outerHTML = '<span class="review-saved-mark">Saved moment</span>';
+        const count = container.querySelector('#review-saved-count');
+        if (count) count.innerHTML = savedCountHTML(savedTurnIds(core.getState(), model.session.id).size || 1);
+        status.textContent = `Saved turn ${turn.index + 1} to your saved moments.`;
+      } catch (error) { problem.textContent = error.message || 'That moment could not be saved. Try again.'; problem.hidden = false; submit.disabled = false; }
+    }
+    container.onsubmit = event => {
+      const form = event.target.closest?.('.review-save-form');
+      if (!form) return;
+      event.preventDefault();
+      saveMoment(form);
     };
     container.onkeydown = event => {
       const tab = event.target.closest('[data-review-tab]');
